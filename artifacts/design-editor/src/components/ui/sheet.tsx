@@ -6,8 +6,15 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { X } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import { useDock } from "@/components/layout/DockContext"
 
-const Sheet = SheetPrimitive.Root
+// When rendered inside the desktop dock (see DockContext) a sheet becomes a
+// non-modal panel: no focus trap, no scroll lock, and the canvas stays usable.
+// Everywhere else it is the unchanged modal Radix dialog.
+const Sheet = (props: React.ComponentProps<typeof SheetPrimitive.Root>) => {
+  const { docked } = useDock()
+  return <SheetPrimitive.Root {...props} modal={docked ? false : props.modal} />
+}
 
 const SheetTrigger = SheetPrimitive.Trigger
 

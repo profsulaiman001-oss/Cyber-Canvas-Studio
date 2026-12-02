@@ -1,4 +1,4 @@
-import { useRef, useState, useEffect, useCallback } from 'react';
+import { useRef, useState, useEffect, useCallback, useMemo } from 'react';
 import { useFabricCanvas } from '@/hooks/useFabricCanvas';
 import { getActiveProjectId, loadProjectById, useProjects } from '@/hooks/useProjects';
 import { isModalPanel, useEditor } from '@/store/editorStore';
@@ -32,6 +32,12 @@ import BrushPanel from '@/components/editor/BrushPanel';
 import KeyboardShortcutsDialog from '@/components/editor/KeyboardShortcutsDialog';
 import ContextMenu, { type ContextMenuActions } from '@/components/editor/ContextMenu';
 import { useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts';
+import { useIsDesktop } from '@/hooks/useIsDesktop';
+import WorkspaceLayout from '@/components/layout/WorkspaceLayout';
+import DesktopMenuBar from '@/components/layout/DesktopMenuBar';
+import DesktopToolPalette from '@/components/layout/DesktopToolPalette';
+import DesktopRightDock, { type DockTabId } from '@/components/layout/DesktopRightDock';
+import { DockContext, isDockablePanel } from '@/components/layout/DockContext';
 import { useContextMenu } from '@/hooks/useContextMenu';
 import { Slider } from '@/components/ui/slider';
 import {
@@ -90,6 +96,11 @@ export default function DesignEditor() {
   const containerRef = useRef<HTMLDivElement>(null);
   const { state, dispatch } = useEditor();
   const { toast } = useToast();
+  // Layout only: which chrome (mobile vs desktop studio) is drawn around the
+  // canvas. Nothing below this depends on it except which panels count as modal.
+  const isDesktop = useIsDesktop();
+  const [dockHost, setDockHost] = useState<HTMLElement | null>(null);
+  const [dockOpen, setDockOpen] = useState(true);
   const [currentProjectId, setCurrentProjectId] = useState<string | null>(null);
   const [sampledColor, setSampledColor] = useState<string | null>(null);
   const [sampledColorCommitted, setSampledColorCommitted] = useState<string | null>(null);
@@ -155,8 +166,15 @@ export default function DesignEditor() {
   const rasterScaleX     = useRef(1 / RASTER_MULT);
   const rasterScaleY     = useRef(1 / RASTER_MULT);
 
+  // On the desktop layout the dockable panels live in the right dock and never
+  // block the canvas, so they must not count as modal (that would cancel the pen
+  // tool / vector editing and hide the tool panels).
+  const activePanelIsDocked = isDesktop && isDockablePanel(state.activePanel);
   const blockingModalOpen =
-    cropOpen || exitDialogOpen || shortcutsOpen || isModalPanel(state.activePanel);
+    cropOpen
+    || exitDialogOpen
+    || shortcutsOpen
+    || (isModalPanel(state.activePanel) && !activePanelIsDocked);
 
   const openCropModal = useCallback((mode: CropMode) => {
     dispatch({ type: 'DISMISS_OVERLAYS' });
@@ -679,6 +697,40 @@ export default function DesignEditor() {
     dispatch({ type: 'SET_TOOL', payload: tool });
   }, [dispatch]);
 
+  /* ── Desktop studio layout helpers ── */
+  const dockDefaultsAppliedRef = useRef(false);
+  useEffect(() => {
+    if (!isDesktop || dockDefaultsAppliedRef.current) return;
+    dockDefaultsAppliedRef.current = true;
+    const current = editorStateRef.current;
+    // First time the desktop layout appears: open the Layers dock tab and turn
+    // the rulers on. Both are ordinary store toggles the user can change.
+    if (current.activePanel === null) dispatch({ type: 'TOGGLE_PANEL', payload: 'layers' });
+    if (!current.showRulers) dispatch({ type: 'TOGGLE_RULERS' });
+  }, [isDesktop, dispatch]);
+
+  // Opening any panel (from a tool, menu or shortcut) reveals a collapsed dock.
+  useEffect(() => {
+    if (isDesktop && state.activePanel !== null) setDockOpen(true);
+  }, [isDesktop, state.activePanel]);
+
+  const openDockPanel = useCallback((panel: DockTabId) => {
+    if (penActive) handlePenCancel();
+    if (!dockOpen && state.activePanel === panel) {
+      // Dock was collapsed with this panel already active: just reveal it.
+      setDockOpen(true);
+      return;
+    }
+    setDockOpen(true);
+    if (panel === 'threeD') dispatch({ type: 'SET_TOOL', payload: '3d' });
+    dispatch({ type: 'TOGGLE_PANEL', payload: panel });
+  }, [dispatch, dockOpen, handlePenCancel, penActive, state.activePanel]);
+
+  const dockContextValue = useMemo(
+    () => ({ docked: isDesktop && dockHost !== null, container: dockHost }),
+    [isDesktop, dockHost],
+  );
+
   useKeyboardShortcuts({
     controller,
     activeTool: state.activeTool,
@@ -1036,226 +1088,157 @@ export default function DesignEditor() {
     pendingFillTargetRef.current = null;
   }, []);
 
-  return (
-    <div
-      className="flex flex-col w-full overflow-hidden select-none"
-      style={{ background: '#0B0C10', touchAction: 'none', height: '100dvh' }}
-      data-testid="design-editor"
-    >
-      <TopBar
-        onUndo={controller.undo}
-        onRedo={controller.redo}
-        onCopy={controller.copySelected}
-        onPaste={controller.pasteSelected}
-        onOpenProjects={requestProjectManager}
-        gridSettingsOpen={state.activePanel === 'grid'}
-        onGridSettingsOpenChange={handleGridSettingsOpenChange}
-      />
+  /* Tool trays (shadows, 3D, typography, stroke, zoom, nudge, brush, ...).
+     Mobile draws them floating above the bottom toolbar; the desktop layout
+     draws the very same elements inside the right dock. */
+  const toolOverlays = (
+    <>
+          <ShadowsPanel controller={controller} />
+          <ThreeDPanel controller={controller} />
+          <TypographyPanel controller={controller} />
+          <AdjustPanel controller={controller} />
+          <TransformPanel controller={controller} />
+          <BrushPanel open={brushActive} onColorChange={handleBrushColorChange} />
 
-      <CanvasWorkspace
-        canvasRef={canvasRef}
-        containerRef={containerRef}
-        gridEnabled={state.gridEnabled}
-        showGuides={state.showGuides}
-        showRulers={state.showRulers}
-        gridSize={state.gridSize}
-        transparentBg={state.canvasBg.type === 'transparent'}
-        penPoints={controller.penPoints}
-        penActive={penActive}
-        onPenClose={controller.closePenPath}
-        zoom={controller.zoom}
-        vpX={vpX}
-        vpY={vpY}
-        dragInfo={controller.dragInfo}
-        smartGuides={controller.smartGuides}
-        brushActive={brushActive}
-        eyedropperActive={controller.eyedropperActive}
-        canvasWidth={state.canvasSize.width}
-        canvasHeight={state.canvasSize.height}
-        vectorAnchors={controller.vectorAnchors}
-        onVectorAnchorDragStart={controller.vectorAnchorDragStart}
-        onVectorAnchorDragMove={controller.vectorAnchorDragMove}
-        onVectorAnchorDragEnd={controller.vectorAnchorDragEnd}
-        onEyedropperSample={controller.sampleEyedropperAt}
-        onEyedropperFinish={controller.finishEyedropper}
-        guides={state.guides}
-        gridLocked={state.gridLocked}
-        onGuideMove={handleGuideMove}
-        gridColumns={state.gridColumns}
-        gridRows={state.gridRows}
-        gridColumnGap={state.gridColumnGap}
-        gridRowGap={state.gridRowGap}
-        gridGapUnit={state.gridGapUnit}
-        gridColor={state.gridColor}
-        gridOpacity={state.gridOpacity}
-        gridLineWeight={state.gridLineWeight}
-        gridSlanted={state.gridSlanted}
-        gridSlantAngle={state.gridSlantAngle}
-        gridColumnPositions={state.gridColumnPositions}
-        gridRowPositions={state.gridRowPositions}
-        onGridPositionMove={handleGridPositionMove}
-        panActive={panActive}
-        penLiveHandle={controller.penLiveHandle}
-        selectedAnchorIdx={controller.selectedVectorAnchorIdx}
-        onContextMenu={handleCanvasContextMenu}
-        onLongPressContextMenu={handleCanvasLongPress}
-      />
-
-      {/* Hidden file inputs */}
-      <input
-        ref={importImagesRef}
-        type="file" accept="image/*" multiple className="hidden"
-        onChange={(e) => { if (e.target.files?.length) { handleImportImageFiles(e.target.files); e.target.value = ''; } }}
-      />
-      <input
-        ref={fillWithImageRef}
-        type="file" accept="image/*" className="hidden"
-        onChange={(e) => { if (e.target.files?.[0]) { handleFillImageFile(e.target.files[0]); e.target.value = ''; } }}
-      />
-
-      {/* Tool panels and the toolbar must not remain mounted under blocking dialogs. */}
-      {!blockingModalOpen && (
-      <div className="relative flex-shrink-0" data-testid="toolbar-overlays">
-        <ShadowsPanel controller={controller} />
-        <ThreeDPanel controller={controller} />
-        <TypographyPanel controller={controller} />
-        <AdjustPanel controller={controller} />
-        <TransformPanel controller={controller} />
-        <BrushPanel open={brushActive} onColorChange={handleBrushColorChange} />
-
-        {/* The general alignment/nudge sheet is hidden while editing vector nodes. */}
-        {!vectorEditActive && (
-          <div className="absolute bottom-full left-0 right-0 z-50">
-            <NudgePanel
-              onNudge={handleNudgeElement}
-              onAlign={controller.alignObjects}
-              onDistribute={controller.distributeObjects}
-            />
-          </div>
-        )}
-
-        {/* Vector Node Panel — replaces nudge/zoom trays when in vector edit mode */}
-        {vectorEditActive && (
-          <div className="absolute bottom-full left-0 right-0 z-50">
-            <VectorNodePanel
-              vectorAnchors={controller.vectorAnchors}
-              selectedAnchorIdx={controller.selectedVectorAnchorIdx}
-              onSelectAnchor={controller.setSelectedVectorAnchorIdx}
-              onAddNode={controller.addVectorNodeAfter}
-              onDeleteNode={controller.deleteSelectedVectorNode}
-              onNudgeNode={controller.nudgeSelectedVectorNode}
-              onSetNodePosition={controller.setSelectedVectorNodePosition}
-              onSetCurveType={controller.setSelectedVectorNodeCurveType}
-              onSetHandleConstraint={controller.setVectorHandleConstraint}
-              onDone={handleVectorEditEnd}
-              onReactivatePen={handleReactivatePen}
-            />
-          </div>
-        )}
-
-        <ZoomPanel controller={controller} />
-
-        {/* Opacity quick-strip — only the single bottom control remains */}
-        {state.activePanel === 'opacity-tool' && hasSelection && !brushActive && !penActive && !vectorEditActive && (
-          <div className="absolute bottom-full left-1/2 z-[9999] mb-2 w-[min(720px,calc(100vw-20px))] -translate-x-1/2" data-testid="opacity-panel">
-            <div
-              className="flex w-full items-center gap-2 rounded-2xl border px-2.5 py-2.5"
-              style={{
-                background: '#11141A',
-                borderColor: 'rgba(0,245,255,0.3)',
-                boxShadow: '0 4px 24px rgba(0,0,0,0.55), 0 0 18px rgba(0,245,255,0.08)',
-              }}
-              data-testid="opacity-compact-pill"
-            >
-              <div className="min-w-0 flex-1">
-                <Slider
-                  min={0}
-                  max={100}
-                  step={1}
-                  value={[quickFillOpacity]}
-                  onValueChange={([value]) => handleFillOpacityChange(value)}
-                  className="w-full"
-                  aria-label="Opacity"
-                />
-              </div>
-              <span className="min-w-[42px] shrink-0 text-right font-mono text-[10px] text-primary">
-                {quickFillOpacity}%
-              </span>
+          {/* The general alignment/nudge sheet is hidden while editing vector nodes. */}
+          {!vectorEditActive && (
+            <div className="absolute bottom-full left-0 right-0 z-50 dock-reset">
+              <NudgePanel
+                onNudge={handleNudgeElement}
+                onAlign={controller.alignObjects}
+                onDistribute={controller.distributeObjects}
+              />
             </div>
-          </div>
-        )}
+          )}
 
-        {/* Corner Radius Tool overlay — compact micro-panel, only shown for rect objects */}
-        {state.activePanel === 'radius-tool' && hasSelection && selectedType === 'rect' && !brushActive && !penActive && !vectorEditActive && (
-          <div className="absolute bottom-full left-1/2 z-[9999] mb-2 w-[min(720px,calc(100vw-20px))] -translate-x-1/2">
-            <div
-              className="flex w-full items-center gap-2 rounded-2xl border px-2.5 py-2.5"
-              style={{
-                background: '#11141A',
-                borderColor: 'rgba(0,245,255,0.3)',
-                boxShadow: '0 4px 24px rgba(0,0,0,0.55), 0 0 18px rgba(0,245,255,0.08)',
-              }}
-            >
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <button
-                      type="button"
-                      className="flex h-8 w-12 max-w-[48px] shrink-0 items-center justify-center gap-0.5 rounded-lg border border-white/10 bg-white/[0.04] px-1.5 text-primary hover:bg-primary/10"
-                      aria-label={`Choose radius corner, currently ${radiusTarget}`}
-                      title="Corner radius"
-                    >
-                      <SquareRoundCorner size={14} aria-hidden="true" />
-                      <ChevronDown size={11} className="shrink-0" aria-hidden="true" />
-                    </button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="start" sideOffset={8} className="w-52 border-cyan-400/20 bg-[#11141A] text-foreground">
-                    <DropdownMenuLabel className="text-[10px] uppercase tracking-wider text-cyan-300">
-                      Radius corner
-                    </DropdownMenuLabel>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuRadioGroup
-                      value={radiusTarget}
-                      onValueChange={(value) => setRadiusTarget(value as CornerRadiusTarget)}
-                    >
-                      <DropdownMenuRadioItem value="all" className="gap-2 text-xs data-[state=checked]:text-primary">All Corners</DropdownMenuRadioItem>
-                      <DropdownMenuRadioItem value="top-left" className="gap-2 text-xs data-[state=checked]:text-primary">Top Left</DropdownMenuRadioItem>
-                      <DropdownMenuRadioItem value="top-right" className="gap-2 text-xs data-[state=checked]:text-primary">Top Right</DropdownMenuRadioItem>
-                      <DropdownMenuRadioItem value="bottom-left" className="gap-2 text-xs data-[state=checked]:text-primary">Bottom Left</DropdownMenuRadioItem>
-                      <DropdownMenuRadioItem value="bottom-right" className="gap-2 text-xs data-[state=checked]:text-primary">Bottom Right</DropdownMenuRadioItem>
-                    </DropdownMenuRadioGroup>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-                <div className="min-w-0 w-full flex-1">
+          {/* Vector Node Panel — replaces nudge/zoom trays when in vector edit mode */}
+          {vectorEditActive && (
+            <div className="absolute bottom-full left-0 right-0 z-50 dock-reset">
+              <VectorNodePanel
+                vectorAnchors={controller.vectorAnchors}
+                selectedAnchorIdx={controller.selectedVectorAnchorIdx}
+                onSelectAnchor={controller.setSelectedVectorAnchorIdx}
+                onAddNode={controller.addVectorNodeAfter}
+                onDeleteNode={controller.deleteSelectedVectorNode}
+                onNudgeNode={controller.nudgeSelectedVectorNode}
+                onSetNodePosition={controller.setSelectedVectorNodePosition}
+                onSetCurveType={controller.setSelectedVectorNodeCurveType}
+                onSetHandleConstraint={controller.setVectorHandleConstraint}
+                onDone={handleVectorEditEnd}
+                onReactivatePen={handleReactivatePen}
+              />
+            </div>
+          )}
+
+          <ZoomPanel controller={controller} />
+
+          {/* Opacity quick-strip — only the single bottom control remains */}
+          {state.activePanel === 'opacity-tool' && hasSelection && !brushActive && !penActive && !vectorEditActive && (
+            <div className="absolute bottom-full left-1/2 z-[9999] mb-2 w-[min(720px,calc(100vw-20px))] -translate-x-1/2" data-testid="opacity-panel">
+              <div
+                className="flex w-full items-center gap-2 rounded-2xl border px-2.5 py-2.5"
+                style={{
+                  background: '#11141A',
+                  borderColor: 'rgba(0,245,255,0.3)',
+                  boxShadow: '0 4px 24px rgba(0,0,0,0.55), 0 0 18px rgba(0,245,255,0.08)',
+                }}
+                data-testid="opacity-compact-pill"
+              >
+                <div className="min-w-0 flex-1">
                   <Slider
-                    min={0} max={quickCornerRadiusMax} step={1}
-                    value={[quickCornerRadius]}
-                    onValueChange={([v]) => handleCornerRadiusChange(v)}
+                    min={0}
+                    max={100}
+                    step={1}
+                    value={[quickFillOpacity]}
+                    onValueChange={([value]) => handleFillOpacityChange(value)}
                     className="w-full"
-                    aria-label={`${radiusTarget} corner radius`}
+                    aria-label="Opacity"
                   />
                 </div>
                 <span className="min-w-[42px] shrink-0 text-right font-mono text-[10px] text-primary">
-                  {quickCornerRadius}px
+                  {quickFillOpacity}%
                 </span>
-                <Switch
-                  checked={quickCornerRadius > 0}
-                  onCheckedChange={(enabled) => {
-                    if (enabled) {
-                      handleCornerRadiusChange(radiusRestoreValueRef.current || Math.min(8, quickCornerRadiusMax));
-                    } else {
-                      if (quickCornerRadius > 0) radiusRestoreValueRef.current = quickCornerRadius;
-                      handleCornerRadiusChange(0);
-                    }
-                  }}
-                  disabled={!controller.selectedObject}
-                  aria-label="Toggle corner radius"
-                />
+              </div>
             </div>
-          </div>
-        )}
+          )}
 
-        <StrokePanel controller={controller} />
+          {/* Corner Radius Tool overlay — compact micro-panel, only shown for rect objects */}
+          {state.activePanel === 'radius-tool' && hasSelection && selectedType === 'rect' && !brushActive && !penActive && !vectorEditActive && (
+            <div className="absolute bottom-full left-1/2 z-[9999] mb-2 w-[min(720px,calc(100vw-20px))] -translate-x-1/2">
+              <div
+                className="flex w-full items-center gap-2 rounded-2xl border px-2.5 py-2.5"
+                style={{
+                  background: '#11141A',
+                  borderColor: 'rgba(0,245,255,0.3)',
+                  boxShadow: '0 4px 24px rgba(0,0,0,0.55), 0 0 18px rgba(0,245,255,0.08)',
+                }}
+              >
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <button
+                        type="button"
+                        className="flex h-8 w-12 max-w-[48px] shrink-0 items-center justify-center gap-0.5 rounded-lg border border-white/10 bg-white/[0.04] px-1.5 text-primary hover:bg-primary/10"
+                        aria-label={`Choose radius corner, currently ${radiusTarget}`}
+                        title="Corner radius"
+                      >
+                        <SquareRoundCorner size={14} aria-hidden="true" />
+                        <ChevronDown size={11} className="shrink-0" aria-hidden="true" />
+                      </button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="start" sideOffset={8} className="w-52 border-cyan-400/20 bg-[#11141A] text-foreground">
+                      <DropdownMenuLabel className="text-[10px] uppercase tracking-wider text-cyan-300">
+                        Radius corner
+                      </DropdownMenuLabel>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuRadioGroup
+                        value={radiusTarget}
+                        onValueChange={(value) => setRadiusTarget(value as CornerRadiusTarget)}
+                      >
+                        <DropdownMenuRadioItem value="all" className="gap-2 text-xs data-[state=checked]:text-primary">All Corners</DropdownMenuRadioItem>
+                        <DropdownMenuRadioItem value="top-left" className="gap-2 text-xs data-[state=checked]:text-primary">Top Left</DropdownMenuRadioItem>
+                        <DropdownMenuRadioItem value="top-right" className="gap-2 text-xs data-[state=checked]:text-primary">Top Right</DropdownMenuRadioItem>
+                        <DropdownMenuRadioItem value="bottom-left" className="gap-2 text-xs data-[state=checked]:text-primary">Bottom Left</DropdownMenuRadioItem>
+                        <DropdownMenuRadioItem value="bottom-right" className="gap-2 text-xs data-[state=checked]:text-primary">Bottom Right</DropdownMenuRadioItem>
+                      </DropdownMenuRadioGroup>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                  <div className="min-w-0 w-full flex-1">
+                    <Slider
+                      min={0} max={quickCornerRadiusMax} step={1}
+                      value={[quickCornerRadius]}
+                      onValueChange={([v]) => handleCornerRadiusChange(v)}
+                      className="w-full"
+                      aria-label={`${radiusTarget} corner radius`}
+                    />
+                  </div>
+                  <span className="min-w-[42px] shrink-0 text-right font-mono text-[10px] text-primary">
+                    {quickCornerRadius}px
+                  </span>
+                  <Switch
+                    checked={quickCornerRadius > 0}
+                    onCheckedChange={(enabled) => {
+                      if (enabled) {
+                        handleCornerRadiusChange(radiusRestoreValueRef.current || Math.min(8, quickCornerRadiusMax));
+                      } else {
+                        if (quickCornerRadius > 0) radiusRestoreValueRef.current = quickCornerRadius;
+                        handleCornerRadiusChange(0);
+                      }
+                    }}
+                    disabled={!controller.selectedObject}
+                    aria-label="Toggle corner radius"
+                  />
+              </div>
+            </div>
+          )}
 
+          <StrokePanel controller={controller} />
+    </>
+  );
+
+  /* Tool panels and the toolbar must not remain mounted under blocking dialogs. */
+  const mobileBottom = !blockingModalOpen ? (
+    <div className="relative flex-shrink-0" data-testid="toolbar-overlays">
+      {toolOverlays}
         <BottomToolbar
           hasSelection={hasSelection}
           penActive={penActive}
@@ -1274,8 +1257,143 @@ export default function DesignEditor() {
           onFillWithImage={handleFillWithImage}
           onCropImage={handleCropImage}
         />
-      </div>
-      )}
+    </div>
+  ) : null;
+
+  return (
+    <div
+      className="flex flex-col w-full overflow-hidden select-none"
+      style={{ background: '#0B0C10', touchAction: 'none', height: '100dvh' }}
+      data-testid="design-editor"
+    >
+      <WorkspaceLayout
+        isDesktop={isDesktop}
+        mobileTopBar={
+          <TopBar
+                  onUndo={controller.undo}
+                  onRedo={controller.redo}
+                  onCopy={controller.copySelected}
+                  onPaste={controller.pasteSelected}
+                  onOpenProjects={requestProjectManager}
+                  gridSettingsOpen={state.activePanel === 'grid'}
+                  onGridSettingsOpenChange={handleGridSettingsOpenChange}
+                />
+        }
+        desktopMenuBar={
+          <DesktopMenuBar
+            controller={controller}
+            hasSelection={hasSelection}
+            selectedIsText={selectedIsText}
+            selectedIsImage={selectedType === 'image'}
+            onNewProject={createNewProject}
+            onOpenProjects={requestProjectManager}
+            onSaveProject={saveCurrentProject}
+            onImportImages={handleImportImages}
+            onQuickExport={handleQuickExport}
+            onExportSelection={exportSelection}
+            onCropImage={handleCropImage}
+            onFillWithImage={handleFillWithImage}
+            onShowShortcuts={openShortcutsDialog}
+            gridSettingsOpen={state.activePanel === 'grid'}
+            onGridSettingsOpenChange={handleGridSettingsOpenChange}
+            dockOpen={dockOpen}
+            onToggleDock={() => setDockOpen((open) => !open)}
+            onSelectPanel={openDockPanel}
+          />
+        }
+        desktopToolPalette={
+          <DesktopToolPalette
+            penActive={penActive}
+            brushActive={brushActive}
+            panActive={panActive}
+            eyedropperActive={controller.eyedropperActive}
+            onPenStart={handleVectorsPenStart}
+            onPenCancel={handlePenCancel}
+            onEyedropper={handleKeyboardEyedropper}
+            onCrop={handleCropImage}
+            onImportImages={handleImportImages}
+          />
+        }
+        desktopRightDock={
+          <DesktopRightDock
+            open={dockOpen}
+            onOpenChange={setDockOpen}
+            hasSelection={hasSelection}
+            selectedIsText={selectedIsText}
+            vectorEditActive={vectorEditActive}
+            onSelectPanel={openDockPanel}
+            onHostReady={setDockHost}
+          >
+            <DockContext.Provider value={dockContextValue}>
+              {blockingModalOpen ? null : toolOverlays}
+            </DockContext.Provider>
+          </DesktopRightDock>
+        }
+        mobileBottom={mobileBottom}
+        canvas={
+          <CanvasWorkspace
+                  canvasRef={canvasRef}
+                  containerRef={containerRef}
+                  gridEnabled={state.gridEnabled}
+                  showGuides={state.showGuides}
+                  showRulers={state.showRulers}
+                  gridSize={state.gridSize}
+                  transparentBg={state.canvasBg.type === 'transparent'}
+                  penPoints={controller.penPoints}
+                  penActive={penActive}
+                  onPenClose={controller.closePenPath}
+                  zoom={controller.zoom}
+                  vpX={vpX}
+                  vpY={vpY}
+                  dragInfo={controller.dragInfo}
+                  smartGuides={controller.smartGuides}
+                  brushActive={brushActive}
+                  eyedropperActive={controller.eyedropperActive}
+                  canvasWidth={state.canvasSize.width}
+                  canvasHeight={state.canvasSize.height}
+                  vectorAnchors={controller.vectorAnchors}
+                  onVectorAnchorDragStart={controller.vectorAnchorDragStart}
+                  onVectorAnchorDragMove={controller.vectorAnchorDragMove}
+                  onVectorAnchorDragEnd={controller.vectorAnchorDragEnd}
+                  onEyedropperSample={controller.sampleEyedropperAt}
+                  onEyedropperFinish={controller.finishEyedropper}
+                  guides={state.guides}
+                  gridLocked={state.gridLocked}
+                  onGuideMove={handleGuideMove}
+                  gridColumns={state.gridColumns}
+                  gridRows={state.gridRows}
+                  gridColumnGap={state.gridColumnGap}
+                  gridRowGap={state.gridRowGap}
+                  gridGapUnit={state.gridGapUnit}
+                  gridColor={state.gridColor}
+                  gridOpacity={state.gridOpacity}
+                  gridLineWeight={state.gridLineWeight}
+                  gridSlanted={state.gridSlanted}
+                  gridSlantAngle={state.gridSlantAngle}
+                  gridColumnPositions={state.gridColumnPositions}
+                  gridRowPositions={state.gridRowPositions}
+                  onGridPositionMove={handleGridPositionMove}
+                  panActive={panActive}
+                  penLiveHandle={controller.penLiveHandle}
+                  selectedAnchorIdx={controller.selectedVectorAnchorIdx}
+                  onContextMenu={handleCanvasContextMenu}
+                  onLongPressContextMenu={handleCanvasLongPress}
+                />
+        }
+      />
+
+      {/* Hidden file inputs */}
+      <input
+        ref={importImagesRef}
+        type="file" accept="image/*" multiple className="hidden"
+        onChange={(e) => { if (e.target.files?.length) { handleImportImageFiles(e.target.files); e.target.value = ''; } }}
+      />
+      <input
+        ref={fillWithImageRef}
+        type="file" accept="image/*" className="hidden"
+        onChange={(e) => { if (e.target.files?.[0]) { handleFillImageFile(e.target.files[0]); e.target.value = ''; } }}
+      />
+
 
       {/* ── Unified Crop Modal — handles image, fill, and any-object (raster) modes ── */}
       <CropModal
@@ -1296,26 +1414,33 @@ export default function DesignEditor() {
       />
 
       {/* Panels & Dialogs */}
-      <LayersPanel controller={controller} />
-      <PropertiesPanel controller={controller} onCrop={handleCropImage} />
-      <ColorStudioPanel
-        controller={controller}
-        eyedropperActive={controller.eyedropperActive}
-        onEyedropper={handleColorStudioEyedropper}
-        sampledColor={sampledColor}
-        sampledColorCommitted={sampledColorCommitted}
-      />
-      <AddElementSheet controller={controller} />
+      {/* Sheet-style panels. On desktop the context below docks them into the
+          right inspector (non-modal); on mobile they stay bottom sheets. */}
+      <DockContext.Provider value={dockContextValue}>
+        <LayersPanel controller={controller} />
+        <PropertiesPanel controller={controller} onCrop={handleCropImage} />
+        <ColorStudioPanel
+          controller={controller}
+          eyedropperActive={controller.eyedropperActive}
+          onEyedropper={handleColorStudioEyedropper}
+          sampledColor={sampledColor}
+          sampledColorCommitted={sampledColorCommitted}
+        />
+        <AddElementSheet controller={controller} />
+        <AlignmentPanel controller={controller} />
+        <CanvasBgDialog
+          controller={controller}
+          eyedropperActive={controller.eyedropperActive}
+          onEyedropper={handleBackgroundEyedropper}
+          sampledColor={sampledColor}
+          sampledColorCommitted={sampledColorCommitted}
+        />
+        <TextPanel controller={controller} />
+        <ShapeModifiersPanel controller={controller} />
+        <VectorsPanel controller={controller} onPenStart={handleVectorsPenStart} />
+      </DockContext.Provider>
       <ExportDialog controller={controller} />
       <CanvasSizeDialog controller={controller} />
-      <AlignmentPanel controller={controller} />
-      <CanvasBgDialog
-        controller={controller}
-        eyedropperActive={controller.eyedropperActive}
-        onEyedropper={handleBackgroundEyedropper}
-        sampledColor={sampledColor}
-        sampledColorCommitted={sampledColorCommitted}
-      />
       <ProjectManager
         controller={controller}
         currentProjectId={currentProjectId}
@@ -1339,9 +1464,6 @@ export default function DesignEditor() {
         menuRef={menuRef}
         actions={contextMenuActions}
       />
-      <TextPanel controller={controller} />
-      <ShapeModifiersPanel controller={controller} />
-      <VectorsPanel controller={controller} onPenStart={handleVectorsPenStart} />
 
       <AlertDialog
         open={exitDialogOpen}

@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { useEditor } from '@/store/editorStore';
+import { useDock } from '@/components/layout/DockContext';
 
 type PanelRootRef = { readonly current: HTMLElement | null };
 
@@ -18,9 +19,13 @@ export function usePanelOutsideDismissal({
   triggerSelector,
 }: UsePanelOutsideDismissalOptions) {
   const { dispatch } = useEditor();
+  // In the desktop dock these panels are permanent inspectors: clicking the
+  // canvas or another control must not dismiss them (as it does for the
+  // floating mobile trays).
+  const { docked } = useDock();
 
   useEffect(() => {
-    if (!active) return;
+    if (!active || docked) return;
 
     const dismissIfOutside = (target: EventTarget | null) => {
       if (!(target instanceof Node)) return;
@@ -37,5 +42,5 @@ export function usePanelOutsideDismissal({
       document.removeEventListener('pointerdown', handlePointerDown, true);
       document.removeEventListener('focusin', handleFocusIn, true);
     };
-  }, [active, dispatch, panelRef, triggerSelector]);
+  }, [active, docked, dispatch, panelRef, triggerSelector]);
 }

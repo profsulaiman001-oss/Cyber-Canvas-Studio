@@ -197,3 +197,34 @@
     background-color: #0B0C10;
   }
 }
+
+/* ───────────────────────────────────────────────────────────────────────────
+   Desktop studio dock
+   The tool trays (shadows, 3D, typography, stroke, zoom, nudge, brush, ...) are
+   written as floating panels anchored above the mobile bottom toolbar
+   ("absolute bottom-full left-1/2 -translate-x-1/2 w-[min(720px,...)]").
+   Inside the right dock the very same elements are laid out in normal flow.
+   Nested popovers (which use left-0 / other offsets) are deliberately untouched.
+   ─────────────────────────────────────────────────────────────────────────── */
+.dock-flow {
+  padding: 12px;
+}
+.dock-flow:empty {
+  display: none;
+}
+.dock-flow [class*="bottom-full"][class*="left-1/2"][class*="-translate-x-1/2"],
+.dock-flow .dock-reset {
+  position: relative !important;
+  top: auto !important;
+  right: auto !important;
+  bottom: auto !important;
+  left: auto !important;
+  transform: none !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  margin: 0 0 12px 0 !important;
+  z-index: auto !important;
+}
+.dock-scroll {
+  scrollbar-width: thin;
+}

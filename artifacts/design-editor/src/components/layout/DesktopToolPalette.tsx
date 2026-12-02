@@ -1,0 +1,207 @@
+import type { ReactNode } from 'react';
+import {
+  Crop,
+  GitBranch,
+  Hand,
+  ImagePlus,
+  MousePointer2,
+  Paintbrush,
+  PenTool,
+  Pipette,
+  Plus,
+  Type,
+  ZoomIn,
+} from 'lucide-react';
+import { useEditor } from '@/store/editorStore';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+
+interface DesktopToolPaletteProps {
+  penActive: boolean;
+  brushActive: boolean;
+  panActive: boolean;
+  eyedropperActive: boolean;
+  onPenStart: () => void;
+  onPenCancel: () => void;
+  onEyedropper: () => void;
+  onCrop: () => void;
+  onImportImages: () => void;
+}
+
+interface PaletteTool {
+  id: string;
+  label: string;
+  shortcut?: string;
+  icon: ReactNode;
+  active: boolean;
+  onClick: () => void;
+}
+
+const ACCENT = '#00F5FF';
+
+/**
+ * Left vertical tool palette for the desktop studio layout.
+ *
+ * Every button calls the same store actions / editor handlers that the mobile
+ * bottom toolbar uses, so tool behaviour is identical on both layouts.
+ */
+export default function DesktopToolPalette({
+  penActive,
+  brushActive,
+  panActive,
+  eyedropperActive,
+  onPenStart,
+  onPenCancel,
+  onEyedropper,
+  onCrop,
+  onImportImages,
+}: DesktopToolPaletteProps) {
+  const { state, dispatch } = useEditor();
+
+  // Leaving the pen tool for any other tool/panel must cancel the in-progress
+  // path first, exactly like the mobile pen toolbar's Cancel button does.
+  const run = (action: () => void) => () => {
+    if (penActive) onPenCancel();
+    action();
+  };
+
+  const groups: PaletteTool[][] = [
+    [
+      {
+        id: 'select',
+        label: 'Select',
+        shortcut: 'V',
+        icon: <MousePointer2 size={18} />,
+        active: state.activeTool === 'select',
+        onClick: run(() => dispatch({ type: 'SET_TOOL', payload: 'select' })),
+      },
+      {
+        id: 'pan',
+        label: 'Hand (Pan)',
+        shortcut: 'H / Space',
+        icon: <Hand size={18} />,
+        active: panActive,
+        onClick: run(() => dispatch({ type: 'SET_TOOL', payload: panActive ? 'select' : 'pan' })),
+      },
+      {
+        id: 'zoom',
+        label: 'Zoom',
+        icon: <ZoomIn size={18} />,
+        active: state.activePanel === 'zoom',
+        onClick: run(() => {
+          if (brushActive) dispatch({ type: 'SET_TOOL', payload: 'select' });
+          dispatch({ type: 'TOGGLE_PANEL', payload: 'zoom' });
+        }),
+      },
+    ],
+    [
+      {
+        id: 'add',
+        label: 'Add Shape',
+        icon: <Plus size={19} />,
+        active: state.activePanel === 'add',
+        onClick: run(() => dispatch({ type: 'TOGGLE_PANEL', payload: 'add' })),
+      },
+      {
+        id: 'vectors',
+        label: 'Vector Shapes',
+        icon: <GitBranch size={18} />,
+        active: state.activePanel === 'vectors',
+        onClick: run(() => dispatch({ type: 'TOGGLE_PANEL', payload: 'vectors' })),
+      },
+      {
+        id: 'pen',
+        label: 'Pen',
+        icon: <PenTool size={18} />,
+        active: penActive,
+        onClick: () => {
+          if (penActive) onPenCancel();
+          else onPenStart();
+        },
+      },
+      {
+        id: 'text',
+        label: 'Text',
+        icon: <Type size={18} />,
+        active: state.activePanel === 'text',
+        onClick: run(() => dispatch({ type: 'TOGGLE_PANEL', payload: 'text' })),
+      },
+    ],
+    [
+      {
+        id: 'brush',
+        label: 'Brush',
+        icon: <Paintbrush size={18} />,
+        active: brushActive,
+        onClick: run(() => dispatch({ type: 'SET_TOOL', payload: brushActive ? 'select' : 'brush' })),
+      },
+      {
+        id: 'eyedropper',
+        label: 'Eyedropper',
+        shortcut: 'I',
+        icon: <Pipette size={18} />,
+        active: eyedropperActive,
+        onClick: onEyedropper,
+      },
+      {
+        id: 'crop',
+        label: 'Crop',
+        icon: <Crop size={18} />,
+        active: false,
+        onClick: onCrop,
+      },
+      {
+        id: 'photos',
+        label: 'Import Images',
+        icon: <ImagePlus size={18} />,
+        active: false,
+        onClick: onImportImages,
+      },
+    ],
+  ];
+
+  return (
+    <nav
+      aria-label="Tools"
+      className="flex w-12 flex-shrink-0 flex-col items-center gap-1 overflow-y-auto py-2"
+      style={{
+        background: '#11141A',
+        borderRight: '1px solid rgba(0,245,255,0.1)',
+        scrollbarWidth: 'none',
+      }}
+      data-testid="desktop-tool-palette"
+    >
+      {groups.map((group, groupIndex) => (
+        <div key={groupIndex} className="flex flex-col items-center gap-1">
+          {groupIndex > 0 && (
+            <div className="my-1 h-px w-6" style={{ background: 'rgba(255,255,255,0.08)' }} />
+          )}
+          {group.map((tool) => (
+            <Tooltip key={tool.id}>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  onClick={tool.onClick}
+                  aria-label={tool.label}
+                  aria-pressed={tool.active}
+                  data-testid={`palette-${tool.id}`}
+                  className="flex h-9 w-9 items-center justify-center rounded-lg transition-colors hover:bg-white/[0.06]"
+                  style={{
+                    color: tool.active ? ACCENT : '#9ca3af',
+                    background: tool.active ? 'rgba(0,245,255,0.12)' : undefined,
+                    boxShadow: tool.active ? 'inset 0 0 0 1px rgba(0,245,255,0.35)' : undefined,
+                  }}
+                >
+                  {tool.icon}
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="right">
+                {tool.label}
+                {tool.shortcut ? ` (${tool.shortcut})` : ''}
+              </TooltipContent>
+            </Tooltip>
+          ))}
+        </div>
+      ))}
+    </nav>
+  );
+}

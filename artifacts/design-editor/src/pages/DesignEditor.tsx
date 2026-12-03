@@ -24,6 +24,7 @@ import TransformPanel from '@/components/editor/TransformPanel';
 import StrokePanel from '@/components/editor/StrokePanel';
 import ShadowsPanel from '@/components/editor/ShadowsPanel';
 import ThreeDPanel from '@/components/editor/ThreeDPanel';
+import OpacityQuickStrip from '@/components/editor/OpacityQuickStrip';
 import TypographyPanel from '@/components/editor/TypographyPanel';
 import VectorsPanel from '@/components/editor/VectorsPanel';
 import VectorNodePanel from '@/components/editor/VectorNodePanel';
@@ -1132,34 +1133,9 @@ export default function DesignEditor() {
 
           <ZoomPanel controller={controller} />
 
-          {/* Opacity quick-strip — only the single bottom control remains */}
+          {/* Opacity quick-strip — single-value capsule matching the 3D quick-strip */}
           {state.activePanel === 'opacity-tool' && hasSelection && !brushActive && !penActive && !vectorEditActive && (
-            <div className="absolute bottom-full left-1/2 z-[9999] mb-2 w-[min(720px,calc(100vw-20px))] -translate-x-1/2" data-testid="opacity-panel">
-              <div
-                className="flex w-full items-center gap-2 rounded-2xl border px-2.5 py-2.5"
-                style={{
-                  background: '#11141A',
-                  borderColor: 'rgba(0,245,255,0.3)',
-                  boxShadow: '0 4px 24px rgba(0,0,0,0.55), 0 0 18px rgba(0,245,255,0.08)',
-                }}
-                data-testid="opacity-compact-pill"
-              >
-                <div className="min-w-0 flex-1">
-                  <Slider
-                    min={0}
-                    max={100}
-                    step={1}
-                    value={[quickFillOpacity]}
-                    onValueChange={([value]) => handleFillOpacityChange(value)}
-                    className="w-full"
-                    aria-label="Opacity"
-                  />
-                </div>
-                <span className="min-w-[42px] shrink-0 text-right font-mono text-[10px] text-primary">
-                  {quickFillOpacity}%
-                </span>
-              </div>
-            </div>
+            <OpacityQuickStrip value={quickFillOpacity} onChange={handleFillOpacityChange} />
           )}
 
           {/* Corner Radius Tool overlay — compact micro-panel, only shown for rect objects */}

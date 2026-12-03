@@ -80,6 +80,50 @@ function hexToRgba(hex: string, opacityPercent: number): string {
   return `rgba(${red},${green},${blue},${alpha})`;
 }
 
+/**
+ * Shadow Studio has no "Enabled" switch. Whether a shadow exists is derived
+ * purely from the slider values:
+ *
+ *   active  =  opacity > 0  AND  (blur > 0  OR  offsetX !== 0  OR  offsetY !== 0)
+ *
+ * - Everything at 0 (the default)            -> no shadow on the object.
+ * - Opacity 0                                -> invisible, so no shadow is applied.
+ * - Blur and both offsets 0                  -> nothing to draw, so no shadow is applied.
+ * - Any other combination                    -> shadow is applied live.
+ *
+ * Moving Blur / Offset X / Offset Y away from a pristine all-zero state while
+ * Opacity is still 0 would otherwise look "broken" (nothing visible happens),
+ * so Opacity is seeded once with DEFAULT_ACTIVATION_OPACITY in that case.
+ */
+interface ShadowValues {
+  color: string;
+  blur: number;
+  offsetX: number;
+  offsetY: number;
+  opacity: number;
+}
+
+const DEFAULT_ACTIVATION_OPACITY = 60;
+
+const EMPTY_SHADOW: ShadowValues = { color: '#000000', blur: 0, offsetX: 0, offsetY: 0, opacity: 0 };
+
+function isShadowActive(values: ShadowValues): boolean {
+  return values.opacity > 0 && (values.blur > 0 || values.offsetX !== 0 || values.offsetY !== 0);
+}
+
+function isShadowActiveIgnoringOpacity(values: ShadowValues): boolean {
+  return values.blur > 0 || values.offsetX !== 0 || values.offsetY !== 0;
+}
+
+type InnerShadowConfig = {
+  enabled: boolean;
+  color: string;
+  blur: number;
+  offsetX: number;
+  offsetY: number;
+  opacity: number;
+};
+
 export default function ShadowsPanel({ controller }: ShadowsPanelProps) {
   const { state } = useEditor();
   const obj = controller.selectedObject;
@@ -89,56 +133,42 @@ export default function ShadowsPanel({ controller }: ShadowsPanelProps) {
   const [modeMenuOpen, setModeMenuOpen] = useState(false);
   const [parameterMenuOpen, setParameterMenuOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const [shadows, setShadows] = useState<Record<ShadowMode, ShadowValues>>({
+    drop: EMPTY_SHADOW,
+    inner: EMPTY_SHADOW,
+  });
 
-  const [dropEnabled, setDropEnabled] = useState(false);
-  const [dropColor, setDropColor] = useState('#000000');
-  const [dropBlur, setDropBlur] = useState(10);
-  const [dropOffX, setDropOffX] = useState(5);
-  const [dropOffY, setDropOffY] = useState(5);
-  const [dropOpacity, setDropOpacity] = useState(80);
-
-  const [innerEnabled, setInnerEnabled] = useState(false);
-  const [innerColor, setInnerColor] = useState('#000000');
-  const [innerBlur, setInnerBlur] = useState(15);
-  const [innerOffX, setInnerOffX] = useState(0);
-  const [innerOffY, setInnerOffY] = useState(0);
-  const [innerOpacity, setInnerOpacity] = useState(60);
-
+  // Reads the real shadow state off the selected object (selection change,
+  // undo/redo restore, etc.) so the sliders always mirror the canvas.
   const syncFromObj = useCallback(() => {
     if (!obj) return;
     const object = obj as FabricObject & Record<string, unknown>;
     const shadow = object.shadow as Shadow | null;
     const glow = object._glow as { enabled?: boolean } | undefined;
+    const multiplier = obj.type === 'image' ? 2 : 1;
 
-    if (shadow && !glow?.enabled && (shadow.offsetX !== 0 || shadow.offsetY !== 0 || shadow.blur !== 0)) {
-      setDropEnabled(true);
-      setDropColor(parseColorToHex(shadow.color || '#000000'));
-      setDropOpacity(parseAlphaPercent(shadow.color || 'rgba(0,0,0,0.8)'));
-      setDropBlur(shadow.blur || 10);
-      setDropOffX(shadow.offsetX || 5);
-      setDropOffY(shadow.offsetY || 5);
-    } else {
-      setDropEnabled(false);
-    }
+    const drop: ShadowValues = shadow && !glow?.enabled
+      ? {
+          color: parseColorToHex(shadow.color || '#000000'),
+          blur: Math.round((shadow.blur || 0) / multiplier),
+          offsetX: Math.round((shadow.offsetX || 0) / multiplier),
+          offsetY: Math.round((shadow.offsetY || 0) / multiplier),
+          opacity: parseAlphaPercent(shadow.color || 'rgba(0,0,0,0.8)'),
+        }
+      : EMPTY_SHADOW;
 
-    const inner = object._innerShadow as {
-      enabled?: boolean;
-      color?: string;
-      blur?: number;
-      offsetX?: number;
-      offsetY?: number;
-      opacity?: number;
-    } | undefined;
-    if (inner) {
-      setInnerEnabled(!!inner.enabled);
-      setInnerColor(parseColorToHex(inner.color || '#000000'));
-      setInnerBlur(inner.blur ?? 15);
-      setInnerOffX(inner.offsetX ?? 0);
-      setInnerOffY(inner.offsetY ?? 0);
-      setInnerOpacity(inner.opacity ?? 60);
-    } else {
-      setInnerEnabled(false);
-    }
+    const inner = object._innerShadow as Partial<InnerShadowConfig> | null | undefined;
+    const innerValues: ShadowValues = inner?.enabled
+      ? {
+          color: parseColorToHex(inner.color || '#000000'),
+          blur: inner.blur ?? 0,
+          offsetX: inner.offsetX ?? 0,
+          offsetY: inner.offsetY ?? 0,
+          opacity: inner.opacity ?? 0,
+        }
+      : EMPTY_SHADOW;
+
+    setShadows({ drop, inner: innerValues });
   }, [obj]);
 
   useEffect(() => {
@@ -148,102 +178,66 @@ export default function ShadowsPanel({ controller }: ShadowsPanelProps) {
     setParameterMenuOpen(false);
   }, [syncFromObj]);
 
-  const applyDropShadow = useCallback((
-    enabled: boolean,
-    color: string,
-    blur: number,
-    offsetX: number,
-    offsetY: number,
-    opacity: number,
-  ) => {
+  // Writes the shadow to the object (or clears it when inactive), repaints,
+  // and uses the controller's debounced commitChange() so a slider drag
+  // becomes a single undo step - the same convention the drop shadow used.
+  const applyShadow = useCallback((mode: ShadowMode, values: ShadowValues) => {
     if (!obj) return;
-    const multiplier = isImage ? 2 : 1;
-    obj.set('shadow', enabled ? new Shadow({
-      color: hexToRgba(color, opacity),
-      blur: blur * multiplier,
-      offsetX: offsetX * multiplier,
-      offsetY: offsetY * multiplier,
-    }) : null);
-    // Fabric can cache shadowed objects; invalidate before the immediate render.
+    const active = isShadowActive(values);
+
+    if (mode === 'drop') {
+      const multiplier = isImage ? 2 : 1;
+      obj.set('shadow', active ? new Shadow({
+        color: hexToRgba(values.color, values.opacity),
+        blur: values.blur * multiplier,
+        offsetX: values.offsetX * multiplier,
+        offsetY: values.offsetY * multiplier,
+      }) : null);
+    } else {
+      const config: InnerShadowConfig | null = active ? { enabled: true, ...values } : null;
+      (obj as FabricObject & { _innerShadow?: InnerShadowConfig | null })._innerShadow = config;
+    }
+
+    // Fabric can cache shadowed objects; invalidate (including grouped
+    // parents) before the immediate render.
+    obj.dirty = true;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     (obj as any).setDirty?.(true);
+    let parent = obj.group;
+    while (parent) {
+      parent.dirty = true;
+      parent = parent.group;
+    }
     controller.getCanvas()?.requestRenderAll();
     controller.commitChange();
   }, [obj, controller, isImage]);
 
-  const applyInnerShadow = useCallback((
-    enabled: boolean,
-    color: string,
-    blur: number,
-    offsetX: number,
-    offsetY: number,
-    opacity: number,
-  ) => {
-    controller.applyInnerShadow(obj, enabled ? { enabled: true, color, blur, offsetX, offsetY, opacity } : null);
-    controller.getCanvas()?.requestRenderAll();
-    controller.commitChange();
-  }, [obj, controller]);
-
   if (!obj || state.activePanel !== 'shadows') return null;
 
   const isDrop = activeShadowMode === 'drop';
-  const activeEnabled = isDrop ? dropEnabled : innerEnabled;
+  const current = shadows[activeShadowMode];
   const activeLabel = isDrop ? 'Drop Shadow' : 'Inner Shadow';
   const ActiveShadowIcon = isDrop ? Layers3 : Layers2;
   const activeParameterOption = SHADOW_PARAMETERS.find(({ key }) => key === activeParameter) ?? SHADOW_PARAMETERS[0];
-  const activeParameterValue = isDrop
-    ? { blur: dropBlur, offsetX: dropOffX, offsetY: dropOffY, opacity: dropOpacity }[activeParameter]
-    : { blur: innerBlur, offsetX: innerOffX, offsetY: innerOffY, opacity: innerOpacity }[activeParameter];
+  const activeParameterValue = current[activeParameter];
 
-  const setActiveEnabled = (enabled: boolean) => {
-    if (isDrop) {
-      setDropEnabled(enabled);
-      applyDropShadow(enabled, dropColor, dropBlur, dropOffX, dropOffY, dropOpacity);
-    } else {
-      setInnerEnabled(enabled);
-      applyInnerShadow(enabled, innerColor, innerBlur, innerOffX, innerOffY, innerOpacity);
+  const updateShadow = (mode: ShadowMode, patch: Partial<ShadowValues>) => {
+    const previous = shadows[mode];
+    let next: ShadowValues = { ...previous, ...patch };
+    const pristine = previous.blur === 0 && previous.offsetX === 0 && previous.offsetY === 0 && previous.opacity === 0;
+    if (pristine && patch.opacity === undefined && isShadowActiveIgnoringOpacity(next)) {
+      next = { ...next, opacity: DEFAULT_ACTIVATION_OPACITY };
     }
+    setShadows((all) => ({ ...all, [mode]: next }));
+    applyShadow(mode, next);
   };
 
   const setShadowParameterValue = (mode: ShadowMode, parameter: ShadowParameter, value: number) => {
-    if (mode === 'drop') {
-      if (parameter === 'blur') {
-        setDropBlur(value);
-        applyDropShadow(true, dropColor, value, dropOffX, dropOffY, dropOpacity);
-      } else if (parameter === 'offsetX') {
-        setDropOffX(value);
-        applyDropShadow(true, dropColor, dropBlur, value, dropOffY, dropOpacity);
-      } else if (parameter === 'offsetY') {
-        setDropOffY(value);
-        applyDropShadow(true, dropColor, dropBlur, dropOffX, value, dropOpacity);
-      } else {
-        setDropOpacity(value);
-        applyDropShadow(true, dropColor, dropBlur, dropOffX, dropOffY, value);
-      }
-    } else if (parameter === 'blur') {
-      setInnerBlur(value);
-      applyInnerShadow(true, innerColor, value, innerOffX, innerOffY, innerOpacity);
-    } else if (parameter === 'offsetX') {
-      setInnerOffX(value);
-      applyInnerShadow(true, innerColor, innerBlur, value, innerOffY, innerOpacity);
-    } else if (parameter === 'offsetY') {
-      setInnerOffY(value);
-      applyInnerShadow(true, innerColor, innerBlur, innerOffX, value, innerOpacity);
-    } else {
-      setInnerOpacity(value);
-      applyInnerShadow(true, innerColor, innerBlur, innerOffX, innerOffY, value);
-    }
+    updateShadow(mode, { [parameter]: value } as Partial<ShadowValues>);
   };
 
   const setActiveColor = (value: string) => {
-    const color = parseColorToHex(value);
-    if (isDrop) {
-      setDropColor(color);
-      applyDropShadow(true, color, dropBlur, dropOffX, dropOffY, dropOpacity);
-    } else {
-      setInnerColor(color);
-      applyInnerShadow(true, color, innerBlur, innerOffX, innerOffY, innerOpacity);
-    }
+    updateShadow(activeShadowMode, { color: parseColorToHex(value) });
   };
 
   return (
@@ -254,14 +248,12 @@ export default function ShadowsPanel({ controller }: ShadowsPanelProps) {
       <ShadowSettingsModal
         expanded={expanded}
         mode={activeShadowMode}
-        enabled={activeEnabled}
-        color={isDrop ? dropColor : innerColor}
-        blur={isDrop ? dropBlur : innerBlur}
-        offsetX={isDrop ? dropOffX : innerOffX}
-        offsetY={isDrop ? dropOffY : innerOffY}
-        opacity={isDrop ? dropOpacity : innerOpacity}
+        color={current.color}
+        blur={current.blur}
+        offsetX={current.offsetX}
+        offsetY={current.offsetY}
+        opacity={current.opacity}
         onModeChange={setActiveShadowMode}
-        onEnabledChange={setActiveEnabled}
         onColorChange={setActiveColor}
         onBlurChange={(value) => setShadowParameterValue(activeShadowMode, 'blur', value)}
         onOffsetXChange={(value) => setShadowParameterValue(activeShadowMode, 'offsetX', value)}
@@ -359,9 +351,7 @@ export default function ShadowsPanel({ controller }: ShadowsPanelProps) {
             <DropdownMenuSeparator className="bg-white/10" />
             {SHADOW_PARAMETERS.map((parameter) => {
               const selected = activeParameter === parameter.key;
-              const value = isDrop
-                ? { blur: dropBlur, offsetX: dropOffX, offsetY: dropOffY, opacity: dropOpacity }[parameter.key]
-                : { blur: innerBlur, offsetX: innerOffX, offsetY: innerOffY, opacity: innerOpacity }[parameter.key];
+              const value = current[parameter.key];
               const Icon = parameter.icon;
               return (
                 <DropdownMenuItem
@@ -390,7 +380,6 @@ export default function ShadowsPanel({ controller }: ShadowsPanelProps) {
             step={1}
             value={[activeParameterValue]}
             onValueChange={([value]) => setShadowParameterValue(activeShadowMode, activeParameter, value)}
-            disabled={!activeEnabled}
             className="w-full"
             aria-label={`${activeLabel} ${activeParameterOption.label}`}
             data-testid={`shadow-slider-${activeParameter}`}

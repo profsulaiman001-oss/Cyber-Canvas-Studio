@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { Label } from '@/components/ui/label';
 import { Slider } from '@/components/ui/slider';
-import { Switch } from '@/components/ui/switch';
 import { Layers2, Layers3 } from 'lucide-react';
 import ColorPicker from './ColorPicker';
 
@@ -10,14 +9,12 @@ export type ShadowMode = 'drop' | 'inner';
 interface ShadowSettingsModalProps {
   expanded: boolean;
   mode: ShadowMode;
-  enabled: boolean;
   color: string;
   blur: number;
   offsetX: number;
   offsetY: number;
   opacity: number;
   onModeChange: (mode: ShadowMode) => void;
-  onEnabledChange: (enabled: boolean) => void;
   onColorChange: (color: string) => void;
   onBlurChange: (value: number) => void;
   onOffsetXChange: (value: number) => void;
@@ -67,14 +64,12 @@ function StudioSlider({
 export default function ShadowSettingsModal({
   expanded,
   mode,
-  enabled,
   color,
   blur,
   offsetX,
   offsetY,
   opacity,
   onModeChange,
-  onEnabledChange,
   onColorChange,
   onBlurChange,
   onOffsetXChange,
@@ -106,18 +101,6 @@ export default function ShadowSettingsModal({
           <div className="flex items-center gap-2">
             <ModeIcon size={14} className="text-primary" aria-hidden="true" />
             <span className="text-xs font-semibold uppercase tracking-[0.12em] text-primary">Shadow Studio</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <Label htmlFor="shadow-studio-enabled" className="text-[10px] uppercase tracking-wider text-muted-foreground">
-              Enabled
-            </Label>
-            <Switch
-              id="shadow-studio-enabled"
-              checked={enabled}
-              onCheckedChange={onEnabledChange}
-              aria-label={`Toggle ${isDrop ? 'drop' : 'inner'} shadow`}
-              data-testid="shadow-studio-enabled"
-            />
           </div>
         </div>
 

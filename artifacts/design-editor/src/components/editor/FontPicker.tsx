@@ -1,6 +1,5 @@
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useLayoutEffect, useRef } from 'react';
 import { Search, Trash2, Type, Check, ChevronDown, Pencil } from 'lucide-react';
-import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover';
 import {
   AlertDialog,
   AlertDialogContent,
@@ -23,7 +22,22 @@ interface FontPickerProps {
   'data-testid'?: string;
 }
 
+export const SYSTEM_FONTS = ['Inter', 'Georgia', 'Arial', 'Verdana', 'Times New Roman', 'Courier New', 'Impact'];
+
 const PREVIEW_TEXT = 'The quick brown fox jumps';
+const DROPDOWN_MAX_HEIGHT = 300;
+const DROPDOWN_MIN_SPACE = 240;
+
+/** Nearest ancestor that clips/scrolls its content (sheet, dock, modal). */
+function getScrollParent(node: HTMLElement | null): HTMLElement | null {
+  let current = node?.parentElement ?? null;
+  while (current) {
+    const { overflowY } = window.getComputedStyle(current);
+    if (/(auto|scroll|hidden|clip)/.test(overflowY)) return current;
+    current = current.parentElement;
+  }
+  return null;
+}
 
 export default function FontPicker({ value, onChange, systemFonts, customFonts, 'data-testid': testId }: FontPickerProps) {
   const { dispatch } = useEditor();
@@ -34,6 +48,11 @@ export default function FontPicker({ value, onChange, systemFonts, customFonts, 
   const [renamingFont, setRenamingFont] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
   const [hoveredFont, setHoveredFont] = useState<string | null>(null);
+  const [openUpward, setOpenUpward] = useState(false);
+  const [listMaxHeight, setListMaxHeight] = useState(DROPDOWN_MAX_HEIGHT);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const dropdownRef = useRef<HTMLDivElement>(null);
 
   const sortedCustom = useMemo(() => [...customFonts].sort((a, b) => a.localeCompare(b)), [customFonts]);
 
@@ -88,30 +107,95 @@ export default function FontPicker({ value, onChange, systemFonts, customFonts, 
     setRenamingFont(null);
   };
 
+  const closeDropdown = () => {
+    setOpen(false);
+    setQuery('');
+    setHoveredFont(null);
+  };
+
+  /* Decide whether the list opens below or above the trigger so it always
+     fits inside the visible area of the sheet / dock / viewport. */
+  useLayoutEffect(() => {
+    if (!open || !triggerRef.current) return;
+    const trigger = triggerRef.current.getBoundingClientRect();
+    const scrollParent = getScrollParent(containerRef.current);
+    const bounds = scrollParent
+      ? scrollParent.getBoundingClientRect()
+      : { top: 0, bottom: window.innerHeight };
+    const viewportBottom = Math.min(bounds.bottom, window.innerHeight);
+    const viewportTop = Math.max(bounds.top, 0);
+    const below = viewportBottom - trigger.bottom - 12;
+    const above = trigger.top - viewportTop - 12;
+    const upward = below < DROPDOWN_MIN_SPACE && above > below;
+    const space = upward ? above : below;
+    setOpenUpward(upward);
+    // Reserve room for the sticky search/preview header (~96px).
+    setListMaxHeight(Math.max(120, Math.min(DROPDOWN_MAX_HEIGHT, space - 96)));
+  }, [open]);
+
+  /* Close on outside press / Escape. The dropdown lives in the normal React
+     tree (no portal), so it is never trapped behind sheet focus-locks. */
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+        closeDropdown();
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation();
+        closeDropdown();
+        triggerRef.current?.focus();
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown, true);
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown, true);
+      document.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [open]);
+
+  /* Keep the trigger visible when the dropdown opens inside a scrolling sheet. */
+  useEffect(() => {
+    if (!open) return;
+    const frame = requestAnimationFrame(() => {
+      dropdownRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [open]);
+
   return (
     <>
-      <Popover open={open} onOpenChange={(o) => { setOpen(o); if (!o) setQuery(''); }}>
-        <PopoverTrigger asChild>
-          <button
-            type="button"
-            data-testid={testId}
-            className="w-full h-9 px-3 rounded-md text-xs flex items-center justify-between gap-2 border border-input bg-transparent"
-            style={{ fontFamily: value }}
-          >
-            <span className="truncate">{value || 'Select font'}</span>
-            <ChevronDown size={14} className="opacity-60 flex-shrink-0" />
-          </button>
-        </PopoverTrigger>
-        <PopoverContent
-          className="z-[10050] w-[--radix-popover-trigger-width] p-0 overflow-hidden"
-          align="start"
-          style={{ width: 'var(--radix-popover-trigger-width)', zIndex: 10050 }}
+      <div ref={containerRef} className="relative z-20 w-full" data-testid="font-picker">
+        <button
+          ref={triggerRef}
+          type="button"
+          data-testid={testId}
+          aria-haspopup="listbox"
+          aria-expanded={open}
+          onClick={() => (open ? closeDropdown() : setOpen(true))}
+          className="w-full h-9 px-3 rounded-md text-xs flex items-center justify-between gap-2 border border-input bg-transparent"
+          style={{ fontFamily: value }}
         >
-          <div className="sticky top-0 z-10 p-2 border-b border-border bg-popover space-y-2">
+          <span className="truncate">{value || 'Select font'}</span>
+          <ChevronDown size={14} className={`opacity-60 flex-shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} />
+        </button>
+
+        {open && (
+          <div
+            ref={dropdownRef}
+            role="listbox"
+            className={`absolute left-0 right-0 overflow-hidden rounded-md border border-white/10 text-popover-foreground shadow-2xl ${openUpward ? 'bottom-full mb-1' : 'top-full mt-1'}`}
+            style={{ zIndex: 10050, background: '#0d1117', minWidth: 0 }}
+            data-testid="font-picker-dropdown"
+          >
+          <div className="sticky top-0 z-10 p-2 border-b border-border bg-[#0d1117] space-y-2">
             <div className="relative">
               <Search size={13} className="absolute left-2 top-1/2 -translate-y-1/2 text-muted-foreground" />
               <input
-                autoFocus
+                autoFocus={!window.matchMedia?.('(pointer: coarse)').matches}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Search fonts..."
@@ -132,7 +216,7 @@ export default function FontPicker({ value, onChange, systemFonts, customFonts, 
           </div>
 
           <div
-            style={{ maxHeight: '300px', overflowY: 'auto', WebkitOverflowScrolling: 'touch', touchAction: 'pan-y' }}
+            style={{ maxHeight: `${listMaxHeight}px`, overflowY: 'auto', overscrollBehavior: 'contain', WebkitOverflowScrolling: 'touch', touchAction: 'pan-y' }}
             onTouchMove={(e) => e.stopPropagation()}
           >
             {filteredSystem.length === 0 && filteredCustom.length === 0 && (
@@ -156,7 +240,7 @@ export default function FontPicker({ value, onChange, systemFonts, customFonts, 
 
             {filteredCustom.length > 0 && (
               <>
-                <div className="px-3 py-1 text-[10px] text-muted-foreground uppercase tracking-wider font-medium sticky top-0 bg-popover">
+                <div className="px-3 py-1 text-[10px] text-muted-foreground uppercase tracking-wider font-medium sticky top-0 bg-[#0d1117]">
                   Custom
                 </div>
                 {filteredCustom.map((f) => (
@@ -199,8 +283,9 @@ export default function FontPicker({ value, onChange, systemFonts, customFonts, 
               </>
             )}
           </div>
-        </PopoverContent>
-      </Popover>
+          </div>
+        )}
+      </div>
 
       <AlertDialog open={!!renamingFont} onOpenChange={(o) => !o && setRenamingFont(null)}>
         <AlertDialogContent>

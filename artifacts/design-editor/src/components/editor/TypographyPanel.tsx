@@ -5,10 +5,7 @@ import { useEditor } from '@/store/editorStore';
 import type { CanvasTextProperties } from '@/types/canvas';
 import { usePanelOutsideDismissal } from './usePanelOutsideDismissal';
 import TypographyQuickStrip from './TypographyQuickStrip';
-import type {
-  TypographyAlignment,
-  TypographyTransform,
-} from './TypographyStudio';
+import type { TypographyTransform } from './TypographyStudio';
 
 interface TypographyPanelProps {
   controller: CanvasController;
@@ -29,10 +26,6 @@ function isTextObject(object: { type?: string } | null): object is IText & Canva
   return object?.type === 'i-text' || object?.type === 'text' || object?.type === 'textbox';
 }
 
-function getAlignment(value: string | undefined): TypographyAlignment {
-  return value === 'center' || value === 'right' || value === 'justify' ? value : 'left';
-}
-
 function transformText(text: string, transform: TypographyTransform): string {
   if (transform === 'uppercase') return text.toLocaleUpperCase();
   if (transform === 'lowercase') return text.toLocaleLowerCase();
@@ -47,7 +40,7 @@ function transformText(text: string, transform: TypographyTransform): string {
 }
 
 export default function TypographyPanel({ controller }: TypographyPanelProps) {
-  const { state, dispatch } = useEditor();
+  const { state } = useEditor();
   const panelRef = useRef<HTMLDivElement>(null);
   const selectedObject = controller.selectedObject;
   const textObj = isTextObject(selectedObject) ? selectedObject : null;
@@ -55,8 +48,6 @@ export default function TypographyPanel({ controller }: TypographyPanelProps) {
   const [letterSpacing, setLetterSpacing] = useState(DEFAULT_VALUES.letterSpacing);
   const [lineHeight, setLineHeight] = useState(DEFAULT_VALUES.lineHeight);
   const [wordSpacing, setWordSpacing] = useState(DEFAULT_VALUES.wordSpacing);
-  const [fontFamily, setFontFamily] = useState('Inter');
-  const [alignment, setAlignment] = useState<TypographyAlignment>('left');
   const [textTransform, setTextTransform] = useState<TypographyTransform>('none');
 
   useEffect(() => {
@@ -65,8 +56,6 @@ export default function TypographyPanel({ controller }: TypographyPanelProps) {
       setLetterSpacing(DEFAULT_VALUES.letterSpacing);
       setLineHeight(DEFAULT_VALUES.lineHeight);
       setWordSpacing(DEFAULT_VALUES.wordSpacing);
-      setFontFamily('Inter');
-      setAlignment('left');
       setTextTransform('none');
       return;
     }
@@ -76,8 +65,6 @@ export default function TypographyPanel({ controller }: TypographyPanelProps) {
     setLetterSpacing(((Number(textObj.charSpacing) || 0) * size) / 1000);
     setLineHeight(Number(textObj.lineHeight) || DEFAULT_VALUES.lineHeight);
     setWordSpacing(Number(textObj.wordSpacing) || 0);
-    setFontFamily(String(textObj.fontFamily || 'Inter'));
-    setAlignment(getAlignment(String(textObj.textAlign || 'left')));
     setTextTransform(textObj.typographyTransform || 'none');
   }, [textObj, state.activePanel]);
 
@@ -126,20 +113,6 @@ export default function TypographyPanel({ controller }: TypographyPanelProps) {
     applyTextProps({ wordSpacing: next });
   };
 
-  const handleFontFamilyChange = (font: string) => {
-    setFontFamily(font);
-    applyTextProps({ fontFamily: font });
-    dispatch({
-      type: 'SET_RECENT_FONTS',
-      payload: [font, ...state.recentFonts.filter((recent) => recent !== font)].slice(0, 6),
-    });
-  };
-
-  const handleAlignmentChange = (next: TypographyAlignment) => {
-    setAlignment(next);
-    applyTextProps({ textAlign: next });
-  };
-
   const handleTextTransformChange = (next: TypographyTransform) => {
     if (!textObj) return;
     const originalText = textObj.typographyOriginalText ?? textObj.text ?? '';
@@ -162,15 +135,11 @@ export default function TypographyPanel({ controller }: TypographyPanelProps) {
         letterSpacing={letterSpacing}
         lineHeight={lineHeight}
         wordSpacing={wordSpacing}
-        fontFamily={fontFamily}
-        alignment={alignment}
         textTransform={textTransform}
         onFontSizeChange={handleFontSizeChange}
         onLetterSpacingChange={handleLetterSpacingChange}
         onLineHeightChange={handleLineHeightChange}
         onWordSpacingChange={handleWordSpacingChange}
-        onFontFamilyChange={handleFontFamilyChange}
-        onAlignmentChange={handleAlignmentChange}
         onTextTransformChange={handleTextTransformChange}
       />
     </div>

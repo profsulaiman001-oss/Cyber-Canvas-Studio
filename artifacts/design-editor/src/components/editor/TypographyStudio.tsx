@@ -1,14 +1,10 @@
 import { useId } from 'react';
-import { AlignCenter, AlignJustify, AlignLeft, AlignRight, Type } from 'lucide-react';
+import { Type } from 'lucide-react';
 import { Slider } from '@/components/ui/slider';
 import { Label } from '@/components/ui/label';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import { useEditor } from '@/store/editorStore';
-import FontPicker from './FontPicker';
-import FontUploader from './FontUploader';
 
 export type TypographyParameter = 'fontSize' | 'letterSpacing' | 'lineHeight' | 'wordSpacing';
-export type TypographyAlignment = 'left' | 'center' | 'right' | 'justify';
 export type TypographyTransform = 'none' | 'uppercase' | 'lowercase' | 'capitalize';
 
 export interface TypographyValues {
@@ -20,20 +16,14 @@ export interface TypographyValues {
 
 export interface TypographyStudioProps extends TypographyValues {
   hasTextSelection: boolean;
-  fontFamily: string;
-  alignment: TypographyAlignment;
   textTransform: TypographyTransform;
   onFontSizeChange: (value: number) => void;
   onLetterSpacingChange: (value: number) => void;
   onLineHeightChange: (value: number) => void;
   onWordSpacingChange: (value: number) => void;
-  onFontFamilyChange: (font: string) => void;
-  onAlignmentChange: (alignment: TypographyAlignment) => void;
   onTextTransformChange: (transform: TypographyTransform) => void;
   className?: string;
 }
-
-const SYSTEM_FONTS = ['Inter', 'Georgia', 'Arial', 'Verdana', 'Times New Roman', 'Courier New', 'Impact'];
 
 const PARAMS: Array<{
   key: TypographyParameter;
@@ -55,7 +45,6 @@ function displayValue(value: number, format?: (value: number) => string) {
 }
 
 export default function TypographyStudio(props: TypographyStudioProps) {
-  const { state } = useEditor();
   const titleId = useId();
   const disabled = !props.hasTextSelection;
 
@@ -81,7 +70,7 @@ export default function TypographyStudio(props: TypographyStudioProps) {
       }}
       data-testid="typography-studio"
     >
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-3 pt-3">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-4 pt-3">
         <div className="space-y-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
@@ -123,50 +112,6 @@ export default function TypographyStudio(props: TypographyStudioProps) {
 
             <div className="border-t border-white/10 pt-3">
               <div className="space-y-1.5">
-                <Label className="text-[11px] text-muted-foreground" id="typography-font-label">Font Family</Label>
-                {props.hasTextSelection ? (
-                  <div aria-labelledby="typography-font-label">
-                    <FontPicker
-                      value={props.fontFamily}
-                      onChange={props.onFontFamilyChange}
-                      systemFonts={SYSTEM_FONTS}
-                      customFonts={state.customFonts}
-                      data-testid="typography-font-picker"
-                    />
-                  </div>
-                ) : (
-                  <button type="button" disabled className="flex h-8 w-full items-center rounded-lg border border-white/10 bg-white/[0.03] px-3 text-left text-xs text-muted-foreground">
-                    Select a text object
-                  </button>
-                )}
-              </div>
-            </div>
-
-            <div className="grid gap-3 border-t border-white/10 pt-3 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <Label className="text-[11px] text-muted-foreground">Alignment</Label>
-                <ToggleGroup
-                  type="single"
-                  value={props.alignment}
-                  onValueChange={(value) => value && props.onAlignmentChange(value as TypographyAlignment)}
-                  aria-label="Text alignment"
-                  className="grid grid-cols-4 gap-1"
-                >
-                  <ToggleGroupItem value="left" aria-label="Align left" className="h-8 min-w-0 border border-white/10 bg-white/[0.03] data-[state=on]:border-primary/60 data-[state=on]:bg-primary/10 data-[state=on]:text-primary">
-                    <AlignLeft size={15} aria-hidden="true" />
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="center" aria-label="Align center" className="h-8 min-w-0 border border-white/10 bg-white/[0.03] data-[state=on]:border-primary/60 data-[state=on]:bg-primary/10 data-[state=on]:text-primary">
-                    <AlignCenter size={15} aria-hidden="true" />
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="right" aria-label="Align right" className="h-8 min-w-0 border border-white/10 bg-white/[0.03] data-[state=on]:border-primary/60 data-[state=on]:bg-primary/10 data-[state=on]:text-primary">
-                    <AlignRight size={15} aria-hidden="true" />
-                  </ToggleGroupItem>
-                  <ToggleGroupItem value="justify" aria-label="Justify text" className="h-8 min-w-0 border border-white/10 bg-white/[0.03] data-[state=on]:border-primary/60 data-[state=on]:bg-primary/10 data-[state=on]:text-primary">
-                    <AlignJustify size={15} aria-hidden="true" />
-                  </ToggleGroupItem>
-                </ToggleGroup>
-              </div>
-              <div className="space-y-1.5">
                 <Label className="text-[11px] text-muted-foreground">Text Transform</Label>
                 <ToggleGroup
                   type="single"
@@ -175,19 +120,15 @@ export default function TypographyStudio(props: TypographyStudioProps) {
                   aria-label="Text transform"
                   className="grid grid-cols-4 gap-1"
                 >
-                  <ToggleGroupItem value="none" className="h-8 border border-white/10 bg-white/[0.03] px-1.5 text-[10px] data-[state=on]:border-primary/60 data-[state=on]:bg-primary/10 data-[state=on]:text-primary">As typed</ToggleGroupItem>
-                  <ToggleGroupItem value="uppercase" className="h-8 border border-white/10 bg-white/[0.03] px-2 text-[10px] data-[state=on]:border-primary/60 data-[state=on]:bg-primary/10 data-[state=on]:text-primary">UPPER</ToggleGroupItem>
-                  <ToggleGroupItem value="lowercase" className="h-8 border border-white/10 bg-white/[0.03] data-[state=on]:border-primary/60 data-[state=on]:bg-primary/10 data-[state=on]:text-primary">lower</ToggleGroupItem>
-                  <ToggleGroupItem value="capitalize" className="h-8 border border-white/10 bg-white/[0.03] data-[state=on]:border-primary/60 data-[state=on]:bg-primary/10 data-[state=on]:text-primary">Title</ToggleGroupItem>
+                  <ToggleGroupItem value="none" className="h-8 min-w-0 border border-white/10 bg-white/[0.03] px-1.5 text-[10px] data-[state=on]:border-primary/60 data-[state=on]:bg-primary/10 data-[state=on]:text-primary">As typed</ToggleGroupItem>
+                  <ToggleGroupItem value="uppercase" className="h-8 min-w-0 border border-white/10 bg-white/[0.03] px-2 text-[10px] data-[state=on]:border-primary/60 data-[state=on]:bg-primary/10 data-[state=on]:text-primary">UPPER</ToggleGroupItem>
+                  <ToggleGroupItem value="lowercase" className="h-8 min-w-0 border border-white/10 bg-white/[0.03] data-[state=on]:border-primary/60 data-[state=on]:bg-primary/10 data-[state=on]:text-primary">lower</ToggleGroupItem>
+                  <ToggleGroupItem value="capitalize" className="h-8 min-w-0 border border-white/10 bg-white/[0.03] data-[state=on]:border-primary/60 data-[state=on]:bg-primary/10 data-[state=on]:text-primary">Title</ToggleGroupItem>
                 </ToggleGroup>
               </div>
             </div>
           </fieldset>
         </div>
-      </div>
-
-      <div className="shrink-0 border-t border-white/10 bg-[#11141A] px-4 py-2.5">
-        <FontUploader disabled={!props.hasTextSelection} />
       </div>
     </section>
   );

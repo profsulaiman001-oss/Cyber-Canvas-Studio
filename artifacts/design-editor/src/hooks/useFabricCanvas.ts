@@ -23,6 +23,8 @@ import {
   util,
   filters,
 } from 'fabric';
+import type { TPointerEvent } from 'fabric';
+import type { SelectionMode } from '@/store/editorStore';
 import '@/lib/fabricWordSpacing';
 import {
   appendCornerRadiusPath,
@@ -416,6 +418,32 @@ function getEventClientPoint(event: unknown): { x?: number; y?: number } {
     x: Number.isFinite(pointerEvent.clientX) ? pointerEvent.clientX : touch?.clientX,
     y: Number.isFinite(pointerEvent.clientY) ? pointerEvent.clientY : touch?.clientY,
   };
+}
+
+/**
+ * Fabric treats `event[selectionKey] === true` as "additive selection" (Shift
+ * on desktop). Touch screens have no Shift key, so in Multi Selection mode we
+ * stamp this synthetic flag onto the native pointer event (see the
+ * `mouse:down:before` handler) and register it as an extra selection key.
+ */
+const MULTI_SELECT_EVENT_FLAG = '__spiexelMultiSelect';
+/** A press longer than this is a long-press (context menu), never a toggle tap. */
+const MULTI_TAP_MAX_DURATION_MS = 450;
+/** Max finger / cursor travel (client px) that still counts as a tap. */
+const MULTI_TAP_SLOP_TOUCH_PX = 10;
+const MULTI_TAP_SLOP_MOUSE_PX = 4;
+
+/** Bookkeeping for a press that began on an already-selected object in Multi mode. */
+interface MultiSelectTap {
+  object: FabricObject;
+  activeObject: FabricObject;
+  startX: number;
+  startY: number;
+  startLeft: number;
+  startTop: number;
+  startTime: number;
+  slop: number;
+  exceeded: boolean;
 }
 
 interface UseFabricCanvasOptions {
@@ -1289,6 +1317,8 @@ export function useFabricCanvas(
   const eyedropperOriginalObjectRef = useRef<FabricObject | null>(null);
   const brushPresetRef = useRef<BrushPreset>('standard');
   const panModeRef = useRef(false);
+  const selectionModeRef = useRef<SelectionMode>('single');
+  const multiTapRef = useRef<MultiSelectTap | null>(null);
   const vectorEditObjRef = useRef<FabricObject | null>(null);
   const vectorEditActiveRef = useRef(false);
   const vectorDragStartRef = useRef<{ anchorIdx: number; localX: number; localY: number } | null>(null);
@@ -1773,6 +1803,11 @@ export function useFabricCanvas(
       ...(({ minScaleLimit: 0 }) as any),
     });
     canvasRef.current = c;
+    // Keep Shift as an additive key on desktop and add our synthetic touch flag.
+    // (Typed as a cast: Fabric's typings only list the four modifier keys, but
+    // the runtime reads `event[key] === true` for every entry.)
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (c as any).selectionKey = ['shiftKey', MULTI_SELECT_EVENT_FLAG];
     designWidth.current = options.width;
     designHeight.current = options.height;
     fitToContainer();
@@ -1812,6 +1847,24 @@ export function useFabricCanvas(
     c.on('object:moving', (e) => {
       const target = e.target;
       if (!target) return;
+
+      // Multi Selection tap guard: a press on an already-selected object must
+      // not nudge it by finger jitter before we know whether it was a tap
+      // (toggle off) or a real drag. Hold the object still until the pointer
+      // travels past the slop radius.
+      const tap = multiTapRef.current;
+      if (tap && !tap.exceeded && tap.activeObject === target) {
+        const point = getEventClientPoint(e.e);
+        const travelled = point.x === undefined || point.y === undefined
+          ? Infinity
+          : Math.hypot(point.x - tap.startX, point.y - tap.startY);
+        if (travelled <= tap.slop) {
+          target.set({ left: tap.startLeft, top: tap.startTop });
+          target.setCoords();
+          return;
+        }
+        tap.exceeded = true;
+      }
 
       if (!snapToGridRef.current) {
         movementSnapRef.current = { target: null, x: null, y: null };
@@ -2084,6 +2137,112 @@ export function useFabricCanvas(
       hideTransformHud();
     });
 
+    /* ─── Multi Selection mode (additive tap-to-select for touch) ─── */
+    const isMultiSelectActive = () =>
+      selectionModeRef.current === 'multi' &&
+      !panModeRef.current &&
+      !penActiveRef.current &&
+      !brushActiveRef.current &&
+      !eyedropperActiveRef.current &&
+      !vectorEditActiveRef.current &&
+      !isHistoryProcessingRef.current;
+
+    const isTouchLikeEvent = (ev: unknown) => {
+      const { type, pointerType } = (ev ?? {}) as { type?: string; pointerType?: string };
+      return (typeof type === 'string' && type.startsWith('touch')) ||
+        pointerType === 'touch' || pointerType === 'pen';
+    };
+
+    /** Remove one object from the current selection, keeping store ids in sync. */
+    const removeFromMultiSelection = (obj: FabricObject) => {
+      const remaining = c.getActiveObjects().filter((member) => member !== obj);
+      // Discarding restores every member to canvas coordinates, so rebuilding
+      // the selection afterwards is lossless (same pattern as selectObjectsByIds).
+      c.discardActiveObject();
+      if (remaining.length === 1) {
+        c.setActiveObject(remaining[0]);
+      } else if (remaining.length > 1) {
+        c.setActiveObject(new ActiveSelection(remaining, { canvas: c }));
+      }
+      c.requestRenderAll();
+    };
+
+    c.on('mouse:down:before', (opt) => {
+      multiTapRef.current = null;
+      if (!isMultiSelectActive()) return;
+
+      const ev = opt.e as MouseEvent | PointerEvent | TouchEvent;
+      const mouseEv = ev as MouseEvent;
+      // Right / middle click, Alt-pan and real Shift-click keep Fabric's native flow.
+      if (mouseEv.button || mouseEv.altKey || mouseEv.shiftKey) return;
+
+      const active = c.getActiveObject();
+      // Nothing selected yet: Fabric's default "select on press" is already right.
+      if (!active) return;
+
+      const touchLike = isTouchLikeEvent(ev);
+      // Pressing a resize / rotate handle is a transform, never a selection tap.
+      if (active.findControl(c.getViewportPoint(ev as TPointerEvent), touchLike)) return;
+
+      // `currentTarget` is the top-most object under the pointer *ignoring* the
+      // active-selection override, so it identifies the individual object hit.
+      const info = c.findTarget(ev as TPointerEvent) as {
+        target?: FabricObject;
+        currentTarget?: FabricObject;
+      };
+      const hit = info.currentTarget ?? info.target;
+      // Empty canvas (or non-interactive target): native behaviour clears selection.
+      if (!hit || hit instanceof ActiveSelection || !hit.selectable || !hit.evented) return;
+
+      const members = c.getActiveObjects();
+      if (!members.includes(hit)) {
+        // Unselected object: ask Fabric to ADD it instead of replacing the
+        // selection. (Fabric also skips starting a drag for the press that
+        // grouped, so adding an object can never accidentally move it.)
+        (ev as unknown as Record<string, unknown>)[MULTI_SELECT_EVENT_FLAG] = true;
+        return;
+      }
+
+      // Already-selected object: leave the press alone so dragging the group
+      // works, but remember it — if it ends as a clean tap we toggle it off.
+      const point = getEventClientPoint(ev);
+      if (point.x === undefined || point.y === undefined) return;
+      multiTapRef.current = {
+        object: hit,
+        activeObject: active,
+        startX: point.x,
+        startY: point.y,
+        startLeft: active.left ?? 0,
+        startTop: active.top ?? 0,
+        startTime: performance.now(),
+        slop: touchLike ? MULTI_TAP_SLOP_TOUCH_PX : MULTI_TAP_SLOP_MOUSE_PX,
+        exceeded: false,
+      };
+    });
+
+    c.on('mouse:move', (opt) => {
+      const tap = multiTapRef.current;
+      if (!tap || tap.exceeded) return;
+      const point = getEventClientPoint(opt.e);
+      if (point.x === undefined || point.y === undefined) return;
+      if (Math.hypot(point.x - tap.startX, point.y - tap.startY) > tap.slop) tap.exceeded = true;
+    });
+
+    c.on('mouse:up', (opt) => {
+      const tap = multiTapRef.current;
+      multiTapRef.current = null;
+      if (!tap || tap.exceeded || !isMultiSelectActive()) return;
+      // Long-press belongs to the context menu, not to selection.
+      if (performance.now() - tap.startTime > MULTI_TAP_MAX_DURATION_MS) return;
+      const point = getEventClientPoint(opt.e);
+      if (
+        point.x !== undefined && point.y !== undefined &&
+        Math.hypot(point.x - tap.startX, point.y - tap.startY) > tap.slop
+      ) return;
+      if (!c.getActiveObjects().includes(tap.object)) return;
+      removeFromMultiSelection(tap.object);
+    });
+
     /* ─── Pinch to zoom ─── */
     let lastDist = 0, lastMidX = 0, lastMidY = 0;
     const el = canvasEl.current!;
@@ -2255,6 +2414,7 @@ export function useFabricCanvas(
       penLiveHandleRef.current = null;
       eyedropperPointerDownRef.current = false;
       vectorDragStartRef.current = null;
+      multiTapRef.current = null;
       setPenLiveHandle(null);
       if (!penActiveRef.current && !brushActiveRef.current) c.selection = true;
 
@@ -4056,6 +4216,12 @@ export function useFabricCanvas(
     c.requestRenderAll();
   }, []);
 
+  /* ─── Selection mode (single / multi tap-to-select) ─── */
+  const setSelectionMode = useCallback((mode: SelectionMode) => {
+    selectionModeRef.current = mode;
+    multiTapRef.current = null;
+  }, []);
+
   /* ─── Zoom Level ─── */
   const applyZoom = useCallback((rawZ: number) => {
     const c = canvasRef.current; if (!c) return;
@@ -5064,6 +5230,8 @@ export function useFabricCanvas(
     setCanvasSize, setCanvasBackground, setGridOptions,
     // Pan + Zoom
     setPanMode, setZoomLevel, zoomIn, zoomOut, resetZoom,
+    // Selection mode (single / multi)
+    setSelectionMode,
     // Mask (clipPath)
     applyMaskFromSelection, releaseMask,
     // Object ops

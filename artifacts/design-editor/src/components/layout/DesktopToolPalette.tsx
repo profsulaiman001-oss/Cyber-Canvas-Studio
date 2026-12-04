@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
   Crop,
   GitBranch,
@@ -13,6 +13,7 @@ import {
   ZoomIn,
 } from 'lucide-react';
 import { useEditor } from '@/store/editorStore';
+import SelectionQuickStrip from '@/components/editor/SelectionQuickStrip';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
 interface DesktopToolPaletteProps {
@@ -33,6 +34,7 @@ interface PaletteTool {
   shortcut?: string;
   icon: ReactNode;
   active: boolean;
+  badge?: boolean;
   onClick: () => void;
 }
 
@@ -56,6 +58,7 @@ export default function DesktopToolPalette({
   onImportImages,
 }: DesktopToolPaletteProps) {
   const { state, dispatch } = useEditor();
+  const [selectAnchor, setSelectAnchor] = useState<HTMLButtonElement | null>(null);
 
   // Leaving the pen tool for any other tool/panel must cancel the in-progress
   // path first, exactly like the mobile pen toolbar's Cancel button does.
@@ -68,11 +71,18 @@ export default function DesktopToolPalette({
     [
       {
         id: 'select',
-        label: 'Select',
+        label: state.selectionMode === 'multi' ? 'Select (Multi mode) — click for options' : 'Select — click again for modes',
         shortcut: 'V',
         icon: <MousePointer2 size={18} />,
         active: state.activeTool === 'select',
-        onClick: run(() => dispatch({ type: 'SET_TOOL', payload: 'select' })),
+        badge: state.selectionMode === 'multi',
+        onClick: run(() => {
+          if (state.activeTool === 'select') {
+            dispatch({ type: 'SET_SELECTION_STRIP', payload: !state.selectionStripOpen });
+          } else {
+            dispatch({ type: 'SET_TOOL', payload: 'select' });
+          }
+        }),
       },
       {
         id: 'pan',
@@ -180,11 +190,12 @@ export default function DesktopToolPalette({
               <TooltipTrigger asChild>
                 <button
                   type="button"
+                  ref={tool.id === 'select' ? setSelectAnchor : undefined}
                   onClick={tool.onClick}
                   aria-label={tool.label}
                   aria-pressed={tool.active}
                   data-testid={`palette-${tool.id}`}
-                  className="flex h-9 w-9 items-center justify-center rounded-lg transition-colors hover:bg-white/[0.06]"
+                  className="relative flex h-9 w-9 items-center justify-center rounded-lg transition-colors hover:bg-white/[0.06]"
                   style={{
                     color: tool.active ? ACCENT : '#9ca3af',
                     background: tool.active ? 'rgba(0,245,255,0.12)' : undefined,
@@ -192,6 +203,15 @@ export default function DesktopToolPalette({
                   }}
                 >
                   {tool.icon}
+                  {tool.badge && (
+                    <span
+                      className="pointer-events-none absolute right-0.5 top-0.5 flex h-3 w-3 items-center justify-center rounded-full"
+                      style={{ background: '#00f2fe', color: '#0d1117' }}
+                      data-testid="palette-multi-badge"
+                    >
+                      <Plus size={8} strokeWidth={3.5} />
+                    </span>
+                  )}
                 </button>
               </TooltipTrigger>
               <TooltipContent side="right">
@@ -202,6 +222,7 @@ export default function DesktopToolPalette({
           ))}
         </div>
       ))}
+      <SelectionQuickStrip anchorEl={selectAnchor} placement="right" />
     </nav>
   );
 }

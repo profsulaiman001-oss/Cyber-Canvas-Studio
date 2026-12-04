@@ -567,31 +567,34 @@ export default function LayersPanel({ controller }: LayersPanelProps) {
           }}
           data-testid="layers-panel"
         >
-          <SheetClose asChild>
-            <button
-              type="button"
-              aria-label="Close layers panel"
-              data-testid="button-close-layers-panel"
-              className="absolute right-4 top-4 z-20 flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground opacity-80 transition-colors hover:bg-white/[0.08] hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-              onClick={(event) => {
-                event.stopPropagation();
-                dispatch({ type: 'CLOSE_PANEL' });
-              }}
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </SheetClose>
           <SheetHeader className="sticky top-0 z-20 border-b border-white/[0.06] bg-[#0d1117]/95 px-4 pb-3 pt-5 backdrop-blur">
-            <div className="relative flex items-start justify-between gap-3 pr-10">
-              <div>
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0 flex-1">
                 <SheetTitle className="text-sm font-semibold text-foreground">Layers</SheetTitle>
                 <p className="mt-1 text-xs text-muted-foreground">Drag to reorder · Drop on folders to organize</p>
               </div>
-              {checkedIds.length > 0 && (
-                <span className="whitespace-nowrap rounded-full border border-primary/30 bg-primary/10 px-2.5 py-1 text-[10px] font-medium text-primary">
-                  {checkedIds.length} selected
-                </span>
-              )}
+              <div className="-mr-2 -mt-1.5 flex shrink-0 items-center gap-1.5">
+                {checkedIds.length > 0 && (
+                  <span className="whitespace-nowrap rounded-full border border-primary/30 bg-primary/10 px-2.5 py-1 text-[10px] font-medium text-primary">
+                    {checkedIds.length} selected
+                  </span>
+                )}
+                <SheetClose asChild>
+                  <button
+                    type="button"
+                    aria-label="Close layers panel"
+                    title="Close"
+                    data-testid="button-close-layers-panel"
+                    className="flex h-10 w-10 items-center justify-center rounded-lg text-slate-300 transition-colors hover:bg-white/[0.08] hover:text-[#00f2fe] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00f2fe]/60 active:bg-white/[0.12]"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      dispatch({ type: 'CLOSE_PANEL' });
+                    }}
+                  >
+                    <X className="h-5 w-5" />
+                  </button>
+                </SheetClose>
+              </div>
             </div>
 
             <label className="relative mt-3 block">
@@ -741,7 +744,7 @@ export default function LayersPanel({ controller }: LayersPanelProps) {
                     : 'calc(82vh - 190px)',
               }}
             >
-              {flatLayers.map(({ obj, parentId, index, depth }) => {
+              {flatLayers.map(({ obj, parentId, index, depth }, rowIndex) => {
                 const isSelected = checkedIds.includes(obj.id);
                 const isSolo = controller.soloObjectId === obj.id;
                 return (
@@ -751,6 +754,7 @@ export default function LayersPanel({ controller }: LayersPanelProps) {
                     lockMode={obj.lockMode}
                     blendMode={obj.blendMode}
                     depth={depth}
+                    nextDepth={flatLayers[rowIndex + 1]?.depth ?? -1}
                     selected={isSelected}
                     selectedCount={checkedIds.length}
                     solo={isSolo}

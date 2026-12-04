@@ -12,6 +12,7 @@ import {
   EyeOff,
   FileCode2,
   Folder,
+  FolderOpen,
   GripVertical,
   Layers2,
   MoreHorizontal,
@@ -45,6 +46,8 @@ export interface LayerCardProps {
   lockMode: LayerLockMode;
   blendMode: LayerBlendMode;
   depth: number;
+  /** Depth of the next visible row (-1 if none); drives the tree guide lines. */
+  nextDepth?: number;
   selected: boolean;
   selectedCount: number;
   solo: boolean;
@@ -82,7 +85,11 @@ function LayerThumb({
   opacity,
   imgSrc,
   thumbnailSrc,
+  collapsed = false,
+  childCount = 0,
 }: {
+  collapsed?: boolean;
+  childCount?: number;
   type: string;
   fill?: string;
   stroke?: string;
@@ -117,9 +124,26 @@ function LayerThumb({
   }
 
   if (type === 'group') {
+    const FolderIcon = collapsed ? Folder : FolderOpen;
     return (
-      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-cyan-300" style={surface}>
-        <Folder size={20} />
+      <div
+        className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
+        style={{
+          background: 'linear-gradient(145deg, rgba(0,242,254,0.20), rgba(0,242,254,0.05))',
+          border: '1px solid rgba(0,242,254,0.45)',
+          boxShadow: collapsed ? 'none' : '0 0 10px rgba(0,242,254,0.18)',
+          color: '#00f2fe',
+        }}
+        data-testid="layer-folder-badge"
+      >
+        <FolderIcon size={21} style={{ filter: 'drop-shadow(0 0 4px rgba(0,242,254,0.55))' }} />
+        <span
+          className="absolute -right-1.5 -top-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[9px] font-bold leading-none"
+          style={{ background: '#00f2fe', color: '#0d1117', border: '1.5px solid #0d1117' }}
+          aria-label={`${childCount} items`}
+        >
+          {childCount}
+        </span>
       </div>
     );
   }
@@ -268,6 +292,7 @@ export default function LayerCard({
   lockMode,
   blendMode,
   depth,
+  nextDepth = -1,
   selected,
   selectedCount,
   solo,
@@ -300,7 +325,10 @@ export default function LayerCard({
   const [actionsOpen, setActionsOpen] = useState(false);
   const isGroup = obj.type === 'group';
   const isText = obj.type === 'textbox' || obj.type === 'i-text' || obj.type === 'text';
-  const typeLabel = isGroup ? 'GROUP' : isText ? 'TEXT' : obj.type.toUpperCase();
+  const childCount = obj.children?.length || 0;
+  const effectiveDepth = Math.min(depth, 4);
+  const guideColor = 'rgba(0,242,254,0.28)';
+  const typeLabel = isGroup ? 'FOLDER' : isText ? 'TEXT' : obj.type.toUpperCase();
 
   return (
     <div
@@ -308,9 +336,19 @@ export default function LayerCard({
       onClick={onSelect}
       className="relative mb-2 rounded-xl p-2 transition-[background-color,border-color,box-shadow,opacity] duration-200"
       style={{
-        marginLeft: Math.min(depth, 4) * 16,
-        background: selected ? 'rgba(0,242,254,0.055)' : '#161b22',
-        border: selected ? '1.5px solid #00f2fe' : '1px solid #21262d',
+        marginLeft: effectiveDepth * 16,
+        background: selected
+          ? 'rgba(0,242,254,0.055)'
+          : isGroup
+            ? 'linear-gradient(135deg, rgba(0,242,254,0.075), #161b22 60%)'
+            : depth > 0
+              ? '#141920'
+              : '#161b22',
+        border: selected
+          ? '1.5px solid #00f2fe'
+          : isGroup
+            ? '1px solid rgba(0,242,254,0.30)'
+            : '1px solid #21262d',
         boxShadow: dropTarget && dragging
           ? '0 0 0 1px rgba(0,242,254,0.55), inset 0 2px 0 rgba(0,242,254,0.75)'
           : selected
@@ -327,22 +365,57 @@ export default function LayerCard({
           style={{ background: TAG_COLORS[obj.tag] }}
         />
       )}
+      {/* Tree guide lines: one vertical rail per ancestor folder, with an elbow into this row. */}
+      {Array.from({ length: effectiveDepth }, (_, i) => i + 1).map((level) => {
+        const x = -(effectiveDepth - level + 1) * 16 + 8;
+        const isOwnLevel = level === effectiveDepth;
+        const continues = nextDepth >= level;
+        return (
+          <span key={level} aria-hidden="true" className="pointer-events-none" data-testid={`layer-guide-${obj.id}-${level}`}>
+            <span
+              className="absolute"
+              style={{
+                left: x - 1,
+                width: 2,
+                top: -8,
+                bottom: continues ? -8 : isOwnLevel ? '50%' : 0,
+                background: guideColor,
+                borderRadius: 1,
+              }}
+            />
+            {isOwnLevel && (
+              <span
+                className="absolute"
+                style={{ left: x, width: 8, top: 'calc(50% - 1px)', height: 2, background: guideColor, borderRadius: 1 }}
+              />
+            )}
+          </span>
+        );
+      })}
       {isGroup && (
-        <button
-          type="button"
-          className="absolute -left-3 top-1/2 z-10 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-lg border border-[#21262d] bg-[#161b22] text-slate-400 transition-colors hover:text-cyan-200"
-          onClick={(event) => {
-            event.stopPropagation();
-            onToggleCollapse();
-          }}
-          aria-label={collapsed ? `Expand ${obj.name}` : `Collapse ${obj.name}`}
-          title={collapsed ? 'Expand group' : 'Collapse group'}
-        >
-          {collapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
-        </button>
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute bottom-2 left-0 top-2 w-[3px] rounded-r-full"
+          style={{ background: '#00f2fe', opacity: collapsed ? 0.45 : 0.9 }}
+        />
       )}
 
       <div className="flex min-w-0 items-center gap-2">
+        {isGroup && (
+          <button
+            type="button"
+            className="-ml-0.5 flex h-7 w-6 shrink-0 items-center justify-center rounded-md text-[#00f2fe] transition-colors hover:bg-cyan-300/[0.10]"
+            onClick={(event) => {
+              event.stopPropagation();
+              onToggleCollapse();
+            }}
+            aria-label={collapsed ? `Expand ${obj.name}` : `Collapse ${obj.name}`}
+            aria-expanded={!collapsed}
+            title={collapsed ? 'Expand group' : 'Collapse group'}
+          >
+            {collapsed ? <ChevronRight size={16} /> : <ChevronDown size={16} />}
+          </button>
+        )}
         <div
           onPointerDown={onDragStart}
           className="flex h-8 w-5 shrink-0 cursor-grab items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-white/[0.06] hover:text-cyan-200 active:cursor-grabbing"
@@ -360,6 +433,8 @@ export default function LayerCard({
           opacity={obj.opacity}
           imgSrc={obj.imgSrc}
           thumbnailSrc={obj.thumbnailSrc}
+          collapsed={collapsed}
+          childCount={childCount}
         />
 
         <div className="min-w-0 flex-1">
@@ -398,7 +473,7 @@ export default function LayerCard({
             </span>
             {isGroup && (
               <span className="truncate text-[9px] uppercase tracking-wide text-slate-500">
-                {obj.children?.length || 0} items
+                {childCount} {childCount === 1 ? 'item' : 'items'}
               </span>
             )}
             {obj.tag && (

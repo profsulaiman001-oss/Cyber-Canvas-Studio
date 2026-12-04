@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   MousePointer2, Plus, Layers, SlidersHorizontal, Download,
   PenTool, X, Paintbrush, Palette, Spline, Type, Layers2, SlidersVertical, Move,
@@ -9,6 +9,15 @@ import { useEditor, ActivePanel } from '@/store/editorStore';
 import SelectionQuickStrip from '@/components/editor/SelectionQuickStrip';
 
 const SELECT_LONG_PRESS_MS = 450;
+
+/**
+ * The toolbar is unmounted while a modal panel (Layers, Style, Colors, ...) is
+ * open on mobile, and again while pen / vector-edit mode swaps the row out.
+ * A fresh mount would start at scrollLeft 0, snapping the row back to the far
+ * left. Keeping the last position at module level lets the next mount restore
+ * it, so the row stays anchored where the user left it (e.g. near Layers).
+ */
+let persistedToolbarScrollLeft = 0;
 
 interface BottomToolbarProps {
   hasSelection: boolean;
@@ -44,6 +53,23 @@ export default function BottomToolbar({
   isRect = false,
 }: BottomToolbarProps) {
   const { state, dispatch } = useEditor();
+
+  // Remember / restore the horizontal scroll of the icon row across remounts.
+  const scrollRowRef = useRef<HTMLDivElement | null>(null);
+  const setScrollRow = useCallback((node: HTMLDivElement | null) => {
+    scrollRowRef.current = node;
+    if (!node) return;
+    const target = persistedToolbarScrollLeft;
+    if (target <= 0) return;
+    node.scrollLeft = target;
+    // Safety net in case layout (fonts) settles after the first paint.
+    requestAnimationFrame(() => {
+      if (scrollRowRef.current === node && node.scrollLeft === 0) node.scrollLeft = target;
+    });
+  }, []);
+  const handleScrollRow = useCallback((event: React.UIEvent<HTMLDivElement>) => {
+    persistedToolbarScrollLeft = event.currentTarget.scrollLeft;
+  }, []);
 
   // Select button: tap (when already active) or long-press opens the
   // Single / Multi selection popover.
@@ -328,7 +354,7 @@ export default function BottomToolbar({
       data-testid="bottom-toolbar"
     >
       {/* ── Scrollable icon row ── */}
-      <div className="overflow-x-auto scrollbar-hide">
+      <div ref={setScrollRow} onScroll={handleScrollRow} className="overflow-x-auto scrollbar-hide" data-testid="bottom-toolbar-scroll">
         <div
           className="flex items-start px-1 pt-3 gap-0"
           style={{ minWidth: 'max-content', paddingBottom: 'max(12px, env(safe-area-inset-bottom))' }}

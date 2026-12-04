@@ -457,6 +457,11 @@ export default function DesignEditor() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.activeTool]);
 
+  useEffect(() => {
+    controller.setSelectionMode(state.selectionMode);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.selectionMode]);
+
   const previousActiveToolRef = useRef(state.activeTool);
   useEffect(() => {
     const previousTool = previousActiveToolRef.current;

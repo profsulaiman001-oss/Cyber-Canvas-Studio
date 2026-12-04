@@ -19,8 +19,6 @@ interface PropertiesPanelProps {
   onCrop?: () => void;
 }
 
-const TEXTURES = ['none', 'noise', 'lines', 'dots', 'crosshatch', 'grid'];
-
 function ColorField({ label, value, onChange, testId }: {
   label: string; value: string; onChange: (v: string) => void; testId: string;
 }) {
@@ -102,8 +100,6 @@ export default function PropertiesPanel({ controller, onCrop }: PropertiesPanelP
   const [glowColor, setGlowColor] = useState('#00F5FF');
   const [glowIntensity, setGlowIntensity] = useState(20);
 
-  const [texture, setTexture] = useState('none');
-
   const fillImageRef = useRef<HTMLInputElement>(null);
 
   const isText = obj?.type === 'i-text' || obj?.type === 'text' || obj?.type === 'textbox';
@@ -154,7 +150,6 @@ export default function PropertiesPanel({ controller, onCrop }: PropertiesPanelP
 
     setSkewX(typeof o.skewX === 'number' ? o.skewX : 0);
     setSkewY(typeof o.skewY === 'number' ? o.skewY : 0);
-    setTexture(((o as Record<string, unknown>)._textureKey as string) || 'none');
   }, [obj, isRect]);
 
   useEffect(() => { syncFromObject(); }, [syncFromObject]);
@@ -217,11 +212,6 @@ export default function PropertiesPanel({ controller, onCrop }: PropertiesPanelP
 
   const applySkewX = (v: number) => { setSkewX(v); apply({ skewX: v }); };
   const applySkewY = (v: number) => { setSkewY(v); apply({ skewY: v }); };
-
-  const applyTexture = (v: string) => {
-    setTexture(v);
-    controller.applyTexture(obj, v === 'none' ? null : v);
-  };
 
   if (!obj) return null;
 
@@ -330,23 +320,6 @@ export default function PropertiesPanel({ controller, onCrop }: PropertiesPanelP
               />
             </>
           )}
-
-          {/* ── Texture Overlay ── */}
-          <Separator />
-          <SectionLabel>Texture Overlay</SectionLabel>
-          <div className="grid grid-cols-3 gap-2">
-            {TEXTURES.map((t) => (
-              <button key={t} onClick={() => applyTexture(t)}
-                className="py-2 px-1 rounded-lg text-xs capitalize transition-all border"
-                style={{
-                  background: texture === t ? 'rgba(0,245,255,0.15)' : 'rgba(255,255,255,0.04)',
-                  borderColor: texture === t ? '#00F5FF' : 'rgba(255,255,255,0.1)',
-                  color: texture === t ? '#00F5FF' : '#9ca3af',
-                }}>
-                {t}
-              </button>
-            ))}
-          </div>
 
           {/* ── Glow / Neon ── */}
           <Separator />

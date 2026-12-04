@@ -2,7 +2,7 @@ import {
   MousePointer2, Plus, Layers, SlidersHorizontal, Download,
   PenTool, X, Paintbrush, Palette, Spline, Type, Layers2, SlidersVertical, Move,
   PenLine, Layers3, Box, GitBranch, Hand, ZoomIn, Image, Crop, ImagePlus, CaseSensitive,
-  Droplet, SquareRoundCorner, Maximize2,
+  Droplet, SquareRoundCorner, Maximize2, Grip,
 } from 'lucide-react';
 import { useEditor, ActivePanel } from '@/store/editorStore';
 
@@ -209,6 +209,14 @@ export default function BottomToolbar({
       icon: <Droplet size={22} />,
       label: 'Opacity',
       action: () => dispatch({ type: 'TOGGLE_PANEL', payload: 'opacity-tool' }),
+      disabled: !hasSelection,
+      accent: '#00F5FF',
+    },
+    {
+      id: 'texture-tool',
+      icon: <Grip size={22} />,
+      label: 'Texture',
+      action: () => dispatch({ type: 'TOGGLE_PANEL', payload: 'texture-tool' }),
       disabled: !hasSelection,
       accent: '#00F5FF',
     },

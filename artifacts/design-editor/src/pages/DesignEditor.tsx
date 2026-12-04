@@ -25,6 +25,7 @@ import StrokePanel from '@/components/editor/StrokePanel';
 import ShadowsPanel from '@/components/editor/ShadowsPanel';
 import ThreeDPanel from '@/components/editor/ThreeDPanel';
 import OpacityQuickStrip from '@/components/editor/OpacityQuickStrip';
+import TexturePanel from '@/components/editor/TexturePanel';
 import TypographyPanel from '@/components/editor/TypographyPanel';
 import VectorsPanel from '@/components/editor/VectorsPanel';
 import VectorNodePanel from '@/components/editor/VectorNodePanel';
@@ -1136,6 +1137,11 @@ export default function DesignEditor() {
           {/* Opacity quick-strip — single-value capsule matching the 3D quick-strip */}
           {state.activePanel === 'opacity-tool' && hasSelection && !brushActive && !penActive && !vectorEditActive && (
             <OpacityQuickStrip value={quickFillOpacity} onChange={handleFillOpacityChange} />
+          )}
+
+          {/* Texture quick-strip + studio — standalone tool (replaces the old Style-panel sub-menu) */}
+          {state.activePanel === 'texture-tool' && !brushActive && !penActive && !vectorEditActive && (
+            <TexturePanel controller={controller} />
           )}
 
           {/* Corner Radius Tool overlay — compact micro-panel, only shown for rect objects */}

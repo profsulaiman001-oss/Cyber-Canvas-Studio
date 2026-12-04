@@ -31,6 +31,7 @@ import {
   buildCornerRadiusPathData,
 } from '@/lib/radiusUtils';
 import { repaintCanvasSurface } from '@/lib/canvasBackground';
+import { buildGradientLut, gradientSignature, normalizeStops, smoothStops } from '@/lib/gradientUtils';
 import { getCardinalAngleSnap, resolveAxisSnap, type SnapAxisLock } from '@/lib/snapEngine';
 import type { CornerRadiusValues } from '@/types/canvas';
 import {
@@ -212,14 +213,6 @@ function loadLocalImage(file: File): Promise<HTMLImageElement> {
   });
 }
 
-interface ParsedGradientStop {
-  offset: number;
-  red: number;
-  green: number;
-  blue: number;
-  alpha: number;
-}
-
 function cssColorToRgba(cssColor: string): [number, number, number, number] {
   const trimmed = cssColor.trim();
   const hex = trimmed.match(/^#([0-9a-f]{3,8})$/i);
@@ -252,57 +245,18 @@ function cssColorToRgba(cssColor: string): [number, number, number, number] {
   return [rgb[0], rgb[1], rgb[2], extractColorAlpha(trimmed)];
 }
 
-function prepareGradientStops(stops: { offset: number; color: string }[]): ParsedGradientStop[] {
-  return stops
-    .map((stop) => {
-      const [red, green, blue, alpha] = cssColorToRgba(stop.color);
-      return {
-        offset: Math.max(0, Math.min(1, stop.offset)),
-        red,
-        green,
-        blue,
-        alpha,
-      };
-    })
-    .sort((a, b) => a.offset - b.offset);
-}
+/** 4x4 Bayer matrix (0..15) used to dither the Angular ramp. */
+const BAYER_4X4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 
-function colorAtGradientPosition(
-  stops: ParsedGradientStop[],
-  position: number,
-): [number, number, number, number] {
-  if (!stops.length) return [0, 0, 0, 1];
-  if (position <= stops[0].offset) {
-    const first = stops[0];
-    return [first.red, first.green, first.blue, first.alpha];
-  }
-  if (position >= stops[stops.length - 1].offset) {
-    const last = stops[stops.length - 1];
-    return [last.red, last.green, last.blue, last.alpha];
-  }
-
-  for (let index = 0; index < stops.length - 1; index += 1) {
-    const first = stops[index];
-    const second = stops[index + 1];
-    if (position >= first.offset && position <= second.offset) {
-      const span = second.offset - first.offset;
-      const ratio = span === 0 ? 0 : (position - first.offset) / span;
-      return [
-        Math.round(first.red + (second.red - first.red) * ratio),
-        Math.round(first.green + (second.green - first.green) * ratio),
-        Math.round(first.blue + (second.blue - first.blue) * ratio),
-        first.alpha + (second.alpha - first.alpha) * ratio,
-      ];
-    }
-  }
-  const last = stops[stops.length - 1];
-  return [last.red, last.green, last.blue, last.alpha];
-}
+const angularCanvasCache = new Map<string, HTMLCanvasElement>();
 
 /**
  * Fabric has native linear and radial gradients, but no conical gradient.
- * Render the sweep into a small reusable canvas and scale it to the object.
- * This keeps Angular gradients editable without replacing Fabric's object model.
+ * Render the sweep into a reusable canvas and scale it to the object.
+ * Colours come from a high-resolution float LUT (alpha-weighted blend, same
+ * maths as the CSS preview) and are ordered-dithered before quantising so slow
+ * ramps do not show 8-bit banding. Results are cached so the object fill, the
+ * background and the panel re-renders never rebuild an identical sweep.
  */
 function createAngularGradientCanvas(
   width: number,
@@ -311,10 +265,25 @@ function createAngularGradientCanvas(
   angleDeg: number,
   origin: GradientOrigin,
 ): HTMLCanvasElement {
-  const maxDimension = 384;
+  const maxDimension = 640;
   const scale = Math.min(1, maxDimension / Math.max(width, height));
   const renderWidth = Math.max(2, Math.round(width * scale));
   const renderHeight = Math.max(2, Math.round(height * scale));
+  const normalizedAngle = ((angleDeg % 360) + 360) % 360;
+  const cacheKey = [
+    renderWidth, renderHeight,
+    normalizedAngle.toFixed(2),
+    origin.x.toFixed(4), origin.y.toFixed(4),
+    gradientSignature(stops),
+  ].join('/');
+  const cached = angularCanvasCache.get(cacheKey);
+  if (cached) {
+    // Refresh recency.
+    angularCanvasCache.delete(cacheKey);
+    angularCanvasCache.set(cacheKey, cached);
+    return cached;
+  }
+
   const gradientCanvas = document.createElement('canvas');
   gradientCanvas.width = renderWidth;
   gradientCanvas.height = renderHeight;
@@ -324,22 +293,31 @@ function createAngularGradientCanvas(
   const image = context.createImageData(renderWidth, renderHeight);
   const originX = Math.max(0, Math.min(1, origin.x)) * renderWidth;
   const originY = Math.max(0, Math.min(1, origin.y)) * renderHeight;
-  const normalizedAngle = ((angleDeg % 360) + 360) % 360;
-  const parsedStops = prepareGradientStops(stops);
+  const lut = buildGradientLut(stops);
+  const lutMax = lut.length / 4 - 1;
+  const data = image.data;
 
   for (let y = 0; y < renderHeight; y += 1) {
     for (let x = 0; x < renderWidth; x += 1) {
-      const theta = (Math.atan2(y - originY, x - originX) * 180) / Math.PI;
-      const position = (((theta - normalizedAngle) % 360) + 360) % 360 / 360;
-      const [red, green, blue, alpha] = colorAtGradientPosition(parsedStops, position);
+      // Sample at the pixel centre for a symmetric, seam-stable sweep.
+      const theta = (Math.atan2(y + 0.5 - originY, x + 0.5 - originX) * 180) / Math.PI;
+      const position = ((((theta - normalizedAngle) % 360) + 360) % 360) / 360;
+      const index = Math.min(lutMax, Math.round(position * lutMax)) * 4;
+      const dither = (BAYER_4X4[((y & 3) << 2) | (x & 3)] + 0.5) / 16 - 0.5;
       const pixel = (y * renderWidth + x) * 4;
-      image.data[pixel] = red;
-      image.data[pixel + 1] = green;
-      image.data[pixel + 2] = blue;
-      image.data[pixel + 3] = Math.round(alpha * 255);
+      data[pixel] = lut[index] + dither;
+      data[pixel + 1] = lut[index + 1] + dither;
+      data[pixel + 2] = lut[index + 2] + dither;
+      data[pixel + 3] = lut[index + 3] + dither;
     }
   }
   context.putImageData(image, 0, 0);
+  angularCanvasCache.set(cacheKey, gradientCanvas);
+  while (angularCanvasCache.size > 6) {
+    const oldest = angularCanvasCache.keys().next().value;
+    if (oldest === undefined) break;
+    angularCanvasCache.delete(oldest);
+  }
   return gradientCanvas;
 }
 
@@ -2595,7 +2573,7 @@ export function useFabricCanvas(
     } else {
       const w = designWidth.current;
       const h = designHeight.current;
-      const stops = cfg.gradientStops.map((s) => ({ offset: s.offset, color: s.color }));
+      const stops = normalizeStops(cfg.gradientStops);
       const origin = {
         x: Math.max(0, Math.min(1, cfg.gradientOrigin?.x ?? 0.5)),
         y: Math.max(0, Math.min(1, cfg.gradientOrigin?.y ?? 0.5)),
@@ -2636,7 +2614,7 @@ export function useFabricCanvas(
                   y2: cy + halfLen * Math.sin(radians),
                 };
               })(),
-          colorStops: stops,
+          colorStops: smoothStops(stops),
           gradientUnits: 'pixels',
         });
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -3031,11 +3009,9 @@ export function useFabricCanvas(
     const c = canvasRef.current; if (!c) return;
     const w = Math.max(1, obj.width ?? 100);
     const h = Math.max(1, obj.height ?? 100);
-    const safeStops = stops.map((stop) => ({
-      offset: Math.max(0, Math.min(1, stop.offset)),
-      color: stop.color,
-    })).filter((stop) => Number.isFinite(stop.offset) && typeof stop.color === 'string' && stop.color.length > 0);
-    if (safeStops.length < 2) return;
+    // Always store / render a sorted, clamped list so the panels, the preview
+    // and Fabric can never disagree about stop order.
+    const safeStops = normalizeStops(stops);
     const safeOrigin = {
       x: Math.max(0, Math.min(1, origin.x)),
       y: Math.max(0, Math.min(1, origin.y)),
@@ -3088,7 +3064,7 @@ export function useFabricCanvas(
         const grad = new Gradient({
           type: type === 'radial' ? 'radial' : 'linear',
           coords,
-          colorStops: safeStops.map((stop) => ({ ...stop })),
+          colorStops: smoothStops(safeStops),
           gradientUnits: 'pixels',
         });
         // eslint-disable-next-line @typescript-eslint/no-explicit-any

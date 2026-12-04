@@ -33,6 +33,14 @@ export function isModalPanel(panel: ActivePanel): boolean {
 
 export type ActiveTool = 'select' | 'pan' | 'pen' | 'brush' | 'zoom' | '3d';
 
+/**
+ * How the Select tool treats taps on canvas objects.
+ * - `single`: a tap selects only the tapped object (classic behaviour).
+ * - `multi`: a tap adds / removes the object to / from the current selection,
+ *   so touch users can build a multi-selection without a Shift key.
+ */
+export type SelectionMode = 'single' | 'multi';
+
 export interface CanvasBgConfig {
   type: 'solid' | 'transparent' | 'gradient';
   color: string;
@@ -47,6 +55,9 @@ export interface EditorState {
   activeTool: ActiveTool;
   activePanel: ActivePanel;
   selectedObjectIds: string[];
+  selectionMode: SelectionMode;
+  /** Whether the Single / Multi selection quick-strip popover is showing. */
+  selectionStripOpen: boolean;
   canvasSize: { width: number; height: number };
   projectName: string;
   customFonts: string[];
@@ -87,6 +98,8 @@ type EditorAction =
   | { type: 'CLOSE_PANEL' }
   | { type: 'DISMISS_OVERLAYS' }
   | { type: 'SET_SELECTED'; payload: string[] }
+  | { type: 'SET_SELECTION_MODE'; payload: SelectionMode }
+  | { type: 'SET_SELECTION_STRIP'; payload: boolean }
   | { type: 'SET_CANVAS_SIZE'; payload: { width: number; height: number } }
   | { type: 'SET_PROJECT_NAME'; payload: string }
   | { type: 'ADD_CUSTOM_FONT'; payload: string }
@@ -142,6 +155,8 @@ const initialState: EditorState = {
   activeTool: 'select',
   activePanel: null,
   selectedObjectIds: [],
+  selectionMode: 'single',
+  selectionStripOpen: false,
   canvasSize: { width: 1080, height: 1080 },
   projectName: 'Untitled Design',
   customFonts: [],
@@ -179,21 +194,31 @@ const initialState: EditorState = {
 function reducer(state: EditorState, action: EditorAction): EditorState {
   switch (action.type) {
     case 'SET_TOOL':
-      return { ...state, activeTool: action.payload };
+      // Switching tools always dismisses the selection-mode popover.
+      return { ...state, activeTool: action.payload, selectionStripOpen: false };
     case 'TOGGLE_PANEL': {
       const nextPanel = state.activePanel === action.payload ? null : action.payload;
       return {
         ...state,
         activePanel: nextPanel,
         activeTool: isModalPanel(nextPanel) ? 'select' : state.activeTool,
+        selectionStripOpen: false,
       };
     }
     case 'CLOSE_PANEL':
       return { ...state, activePanel: null };
     case 'DISMISS_OVERLAYS':
-      return { ...state, activePanel: null, activeTool: 'select' };
+      return { ...state, activePanel: null, activeTool: 'select', selectionStripOpen: false };
     case 'SET_SELECTED':
       return { ...state, selectedObjectIds: action.payload };
+    case 'SET_SELECTION_MODE':
+      return state.selectionMode === action.payload
+        ? state
+        : { ...state, selectionMode: action.payload };
+    case 'SET_SELECTION_STRIP':
+      return state.selectionStripOpen === action.payload
+        ? state
+        : { ...state, selectionStripOpen: action.payload };
     case 'SET_CANVAS_SIZE':
       return { ...state, canvasSize: action.payload };
     case 'SET_PROJECT_NAME':

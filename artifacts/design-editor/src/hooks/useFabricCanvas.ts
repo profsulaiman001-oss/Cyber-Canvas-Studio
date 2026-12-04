@@ -31,6 +31,15 @@ import {
 import { repaintCanvasSurface } from '@/lib/canvasBackground';
 import { getCardinalAngleSnap, resolveAxisSnap, type SnapAxisLock } from '@/lib/snapEngine';
 import type { CornerRadiusValues } from '@/types/canvas';
+import {
+  blendModeToCompositeOp,
+  DEFAULT_TEXTURE_BLEND,
+  DEFAULT_TEXTURE_SCALE,
+  DEFAULT_TEXTURE_STRENGTH,
+  getTextureNaturalWidth,
+  resolveTextureSource,
+  type ObjectTexture,
+} from '@/lib/textureLibrary';
 
 type RectWithCornerRadii = Rect & { cornerRadii?: CornerRadiusValues };
 
@@ -487,6 +496,7 @@ const EXTRA_PROPS = [
   '_origFill',
   '_innerShadow',
   '_textureKey',
+  '_texture',
   '_depth3d',
   '_glow',
   'characterSpans',
@@ -596,6 +606,11 @@ function renderLayerThumbnail(obj: FabricObject): string | undefined {
   }
 }
 
+function textureSignature(texture: ObjectTexture | undefined): string {
+  if (!texture) return '';
+  return [texture.key, texture.source ? texture.source.length : 0, texture.strength, texture.blend, texture.scale].join(':');
+}
+
 function visualSignature(obj: FabricObject): string {
   const o = obj as FabricObject & Record<string, unknown>;
   let fill = String(o.fill ?? '');
@@ -617,6 +632,7 @@ function visualSignature(obj: FabricObject): string {
     String(o.opacity ?? 1),
     String(o.text ?? ''),
     String(o._textureKey ?? ''),
+    textureSignature(o._texture as ObjectTexture | undefined),
     imageSource,
     String(o.width ?? ''),
     String(o.height ?? ''),
@@ -898,6 +914,75 @@ function drawInnerShadow(
   }
 }
 
+/* ─── Texture overlay renderer ───
+ * Paints the object's texture over its own rendered pixels. The tile is drawn
+ * into a scratch canvas, masked to the object's alpha (so it never leaks past
+ * the shape, text glyphs, image or group), then composited onto the object's
+ * private cache with the chosen blend mode at the chosen strength. */
+function drawTextureOverlay(
+  ctx: CanvasRenderingContext2D,
+  obj: FabricObject,
+  texture: ObjectTexture,
+) {
+  const strength = Math.max(0, Math.min(100, texture.strength ?? 0)) / 100;
+  if (strength <= 0) return;
+
+  const requestRepaint = () => {
+    obj.dirty = true;
+    let parent = obj.group;
+    while (parent) {
+      parent.dirty = true;
+      parent = parent.group;
+    }
+    obj.canvas?.requestRenderAll();
+  };
+  const tile = resolveTextureSource(texture, requestRepaint);
+  if (!tile) return;
+
+  const target = ctx.canvas;
+  if (!target.width || !target.height) return;
+  const scratch = document.createElement('canvas');
+  scratch.width = target.width;
+  scratch.height = target.height;
+  const sctx = scratch.getContext('2d');
+  if (!sctx) return;
+
+  const w = Math.max(1, obj.width ?? 100);
+  const h = Math.max(1, obj.height ?? 100);
+  const pad = Math.max(0, (obj.strokeWidth ?? 0)) + 4;
+  const scale = Math.max(0.05, (texture.scale || DEFAULT_TEXTURE_SCALE) / 100);
+
+  try {
+    // 1. Tile the texture across the object's local bounds, anchored to the
+    //    object's top-left so it moves, scales and rotates with the object.
+    const pattern = sctx.createPattern(tile, 'repeat');
+    if (!pattern) return;
+    sctx.save();
+    sctx.setTransform(ctx.getTransform());
+    pattern.setTransform(new DOMMatrix().translate(-w / 2, -h / 2).scale(scale));
+    sctx.fillStyle = pattern;
+    sctx.fillRect(-w / 2 - pad, -h / 2 - pad, w + pad * 2, h + pad * 2);
+    sctx.restore();
+
+    // 2. Keep only the texture that sits on top of the object's own pixels.
+    sctx.save();
+    sctx.setTransform(1, 0, 0, 1, 0, 0);
+    sctx.globalCompositeOperation = 'destination-in';
+    sctx.drawImage(target, 0, 0);
+    sctx.restore();
+
+    // 3. Blend the masked texture back onto the object.
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = strength;
+    ctx.globalCompositeOperation = blendModeToCompositeOp(texture.blend);
+    ctx.drawImage(scratch, 0, 0);
+    ctx.restore();
+  } catch {
+    // A texture failure must never break canvas rendering.
+  }
+}
+
 /* ─── True 3D extrusion renderer ─── */
 type Depth3DRenderConfig = {
   steps: number;
@@ -1095,6 +1180,9 @@ function installInnerShadowRenderHook(obj: FabricObject) {
     originalDrawObject.call(this, ctx, forClipping, context);
     if (forClipping) return;
 
+    const texture = (this as FabricObject & { _texture?: ObjectTexture | null })._texture;
+    if (texture) drawTextureOverlay(ctx, this, texture);
+
     const innerShadow = (this as FabricObject & {
       _innerShadow?: { enabled?: boolean; color: string; blur: number; offsetX: number; offsetY: number; opacity: number } | null;
     })._innerShadow;
@@ -1106,7 +1194,8 @@ function installInnerShadowRenderHook(obj: FabricObject) {
   const originalShouldCache = obj.shouldCache;
   obj.shouldCache = function (this: FabricObject) {
     const innerShadow = (this as FabricObject & { _innerShadow?: { enabled?: boolean } | null })._innerShadow;
-    if (innerShadow?.enabled) {
+    const texture = (this as FabricObject & { _texture?: ObjectTexture | null })._texture;
+    if (innerShadow?.enabled || texture) {
       this.ownCaching = true;
       return true;
     }
@@ -2628,43 +2717,83 @@ export function useFabricCanvas(
     pushUndo();
   }, [pushUndo]);
 
-  /* ─── Texture overlay ─── */
-  const TEXTURES: Record<string, string> = {
-    noise: `<svg xmlns='http://www.w3.org/2000/svg' width='200' height='200'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/><feColorMatrix type='saturate' values='0'/></filter><rect width='200' height='200' filter='url(#n)' opacity='0.4'/></svg>`,
-    lines: `<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10'><line x1='0' y1='5' x2='10' y2='5' stroke='rgba(0,0,0,0.25)' stroke-width='1'/></svg>`,
-    dots: `<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10'><circle cx='5' cy='5' r='1.5' fill='rgba(0,0,0,0.3)'/></svg>`,
-    crosshatch: `<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10'><line x1='0' y1='0' x2='10' y2='10' stroke='rgba(0,0,0,0.2)' stroke-width='1'/><line x1='10' y1='0' x2='0' y2='10' stroke='rgba(0,0,0,0.2)' stroke-width='1'/></svg>`,
-    grid: `<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20'><rect width='20' height='20' fill='none' stroke='rgba(0,0,0,0.2)' stroke-width='0.5'/></svg>`,
-  };
+  /* ─── Texture overlay ───
+   * Standalone, non-destructive texture layer. The texture is stored on the
+   * object as `_texture` and painted by the object's render hook, so the fill
+   * (solid, gradient, image) is never replaced and the blend mode, strength
+   * and scale stay live-editable. It is part of EXTRA_PROPS, so it flows
+   * through undo/redo, project saves, duplicate and copy/paste style. */
+  const getObjectTexture = useCallback((obj: FabricObject | null | undefined): ObjectTexture | null => {
+    if (!obj) return null;
+    const texture = (obj as FabricObject & { _texture?: ObjectTexture | null })._texture;
+    return texture && typeof texture === 'object' ? texture : null;
+  }, []);
 
-  const applyTexture = useCallback((obj: FabricObject | null, textureKey: string | null) => {
-    const c = canvasRef.current; if (!c || !obj) return;
-    if (!textureKey) {
-      obj.set('fill', (obj as FabricObject & { _origFill?: string })._origFill || '#00F5FF');
-      (obj as FabricObject & { _textureKey?: string })._textureKey = undefined;
-      c.requestRenderAll();
-      pushUndo();
-      return;
-    }
-    if (!(obj as FabricObject & { _origFill?: string })._origFill && typeof obj.fill === 'string') {
-      (obj as FabricObject & { _origFill?: string })._origFill = obj.fill;
-    }
-    (obj as FabricObject & { _textureKey?: string })._textureKey = textureKey;
-    const svgStr = TEXTURES[textureKey];
-    if (!svgStr) return;
-    const img = new Image();
-    // Keep the generated texture source durable for project/undo restores.
-    // A revoked blob URL would serialize successfully but fail to decode later.
-    const source = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgStr)}`;
-    img.onload = () => {
-      const pat = new Pattern({ source: img, repeat: 'repeat' });
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      obj.set('fill', pat as any);
-      c.requestRenderAll();
-       pushUndo();
-    };
-    img.src = source;
+  /**
+   * Set, patch or clear the texture on one or more objects.
+   * - `next === null` removes the texture.
+   * - `commit: false` previews live (slider drags) without creating an undo
+   *   entry; call `pushUndoNow()` when the gesture ends. Default commits.
+   */
+  const setObjectTexture = useCallback((
+    targets: FabricObject | FabricObject[] | null | undefined,
+    next: Partial<ObjectTexture> | null,
+    options: { commit?: boolean } = {},
+  ) => {
+    const c = canvasRef.current;
+    if (!c || !targets) return;
+    const list = Array.isArray(targets) ? targets : [targets];
+    if (!list.length) return;
+
+    list.forEach((obj) => {
+      const holder = obj as FabricObject & {
+        _texture?: ObjectTexture | null;
+        _textureKey?: string;
+        _origFill?: unknown;
+      };
+      // Projects saved before the standalone tool baked the texture into the
+      // fill as a Pattern. Restore the original fill so only one texture system
+      // is ever active on an object.
+      if (holder._textureKey) {
+        if (holder._origFill !== undefined) obj.set('fill', holder._origFill as never);
+        holder._textureKey = undefined;
+        holder._origFill = undefined;
+      }
+
+      if (next === null) {
+        holder._texture = undefined;
+      } else {
+        const current = holder._texture;
+        const merged: ObjectTexture = {
+          key: next.key ?? current?.key ?? 'grit',
+          source: next.key && next.key !== 'custom' ? undefined : (next.source ?? current?.source),
+          strength: Math.max(0, Math.min(100, next.strength ?? current?.strength ?? DEFAULT_TEXTURE_STRENGTH)),
+          blend: next.blend ?? current?.blend ?? DEFAULT_TEXTURE_BLEND,
+          scale: Math.max(5, Math.min(800, next.scale ?? current?.scale ?? DEFAULT_TEXTURE_SCALE)),
+        };
+        if (merged.key !== 'custom') delete merged.source;
+        holder._texture = merged;
+      }
+
+      obj.dirty = true;
+      let parent = obj.group;
+      while (parent) {
+        parent.dirty = true;
+        parent = parent.group;
+      }
+    });
+
+    c.requestRenderAll();
+    if (options.commit !== false) pushUndo();
   }, [pushUndo]);
+
+  /** Natural tile width in px — lets the UI pick a sensible starting scale for uploads. */
+  const getTextureTileWidth = useCallback((texture: ObjectTexture) => getTextureNaturalWidth(texture), []);
+
+  /** Back-compat wrapper for callers that still pass a preset key. */
+  const applyTexture = useCallback((obj: FabricObject | null, textureKey: string | null) => {
+    setObjectTexture(obj, textureKey ? { key: textureKey } : null);
+  }, [setObjectTexture]);
 
   /* ─── Apply inner shadow ─── */
   const applyInnerShadow = useCallback(
@@ -4176,6 +4305,7 @@ export function useFabricCanvas(
       '_origFill',
       '_innerShadow',
       '_textureKey',
+      '_texture',
       '_depth3d',
       'cornerRadii',
       '_glow',
@@ -4249,6 +4379,9 @@ export function useFabricCanvas(
         enableRetinaScaling: false,
         renderOnAddRemove: false,
       });
+      // The clone lives on a StaticCanvas, which has no before:render hook, so
+      // install the texture / inner-shadow / 3D render hooks explicitly.
+      install3DRenderHooks([cloned]);
       exportCanvas.add(cloned);
       exportCanvas.renderAll();
 
@@ -4362,6 +4495,7 @@ export function useFabricCanvas(
     shadow?: unknown;
     innerShadow?: unknown;
     glow?: unknown;
+    texture?: unknown;
   };
   const styleClipboardRef = useRef<StyleClipboard | null>(null);
 
@@ -4378,6 +4512,7 @@ export function useFabricCanvas(
       innerShadow: clonePlainCustomValue((active as any)._innerShadow),
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       glow: clonePlainCustomValue((active as any)._glow),
+      texture: clonePlainCustomValue((active as any)._texture),
     };
   }, []);
 
@@ -4397,6 +4532,8 @@ export function useFabricCanvas(
       (obj as any)._innerShadow = clonePlainCustomValue(style.innerShadow);
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (obj as any)._glow = clonePlainCustomValue(style.glow);
+      (obj as any)._texture = clonePlainCustomValue(style.texture);
+      obj.dirty = true;
       obj.setCoords();
     });
     c.requestRenderAll();
@@ -4945,7 +5082,7 @@ export function useFabricCanvas(
     // Alignment
     alignObjects, distributeObjects,
     // Effects
-    applyInnerShadow, applyTexture, apply3DDepth, applyGlow,
+    applyInnerShadow, applyTexture, getObjectTexture, setObjectTexture, getTextureTileWidth, apply3DDepth, applyGlow,
     applyGradientFill, fillShapeWithImage, cropImage, applyCircularCrop, addRasterLayer, applyImageFilters,
     // Decoupled fill / stroke opacity
     applyFillOpacity, applyObjectOpacity, getFillOpacity, applyStrokeOpacity, getStrokeOpacity,

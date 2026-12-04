@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   MousePointer2, Plus, Layers, SlidersHorizontal, Download,
   PenTool, X, Paintbrush, Palette, Spline, Type, Layers2, SlidersVertical, Move,
@@ -7,17 +7,12 @@ import {
 } from 'lucide-react';
 import { useEditor, ActivePanel } from '@/store/editorStore';
 import SelectionQuickStrip from '@/components/editor/SelectionQuickStrip';
+import { usePersistentScrollLeft } from '@/hooks/usePersistentScrollLeft';
 
 const SELECT_LONG_PRESS_MS = 450;
 
-/**
- * The toolbar is unmounted while a modal panel (Layers, Style, Colors, ...) is
- * open on mobile, and again while pen / vector-edit mode swaps the row out.
- * A fresh mount would start at scrollLeft 0, snapping the row back to the far
- * left. Keeping the last position at module level lets the next mount restore
- * it, so the row stays anchored where the user left it (e.g. near Layers).
- */
-let persistedToolbarScrollLeft = 0;
+/** Key for the durable scroll memory of the icon row (see usePersistentScrollLeft). */
+const TOOLBAR_SCROLL_KEY = 'bottom-toolbar';
 
 interface BottomToolbarProps {
   hasSelection: boolean;
@@ -54,22 +49,12 @@ export default function BottomToolbar({
 }: BottomToolbarProps) {
   const { state, dispatch } = useEditor();
 
-  // Remember / restore the horizontal scroll of the icon row across remounts.
-  const scrollRowRef = useRef<HTMLDivElement | null>(null);
-  const setScrollRow = useCallback((node: HTMLDivElement | null) => {
-    scrollRowRef.current = node;
-    if (!node) return;
-    const target = persistedToolbarScrollLeft;
-    if (target <= 0) return;
-    node.scrollLeft = target;
-    // Safety net in case layout (fonts) settles after the first paint.
-    requestAnimationFrame(() => {
-      if (scrollRowRef.current === node && node.scrollLeft === 0) node.scrollLeft = target;
-    });
-  }, []);
-  const handleScrollRow = useCallback((event: React.UIEvent<HTMLDivElement>) => {
-    persistedToolbarScrollLeft = event.currentTarget.scrollLeft;
-  }, []);
+  // The toolbar is unmounted while a modal panel (Layers, Style, Colors, ...) is
+  // open on mobile, and while pen / vector-edit mode swaps the row out. This hook
+  // keeps the icon row's scrollLeft in a durable module-level store and restores
+  // it (before paint, then re-applied while layout settles) on every remount.
+  const { ref: scrollRowRef, remember: rememberScroll } =
+    usePersistentScrollLeft<HTMLDivElement>(TOOLBAR_SCROLL_KEY);
 
   // Select button: tap (when already active) or long-press opens the
   // Single / Multi selection popover.
@@ -90,6 +75,7 @@ export default function BottomToolbar({
     selectPressTimerRef.current = setTimeout(() => {
       selectPressTimerRef.current = null;
       selectLongPressedRef.current = true;
+      rememberScroll();
       if (brushActive) onBrushDone();
       dispatch({ type: 'SET_TOOL', payload: 'select' });
       dispatch({ type: 'CLOSE_PANEL' });
@@ -354,7 +340,7 @@ export default function BottomToolbar({
       data-testid="bottom-toolbar"
     >
       {/* ── Scrollable icon row ── */}
-      <div ref={setScrollRow} onScroll={handleScrollRow} className="overflow-x-auto scrollbar-hide" data-testid="bottom-toolbar-scroll">
+      <div ref={scrollRowRef} className="overflow-x-auto scrollbar-hide" data-testid="bottom-toolbar-scroll">
         <div
           className="flex items-start px-1 pt-3 gap-0"
           style={{ minWidth: 'max-content', paddingBottom: 'max(12px, env(safe-area-inset-bottom))' }}
@@ -379,6 +365,8 @@ export default function BottomToolbar({
                 ref={tool.id === 'select' ? setSelectAnchor : undefined}
                 {...tool.buttonProps}
                 onClick={tool.disabled ? undefined : () => {
+                  // Snapshot the row's scroll before any panel / tool transition.
+                  rememberScroll();
                   if (brushActive && tool.id !== 'brush') onBrushDone();
                   tool.action();
                 }}
@@ -415,7 +403,10 @@ export default function BottomToolbar({
           {/* Vector anchor editor — only shown when a path object is selected */}
           {selectedIsPath && hasSelection && (
             <button
-              onClick={onVectorEditStart}
+              onClick={() => {
+                rememberScroll();
+                onVectorEditStart?.();
+              }}
               className="relative flex flex-col items-center gap-1 px-3 py-2 rounded-xl transition-all duration-200 flex-shrink-0 min-w-[60px]"
               style={{ color: '#7B2FFF' }}
               title="Edit anchor points"

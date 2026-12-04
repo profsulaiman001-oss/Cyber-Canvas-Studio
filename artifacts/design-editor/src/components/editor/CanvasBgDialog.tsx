@@ -19,7 +19,15 @@ import {
   type RecentColorEntry,
   type Stop,
 } from './ColorStudioPanel';
-import { interpolateColor } from './colorUtils';
+import {
+  DEFAULT_GRADIENT_STOPS,
+  flipStops,
+  insertStop,
+  moveStop,
+  normalizeStops,
+  removeStop,
+  setStopColor,
+} from '@/lib/gradientUtils';
 
 export interface BackgroundEyedropperContext {
   mode: FillMode;
@@ -34,19 +42,15 @@ interface CanvasBgDialogProps {
   sampledColorCommitted?: string | null;
 }
 
-const DEFAULT_STOPS: Stop[] = [
-  { offset: 0, color: '#00F5FF' },
-  { offset: 1, color: '#7B2FFF' },
-];
+const DEFAULT_STOPS: Stop[] = DEFAULT_GRADIENT_STOPS;
 
 function normalizeConfig(config: CanvasBgConfig): CanvasBgConfig {
   return {
     type: config.type ?? 'solid',
     color: config.color ?? '#ffffff',
     gradientType: config.gradientType ?? 'linear',
-    gradientStops: config.gradientStops?.length
-      ? config.gradientStops.map((stop) => ({ ...stop }))
-      : DEFAULT_STOPS.map((stop) => ({ ...stop })),
+    // Always sorted + clamped: the store never holds out-of-order stops.
+    gradientStops: normalizeStops(config.gradientStops),
     gradientAngle: config.gradientAngle ?? 0,
     gradientOrigin: {
       x: config.gradientOrigin?.x ?? 0.5,
@@ -54,21 +58,6 @@ function normalizeConfig(config: CanvasBgConfig): CanvasBgConfig {
     },
     radialRadius: config.radialRadius ?? 540,
   };
-}
-
-function lerpStopColor(stops: Stop[], position: number): string {
-  const sorted = [...stops].sort((a, b) => a.offset - b.offset);
-  if (!sorted.length) return '#888888';
-  if (position <= sorted[0].offset) return sorted[0].color;
-  if (position >= sorted[sorted.length - 1].offset) return sorted[sorted.length - 1].color;
-  for (let index = 0; index < sorted.length - 1; index += 1) {
-    const first = sorted[index];
-    const second = sorted[index + 1];
-    if (position < first.offset || position > second.offset) continue;
-    const ratio = (position - first.offset) / Math.max(0.0001, second.offset - first.offset);
-    return interpolateColor(first.color, second.color, ratio);
-  }
-  return '#888888';
 }
 
 function Tab({ active, onClick, children }: {
@@ -116,36 +105,41 @@ export default function CanvasBgDialog({
 }: CanvasBgDialogProps) {
   const { state, dispatch } = useEditor();
   const isOpen = state.activePanel === 'canvasBg';
-  const [cfg, setCfg] = useState<CanvasBgConfig>(() => normalizeConfig(state.canvasBg));
+  // The editor store is the single source of truth. `cfgRef` mirrors it and is
+  // advanced synchronously on every edit so rapid drag events never build on a
+  // stale render; there is no separate local copy to drift out of sync.
+  const cfg = normalizeConfig(state.canvasBg);
+  const cfgRef = useRef<CanvasBgConfig>(cfg);
+  const lastStoreRef = useRef(state.canvasBg);
+  if (lastStoreRef.current !== state.canvasBg) {
+    lastStoreRef.current = state.canvasBg;
+    cfgRef.current = cfg;
+  }
   const [colorHistory, setColorHistory] = useState<RecentColorEntry[]>(readColorHistory);
-  const [selectedStop, setSelectedStop] = useState(0);
+  const [selectedStopRaw, setSelectedStopRaw] = useState(0);
+  const selectedStopRef = useRef(0);
+  const selectedStop = Math.max(0, Math.min(selectedStopRaw, cfg.gradientStops.length - 1));
   const eyedropperReturnContextRef = useRef<BackgroundEyedropperContext | null>(null);
+  const commitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  useEffect(() => {
-    setCfg(normalizeConfig(state.canvasBg));
-  }, [state.canvasBg]);
+  const setSelectedStop = useCallback((index: number) => {
+    selectedStopRef.current = index;
+    setSelectedStopRaw(index);
+  }, []);
 
+  useEffect(() => () => {
+    if (commitTimerRef.current) clearTimeout(commitTimerRef.current);
+  }, []);
+
+  // DesignEditor already writes the sampled colour into the store + canvas.
+  // The dialog only restores which stop was focused when sampling started.
   useEffect(() => {
     if (!sampledColor) return;
     const context = eyedropperReturnContextRef.current;
-    const mode = context?.mode ?? (cfg.type === 'gradient' ? cfg.gradientType : 'solid');
-    const stopIndex = context?.selectedStop ?? selectedStop;
-    setCfg((previous) => {
-      if (mode === 'solid' || previous.type !== 'gradient') {
-        return { ...previous, type: 'solid', color: sampledColor };
-      }
-      return {
-        ...previous,
-        gradientStops: previous.gradientStops.map((stop, index) => (
-          index === stopIndex ? { ...stop, color: sampledColor } : stop
-        )),
-      };
-    });
-    if (context) {
-      setSelectedStop(context.selectedStop);
-      eyedropperReturnContextRef.current = null;
-    }
-  }, [sampledColor, cfg.type, cfg.gradientType, selectedStop]);
+    if (!context) return;
+    setSelectedStop(context.selectedStop);
+    eyedropperReturnContextRef.current = null;
+  }, [sampledColor, setSelectedStop]);
 
   useEffect(() => {
     if (!sampledColorCommitted) return;
@@ -157,11 +151,22 @@ export default function CanvasBgDialog({
     });
   }, [sampledColorCommitted]);
 
-  const preview = useCallback((next: CanvasBgConfig) => {
+  /** Store + canvas background updated together, synchronously. */
+  const preview = useCallback((next: CanvasBgConfig, live = false) => {
     const safeNext = normalizeConfig(next);
-    setCfg(safeNext);
+    cfgRef.current = safeNext;
     dispatch({ type: 'SET_CANVAS_BG', payload: safeNext });
     controller.setCanvasBackground(safeNext);
+    if (live) {
+      // Continuous gestures collapse into one undo step once they settle.
+      if (commitTimerRef.current) clearTimeout(commitTimerRef.current);
+      commitTimerRef.current = setTimeout(() => {
+        commitTimerRef.current = null;
+        controller.commitChange();
+      }, 350);
+    } else {
+      controller.commitChange();
+    }
   }, [controller, dispatch]);
 
   const pushHistory = useCallback((entry: RecentColorEntry) => {
@@ -172,100 +177,91 @@ export default function CanvasBgDialog({
     });
   }, []);
 
-  const applyCurrent = useCallback((next: CanvasBgConfig = cfg) => {
-    const safeNext = normalizeConfig(next);
-    preview(safeNext);
+  const applyCurrent = useCallback(() => {
+    const safeNext = normalizeConfig(cfgRef.current);
     const entry = backgroundEntry(safeNext);
     if (entry?.kind === 'gradient') {
-      const stop = safeNext.gradientStops[selectedStop] ?? safeNext.gradientStops[0];
+      const stop = safeNext.gradientStops[selectedStopRef.current] ?? safeNext.gradientStops[0];
       if (stop) pushHistory({ kind: 'solid', color: stop.color });
     }
     if (entry) pushHistory(entry);
+    if (commitTimerRef.current) { clearTimeout(commitTimerRef.current); commitTimerRef.current = null; }
     controller.commitChange();
-  }, [cfg, controller, preview, pushHistory, selectedStop]);
+  }, [controller, pushHistory]);
 
   const handleHistoryPick = useCallback((entry: RecentColorEntry) => {
+    const current = cfgRef.current;
     if (entry.kind === 'solid') {
-      const next = cfg.type === 'gradient'
-        ? {
-            ...cfg,
-            gradientStops: cfg.gradientStops.map((stop, index) => (
-              index === selectedStop ? { ...stop, color: entry.color ?? '#00F5FF' } : stop
-            )),
-          }
-        : { ...cfg, type: 'solid' as const, color: entry.color ?? '#00F5FF' };
+      const color = entry.color ?? '#00F5FF';
+      const next = current.type === 'gradient'
+        ? { ...current, gradientStops: setStopColor(current.gradientStops, selectedStopRef.current, color) }
+        : { ...current, type: 'solid' as const, color };
       preview(next);
     } else if (entry.mode && entry.stops?.length) {
       preview({
-        ...cfg,
+        ...current,
         type: 'gradient',
         gradientType: entry.mode,
-        gradientStops: entry.stops.map((stop) => ({ ...stop })),
-        gradientAngle: entry.angle ?? cfg.gradientAngle,
-        gradientOrigin: entry.origin ? { ...entry.origin } : cfg.gradientOrigin,
-        radialRadius: entry.radialRadius ?? cfg.radialRadius,
+        gradientStops: normalizeStops(entry.stops),
+        gradientAngle: entry.angle ?? current.gradientAngle,
+        gradientOrigin: entry.origin ? { ...entry.origin } : current.gradientOrigin,
+        radialRadius: entry.radialRadius ?? current.radialRadius,
       });
       setSelectedStop(0);
     }
     pushHistory(entry);
-    controller.commitChange();
-  }, [cfg, controller, preview, pushHistory, selectedStop]);
+  }, [preview, pushHistory, setSelectedStop]);
 
   const setType = (type: CanvasBgConfig['type']) => {
-    if (type === 'transparent') {
-      preview({ ...cfg, type });
-    } else if (type === 'gradient') {
-      preview({ ...cfg, type, gradientStops: cfg.gradientStops.length >= 2 ? cfg.gradientStops : DEFAULT_STOPS });
+    const current = cfgRef.current;
+    if (type === 'gradient') {
+      preview({ ...current, type, gradientStops: current.gradientStops.length >= 2 ? current.gradientStops : DEFAULT_STOPS });
     } else {
-      preview({ ...cfg, type });
+      preview({ ...current, type });
     }
   };
 
   const setGradientType = (gradientType: CanvasBgConfig['gradientType']) => {
-    preview({ ...cfg, type: 'gradient', gradientType });
+    preview({ ...cfgRef.current, type: 'gradient', gradientType });
   };
 
-  const handleMoveStop = useCallback((index: number, offset: number) => {
-    preview({
-      ...cfg,
-      gradientStops: cfg.gradientStops.map((stop, stopIndex) => (
-        stopIndex === index ? { ...stop, offset } : stop
-      )),
-    });
-  }, [cfg, preview]);
+  const handleMoveStop = useCallback((index: number, offset: number): number => {
+    const current = cfgRef.current;
+    const moved = moveStop(current.gradientStops, index, offset);
+    setSelectedStop(moved.index);
+    preview({ ...current, gradientStops: moved.stops }, true);
+    return moved.index;
+  }, [preview, setSelectedStop]);
 
   const handleAddStop = useCallback((offset: number) => {
-    const color = lerpStopColor(cfg.gradientStops, offset);
-    const stops = [...cfg.gradientStops, { offset, color }].sort((a, b) => a.offset - b.offset);
-    const newIndex = stops.findIndex((stop) => stop.offset === offset && stop.color === color);
-    setSelectedStop(newIndex >= 0 ? newIndex : 0);
-    preview({ ...cfg, gradientStops: stops });
-  }, [cfg, preview]);
+    const current = cfgRef.current;
+    const added = insertStop(current.gradientStops, offset);
+    setSelectedStop(added.index);
+    preview({ ...current, gradientStops: added.stops });
+  }, [preview, setSelectedStop]);
 
   const handleDeleteStop = useCallback(() => {
-    if (cfg.gradientStops.length <= 2) return;
-    const stops = cfg.gradientStops.filter((_stop, index) => index !== selectedStop);
-    setSelectedStop(Math.min(selectedStop, stops.length - 1));
-    preview({ ...cfg, gradientStops: stops });
-  }, [cfg, preview, selectedStop]);
+    const current = cfgRef.current;
+    if (current.gradientStops.length <= 2) return;
+    const removed = removeStop(current.gradientStops, selectedStopRef.current);
+    setSelectedStop(removed.index);
+    preview({ ...current, gradientStops: removed.stops });
+  }, [preview, setSelectedStop]);
 
   const handleStopColorChange = useCallback((color: string) => {
+    const current = cfgRef.current;
     preview({
-      ...cfg,
-      gradientStops: cfg.gradientStops.map((stop, index) => (
-        index === selectedStop ? { ...stop, color } : stop
-      )),
-    });
-  }, [cfg, preview, selectedStop]);
+      ...current,
+      gradientStops: setStopColor(current.gradientStops, selectedStopRef.current, color),
+    }, true);
+  }, [preview]);
 
   const handleFlip = useCallback(() => {
-    preview({
-      ...cfg,
-      gradientStops: cfg.gradientStops
-        .map((stop) => ({ ...stop, offset: 1 - stop.offset }))
-        .sort((a, b) => a.offset - b.offset),
-    });
-  }, [cfg, preview]);
+    const current = cfgRef.current;
+    const flipped = flipStops(current.gradientStops, selectedStopRef.current);
+    setSelectedStop(flipped.index);
+    preview({ ...current, gradientStops: flipped.stops });
+  }, [preview, setSelectedStop]);
 
   const currentStopColor = cfg.gradientStops[selectedStop]?.color ?? '#00F5FF';
   const isGradient = cfg.type === 'gradient';
@@ -319,7 +315,7 @@ export default function CanvasBgDialog({
 
           {cfg.type === 'solid' && (
             <>
-              <ColorPicker value={cfg.color} onChange={(color) => preview({ ...cfg, color })} />
+              <ColorPicker value={cfg.color} onChange={(color) => preview({ ...cfgRef.current, color }, true)} />
               <ColorHistory
                 history={colorHistory.filter((entry) => entry.kind === 'solid')}
                 label="Recent Colors"
@@ -408,8 +404,10 @@ export default function CanvasBgDialog({
                 stops={cfg.gradientStops}
                 angle={cfg.gradientAngle}
                 origin={cfg.gradientOrigin}
-                onAngleChange={(angle) => preview({ ...cfg, gradientAngle: angle })}
-                onOriginChange={(origin) => preview({ ...cfg, gradientOrigin: origin })}
+                radialRadius={cfg.radialRadius}
+                refSize={state.canvasSize}
+                onAngleChange={(angle) => preview({ ...cfgRef.current, gradientAngle: angle }, true)}
+                onOriginChange={(origin) => preview({ ...cfgRef.current, gradientOrigin: origin }, true)}
               />
 
               {cfg.gradientType === 'angular' && (
@@ -423,7 +421,7 @@ export default function CanvasBgDialog({
                     max={360}
                     step={1}
                     value={[cfg.gradientAngle]}
-                    onValueChange={([value]) => preview({ ...cfg, gradientAngle: value })}
+                    onValueChange={([value]) => preview({ ...cfgRef.current, gradientAngle: value }, true)}
                     className="w-full"
                   />
                   <div className="flex justify-between text-[10px] text-muted-foreground">
@@ -444,7 +442,7 @@ export default function CanvasBgDialog({
                     max={1200}
                     step={5}
                     value={[cfg.radialRadius]}
-                    onValueChange={([value]) => preview({ ...cfg, radialRadius: value })}
+                    onValueChange={([value]) => preview({ ...cfgRef.current, radialRadius: value }, true)}
                     className="w-full"
                   />
                 </div>
@@ -454,7 +452,7 @@ export default function CanvasBgDialog({
 
           <Button
             type="button"
-            onClick={() => applyCurrent()}
+            onClick={applyCurrent}
             className="w-full rounded-xl py-3 text-sm font-semibold"
             style={{
               background: 'linear-gradient(135deg, rgba(0,245,255,0.95), rgba(123,47,255,0.95))',

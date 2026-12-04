@@ -7,7 +7,16 @@ import { useEditor } from '@/store/editorStore';
 import { CanvasController } from '@/hooks/useFabricCanvas';
 import ColorPicker from './ColorPicker';
 import { ResponsiveDrawerWrapper } from './ResponsiveDrawerWrapper';
-import { interpolateColor } from './colorUtils';
+import {
+  DEFAULT_GRADIENT_STOPS,
+  cssStopList,
+  flipStops,
+  insertStop,
+  moveStop,
+  normalizeStops,
+  removeStop,
+  setStopColor,
+} from '@/lib/gradientUtils';
 
 export interface Stop { offset: number; color: string }
 export type FillMode = 'solid' | 'linear' | 'radial' | 'angular';
@@ -33,20 +42,6 @@ interface ColorStudioProps {
   onEyedropper: (context: ColorStudioEyedropperContext) => void;
   sampledColor?: string | null;
   sampledColorCommitted?: string | null;
-}
-
-function lerpStopColor(stops: Stop[], pos: number): string {
-  const sorted = [...stops].sort((a, b) => a.offset - b.offset);
-  if (!sorted.length) return '#888888';
-  if (pos <= sorted[0].offset) return sorted[0].color;
-  if (pos >= sorted[sorted.length - 1].offset) return sorted[sorted.length - 1].color;
-  for (let i = 0; i < sorted.length - 1; i++) {
-    if (pos >= sorted[i].offset && pos <= sorted[i + 1].offset) {
-      const t = (pos - sorted[i].offset) / (sorted[i + 1].offset - sorted[i].offset);
-      return interpolateColor(sorted[i].color, sorted[i + 1].color, t);
-    }
-  }
-  return '#888888';
 }
 
 export function recentEntryKey(entry: RecentColorEntry): string {
@@ -126,68 +121,73 @@ export function GradientBar({
   stops: Stop[];
   selectedIdx: number;
   onSelectStop: (i: number) => void;
-  onMoveStop: (i: number, offset: number) => void;
+  /** Must return the stop's NEW index: stops re-sort as they pass each other. */
+  onMoveStop: (i: number, offset: number) => number | void;
   onAddStop: (offset: number) => void;
 }) {
   const barRef = useRef<HTMLDivElement>(null);
-  const dragIdxRef = useRef<number | null>(null);
+  const dragRef = useRef<{ index: number; grab: number; pointerId: number } | null>(null);
   const onMoveRef = useRef(onMoveStop);
-  useEffect(() => { onMoveRef.current = onMoveStop; }, [onMoveStop]);
+  const stopsRef = useRef(stops);
+  onMoveRef.current = onMoveStop;
+  stopsRef.current = stops;
 
-  const sortedStops = useMemo(() => [...stops].sort((a, b) => a.offset - b.offset), [stops]);
-  const gradCSS = sortedStops.length >= 2
-    ? `linear-gradient(to right, ${sortedStops.map((s) => `${s.color} ${(s.offset * 100).toFixed(1)}%`).join(', ')})`
-    : `linear-gradient(to right, ${sortedStops[0]?.color ?? '#888'}, ${sortedStops[0]?.color ?? '#888'})`;
+  const gradCSS = `linear-gradient(to right, ${cssStopList(stops)})`;
 
   const getBarOffset = useCallback((clientX: number): number => {
-    if (!barRef.current) return 0;
-    const rect = barRef.current.getBoundingClientRect();
+    const rect = barRef.current?.getBoundingClientRect();
+    if (!rect || rect.width <= 0) return 0;
     return Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
   }, []);
 
   useEffect(() => {
-    const onMove = (e: MouseEvent | TouchEvent) => {
-      if (dragIdxRef.current === null) return;
-      const clientX = 'touches' in e ? e.touches[0].clientX : e.clientX;
-      onMoveRef.current(dragIdxRef.current, getBarOffset(clientX));
+    const onMove = (event: PointerEvent) => {
+      const drag = dragRef.current;
+      if (!drag || event.pointerId !== drag.pointerId) return;
+      event.preventDefault();
+      const next = onMoveRef.current(drag.index, getBarOffset(event.clientX) + drag.grab);
+      if (typeof next === 'number') drag.index = next;
     };
-    const onUp = () => { dragIdxRef.current = null; };
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
-    window.addEventListener('touchmove', onMove, { passive: false });
-    window.addEventListener('touchend', onUp);
+    const onUp = (event: PointerEvent) => {
+      if (dragRef.current && event.pointerId === dragRef.current.pointerId) dragRef.current = null;
+    };
+    window.addEventListener('pointermove', onMove, { passive: false });
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
     return () => {
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
-      window.removeEventListener('touchmove', onMove);
-      window.removeEventListener('touchend', onUp);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
     };
   }, [getBarOffset]);
 
-  const handleBarMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
-    const offset = getBarOffset(e.clientX);
+  const beginDrag = (event: React.PointerEvent, index: number) => {
+    const stop = stopsRef.current[index];
+    if (!stop) return;
+    onSelectStop(index);
+    // Keep the grab point so the marker does not jump to the pointer centre.
+    dragRef.current = { index, grab: stop.offset - getBarOffset(event.clientX), pointerId: event.pointerId };
+  };
+
+  const handleBarPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    const offset = getBarOffset(event.clientX);
     let nearestIdx = -1; let nearestDist = Infinity;
-    stops.forEach((s, i) => {
+    stopsRef.current.forEach((s, i) => {
       const d = Math.abs(s.offset - offset);
-      if (d < 0.08 && d < nearestDist) { nearestDist = d; nearestIdx = i; }
+      if (d < 0.06 && d < nearestDist) { nearestDist = d; nearestIdx = i; }
     });
     if (nearestIdx >= 0) {
-      onSelectStop(nearestIdx);
-      dragIdxRef.current = nearestIdx;
+      beginDrag(event, nearestIdx);
     } else {
       onAddStop(offset);
     }
   };
 
-  const handleStopMouseDown = (e: React.MouseEvent, idx: number) => {
-    e.stopPropagation();
-    onSelectStop(idx);
-    dragIdxRef.current = idx;
-  };
-  const handleStopTouchStart = (e: React.TouchEvent, idx: number) => {
-    e.stopPropagation();
-    onSelectStop(idx);
-    dragIdxRef.current = idx;
+  const handleStopPointerDown = (event: React.PointerEvent, idx: number) => {
+    event.preventDefault();
+    event.stopPropagation();
+    beginDrag(event, idx);
   };
 
   return (
@@ -195,6 +195,7 @@ export function GradientBar({
       <div
         ref={barRef}
         className="h-10 rounded-xl w-full"
+        data-testid="gradient-stop-bar"
         style={{
           backgroundImage: `${gradCSS}, repeating-conic-gradient(#888 0% 25%, #bbb 0% 50%)`,
           backgroundSize: '100% 100%, 16px 16px',
@@ -203,7 +204,7 @@ export function GradientBar({
           cursor: 'crosshair',
           touchAction: 'none',
         }}
-        onMouseDown={handleBarMouseDown}
+        onPointerDown={handleBarPointerDown}
       />
       {stops.map((stop, i) => (
         <div
@@ -217,8 +218,7 @@ export function GradientBar({
             touchAction: 'none',
             zIndex: selectedIdx === i ? 2 : 1,
           }}
-          onMouseDown={(e) => handleStopMouseDown(e, i)}
-          onTouchStart={(e) => handleStopTouchStart(e, i)}
+          onPointerDown={(e) => handleStopPointerDown(e, i)}
         >
           <div style={{
             width: 0, height: 0,
@@ -240,12 +240,40 @@ export function GradientBar({
   );
 }
 
+/* ─── CSS that mirrors what Fabric draws for the same gradient ─── */
+export function gradientCss(
+  mode: 'linear' | 'radial' | 'angular',
+  stops: Stop[],
+  angle: number,
+  origin: { x: number; y: number },
+  radialRadius: number | null | undefined,
+  refSize: { width: number; height: number },
+): string {
+  const stopCss = cssStopList(stops);
+  const ox = (origin.x * 100).toFixed(2);
+  const oy = (origin.y * 100).toFixed(2);
+  // Fabric 0° = left→right, clockwise; CSS 0° = up, clockwise.
+  const cssAngle = (angle + 90) % 360;
+  if (mode === 'angular') return `conic-gradient(from ${cssAngle}deg at ${ox}% ${oy}%, ${stopCss})`;
+  if (mode === 'radial') {
+    const r = radialRadius && radialRadius > 0 ? radialRadius : Math.max(refSize.width, refSize.height) / 2;
+    // Percent radii are relative to the preview box, whose aspect ratio equals
+    // the target's, so this is the same circle Fabric draws (r2 in pixels).
+    const rx = (r / Math.max(1, refSize.width)) * 100;
+    const ry = (r / Math.max(1, refSize.height)) * 100;
+    return `radial-gradient(ellipse ${rx.toFixed(3)}% ${ry.toFixed(3)}% at ${ox}% ${oy}%, ${stopCss})`;
+  }
+  return `linear-gradient(${cssAngle}deg, ${stopCss})`;
+}
+
 /* ─── Large live gradient preview with draggable origin + direction handles ─── */
 export function GradientPreview({
   mode,
   stops,
   angle,
   origin,
+  radialRadius,
+  refSize,
   onAngleChange,
   onOriginChange,
 }: {
@@ -253,19 +281,21 @@ export function GradientPreview({
   stops: Stop[];
   angle: number;
   origin: { x: number; y: number };
+  /** Radial radius in target pixels (same unit Fabric uses). */
+  radialRadius?: number | null;
+  /** Pixel size of the object / canvas the gradient is applied to. */
+  refSize?: { width: number; height: number };
   onAngleChange: (angle: number) => void;
   onOriginChange: (origin: { x: number; y: number }) => void;
 }) {
   const previewRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<'angle' | 'origin' | null>(null);
-  const sortedStops = useMemo(() => [...stops].sort((a, b) => a.offset - b.offset), [stops]);
-  const stopCss = sortedStops.map((stop) => `${stop.color} ${(stop.offset * 100).toFixed(1)}%`).join(', ');
-  const cssAngle = (angle + 90) % 360;
-  const background = mode === 'angular'
-    ? `conic-gradient(from ${cssAngle}deg at ${(origin.x * 100).toFixed(1)}% ${(origin.y * 100).toFixed(1)}%, ${stopCss})`
-    : mode === 'radial'
-      ? `radial-gradient(circle at ${(origin.x * 100).toFixed(1)}% ${(origin.y * 100).toFixed(1)}%, ${stopCss})`
-      : `linear-gradient(${cssAngle}deg, ${stopCss})`;
+  const latest = useRef({ origin, onAngleChange, onOriginChange });
+  latest.current = { origin, onAngleChange, onOriginChange };
+
+  const size = refSize && refSize.width > 0 && refSize.height > 0 ? refSize : { width: 1, height: 1 };
+  const aspect = Math.max(0.35, Math.min(3.5, size.width / size.height));
+  const background = gradientCss(mode, stops, angle, origin, radialRadius, size);
   const radians = (angle * Math.PI) / 180;
   const handleLength = 42;
   const angleHandleStyle = {
@@ -275,21 +305,23 @@ export function GradientPreview({
 
   const updateFromPointer = useCallback((clientX: number, clientY: number) => {
     const rect = previewRef.current?.getBoundingClientRect();
-    if (!rect) return;
+    if (!rect || rect.width <= 0 || rect.height <= 0) return;
+    const current = latest.current;
     if (dragRef.current === 'origin') {
-      onOriginChange({
+      current.onOriginChange({
         x: Math.max(0.08, Math.min(0.92, (clientX - rect.left) / rect.width)),
         y: Math.max(0.08, Math.min(0.92, (clientY - rect.top) / rect.height)),
       });
       return;
     }
     if (dragRef.current === 'angle') {
-      const ox = rect.left + origin.x * rect.width;
-      const oy = rect.top + origin.y * rect.height;
-      const nextAngle = (Math.atan2(clientY - oy, clientX - ox) * 180) / Math.PI;
-      onAngleChange((nextAngle + 360) % 360);
+      const ox = rect.left + current.origin.x * rect.width;
+      const oy = rect.top + current.origin.y * rect.height;
+      // Convert to the target's own aspect so the angle matches what is drawn.
+      const nextAngle = (Math.atan2((clientY - oy) / rect.height, (clientX - ox) / rect.width) * 180) / Math.PI;
+      current.onAngleChange((nextAngle + 360) % 360);
     }
-  }, [onAngleChange, onOriginChange, origin.x, origin.y]);
+  }, []);
 
   useEffect(() => {
     const onPointerMove = (event: PointerEvent) => {
@@ -298,9 +330,11 @@ export function GradientPreview({
     const onPointerUp = () => { dragRef.current = null; };
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
     return () => {
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
     };
   }, [updateFromPointer]);
 
@@ -324,9 +358,11 @@ export function GradientPreview({
       </div>
       <div
         ref={previewRef}
-        className="relative w-full overflow-hidden rounded-2xl"
+        data-testid="gradient-live-preview"
+        className="relative overflow-hidden rounded-2xl mx-auto"
         style={{
-          height: 178,
+          aspectRatio: `${aspect}`,
+          width: `min(100%, ${Math.round(178 * aspect)}px)`,
           backgroundImage: `${background}, repeating-conic-gradient(#888 0% 25%, #bbb 0% 50%)`,
           backgroundSize: '100% 100%, 20px 20px',
           border: '1px solid rgba(255,255,255,0.16)',
@@ -408,13 +444,9 @@ export function ColorHistory({ history, label, onPick }: {
         {history.map((entry) => {
           const isGradient = entry.kind === 'gradient';
           const stops = entry.stops ?? [];
-          const stopCss = stops
-            .slice()
-            .sort((a, b) => a.offset - b.offset)
-            .map((stop) => `${stop.color} ${(stop.offset * 100).toFixed(1)}%`)
-            .join(', ');
-          const background = !isGradient
-            ? `linear-gradient(${entry.color}, ${entry.color})`
+          const stopCss = stops.length >= 2 ? cssStopList(stops) : '';
+          const background = !isGradient || !stopCss
+            ? `linear-gradient(${entry.color ?? '#888'}, ${entry.color ?? '#888'})`
             : entry.mode === 'radial'
               ? `radial-gradient(circle, ${stopCss})`
               : entry.mode === 'angular'
@@ -458,19 +490,46 @@ export default function ColorStudioPanel({
   const isOpen = state.activePanel === 'colorStudio';
   const obj = controller.selectedObject;
 
-  const [fillMode, setFillMode] = useState<FillMode>('solid');
-  const [solidColor, setSolidColor] = useState('#00F5FF');
-  const [stops, setStops] = useState<Stop[]>([
-    { offset: 0, color: '#00F5FF' },
-    { offset: 1, color: '#7B2FFF' },
-  ]);
-  const [selectedStop, setSelectedStop] = useState(0);
-  const [radialRadius, setRadialRadius] = useState(200);
-  const [gradientAngle, setGradientAngle] = useState(0);
-  const [gradientOrigin, setGradientOrigin] = useState({ x: 0.5, y: 0.5 });
+  /*
+   * Single source of truth for everything this panel edits. It lives in ONE
+   * object mirrored by a ref, so rapid pointer / touch events always build on
+   * the latest stops instead of a stale render closure. The same object feeds
+   * the stop bar, the live preview, the stop picker and Fabric.
+   */
+  interface GradState {
+    mode: FillMode;
+    solid: string;
+    stops: Stop[];
+    selected: number;
+    radius: number;
+    angle: number;
+    origin: { x: number; y: number };
+  }
+  const [grad, setGradState] = useState<GradState>(() => ({
+    mode: 'solid',
+    solid: '#00F5FF',
+    stops: DEFAULT_GRADIENT_STOPS.map((stop) => ({ ...stop })),
+    selected: 0,
+    radius: 200,
+    angle: 0,
+    origin: { x: 0.5, y: 0.5 },
+  }));
+  const gradRef = useRef(grad);
+  const { mode: fillMode, solid: solidColor, stops, selected: selectedStop, radius: radialRadius, angle: gradientAngle, origin: gradientOrigin } = grad;
+
+  /** Updates state + ref together, without touching the canvas. */
+  const patchGrad = useCallback((patch: Partial<GradState>): GradState => {
+    const next = { ...gradRef.current, ...patch };
+    next.selected = Math.max(0, Math.min(next.selected, next.stops.length - 1));
+    gradRef.current = next;
+    setGradState(next);
+    return next;
+  }, []);
+
   const [colorHistory, setColorHistory] = useState<RecentColorEntry[]>(readColorHistory);
   const eyedropperReturnContextRef = useRef<ColorStudioEyedropperContext | null>(null);
   const appliedSampledColorRef = useRef<string | null>(null);
+  const commitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const pushHistory = useCallback((entry: RecentColorEntry) => {
     setColorHistory((prev) => {
@@ -479,6 +538,10 @@ export default function ColorStudioPanel({
       saveColorHistory(deduped);
       return deduped;
     });
+  }, []);
+
+  useEffect(() => () => {
+    if (commitTimerRef.current) clearTimeout(commitTimerRef.current);
   }, []);
 
   useEffect(() => {
@@ -494,22 +557,19 @@ export default function ColorStudioPanel({
     if (!returnContext || appliedSampledColorRef.current === sampledColor) return;
     appliedSampledColorRef.current = sampledColor;
 
-    const targetMode = returnContext.mode;
-    const targetStop = returnContext.selectedStop;
-    setFillMode(targetMode);
-    setSelectedStop(targetStop);
-
-    // A sampled color is a solid color value, but the destination remains the
-    // currently active fill context. Gradient sampling edits only its focused
-    // stop; it must never collapse the Color Studio back to Solid.
-    if (targetMode === 'solid') {
-      setSolidColor(sampledColor);
+    // DesignEditor already wrote the sampled colour onto the canvas object;
+    // mirror it into the panel state without re-applying it.
+    const current = gradRef.current;
+    if (returnContext.mode === 'solid') {
+      patchGrad({ mode: 'solid', solid: sampledColor });
     } else {
-      setStops((previous) => previous.map((stop, index) => (
-        index === targetStop ? { ...stop, color: sampledColor } : stop
-      )));
+      patchGrad({
+        mode: returnContext.mode,
+        selected: returnContext.selectedStop,
+        stops: setStopColor(current.stops, returnContext.selectedStop, sampledColor),
+      });
     }
-  }, [sampledColor]);
+  }, [sampledColor, patchGrad]);
 
   useEffect(() => {
     if (!sampledColorCommitted) return;
@@ -530,67 +590,52 @@ export default function ColorStudioPanel({
       };
     };
     const config = storedGradient._gradientConfig;
+    const returnContext = eyedropperReturnContextRef.current;
     if (config?.type) {
-      const gradientType = eyedropperReturnContextRef.current?.mode !== 'solid'
-        ? (eyedropperReturnContextRef.current?.mode ?? config.type)
-        : config.type;
-      setFillMode(gradientType);
-      if (config.stops?.length) setStops(config.stops.map((stop) => ({ ...stop })));
-      if (typeof config.radialRadius === 'number') setRadialRadius(config.radialRadius);
-      if (typeof config.angleDeg === 'number') setGradientAngle(config.angleDeg);
-      if (config.origin) setGradientOrigin({ ...config.origin });
-      if (eyedropperReturnContextRef.current) {
-        setSelectedStop(Math.max(
-          0,
-          Math.min(
-            eyedropperReturnContextRef.current.selectedStop,
-            (config.stops?.length ?? stops.length) - 1,
-          ),
-        ));
-        eyedropperReturnContextRef.current = null;
-      }
+      const gradientType = returnContext && returnContext.mode !== 'solid' ? returnContext.mode : config.type;
+      const nextStops = config.stops?.length ? normalizeStops(config.stops) : gradRef.current.stops;
+      patchGrad({
+        mode: gradientType,
+        stops: nextStops,
+        radius: typeof config.radialRadius === 'number' ? config.radialRadius : gradRef.current.radius,
+        angle: typeof config.angleDeg === 'number' ? config.angleDeg : gradRef.current.angle,
+        origin: config.origin ? { ...config.origin } : gradRef.current.origin,
+        selected: returnContext ? returnContext.selectedStop : gradRef.current.selected,
+      });
+      if (returnContext) eyedropperReturnContextRef.current = null;
       return;
     }
     if (typeof fill === 'string') {
-      setFillMode('solid');
-      setSolidColor(fill);
+      patchGrad({ mode: 'solid', solid: fill });
     } else if (fill && typeof fill === 'object') {
       const gt: string = fill.type ?? '';
       if (gt === 'linear' || gt === 'radial') {
-        setFillMode(gt as 'linear' | 'radial');
-        const cs: { offset: number; color: string }[] = (fill.colorStops ?? [])
-          .slice()
-          .sort((a: { offset: number }, b: { offset: number }) => a.offset - b.offset);
-        if (cs.length >= 2) setStops(cs.map((s) => ({ offset: s.offset, color: s.color })));
-        if (gt === 'radial' && fill.coords?.r2 > 0) setRadialRadius(fill.coords.r2);
+        const patch: Partial<GradState> = { mode: gt as 'linear' | 'radial' };
+        const cs: Stop[] = (fill.colorStops ?? []).map((s: Stop) => ({ offset: s.offset, color: s.color }));
+        if (cs.length >= 2) patch.stops = normalizeStops(cs);
+        if (gt === 'radial' && fill.coords?.r2 > 0) patch.radius = fill.coords.r2;
+        patchGrad(patch);
       }
     }
-    if (eyedropperReturnContextRef.current) {
-      setFillMode(eyedropperReturnContextRef.current.mode);
-      setSelectedStop(eyedropperReturnContextRef.current.selectedStop);
+    if (returnContext) {
+      patchGrad({ mode: returnContext.mode, selected: returnContext.selectedStop });
       eyedropperReturnContextRef.current = null;
     }
-  }, [isOpen, obj]);
+  }, [isOpen, obj, patchGrad]);
 
-  const pushFill = useCallback((
-    mode: 'solid' | 'linear' | 'radial' | 'angular',
-    color: string,
-    ss: Stop[],
-    rr: number,
-    angle: number,
-    origin: { x: number; y: number },
-    commit = true,
-  ) => {
+  const pushFill = useCallback((next: GradState, commit: boolean) => {
     if (!obj) return;
     try {
-      if (mode === 'solid') {
-        obj.set('fill', color);
+      if (next.mode === 'solid') {
+        obj.set('fill', next.solid);
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         delete (obj as any)._gradientConfig;
         controller.getCanvas()?.renderAll();
         controller.syncObjects();
       } else {
-        controller.applyGradientFill(obj, mode, ss, rr, angle, origin, commit);
+        controller.applyGradientFill(
+          obj, next.mode, next.stops, next.radius, next.angle, next.origin, commit,
+        );
       }
     } catch {
       // Keep a malformed color or a Fabric renderer edge case from locking the
@@ -598,116 +643,104 @@ export default function ColorStudioPanel({
     }
   }, [obj, controller]);
 
+  /**
+   * Applies a change everywhere at once (state, ref, canvas object).
+   * `live` edits come from continuous gestures (dragging, sliders, picker):
+   * they render immediately and collapse into ONE undo step shortly after the
+   * gesture stops. Discrete edits (add/remove/flip/mode) commit immediately.
+   */
+  const update = useCallback((patch: Partial<GradState>, live = false): GradState => {
+    const next = patchGrad(patch);
+    pushFill(next, !live);
+    if (live) {
+      if (commitTimerRef.current) clearTimeout(commitTimerRef.current);
+      commitTimerRef.current = setTimeout(() => {
+        commitTimerRef.current = null;
+        controller.commitChange();
+      }, 350);
+    }
+    return next;
+  }, [patchGrad, pushFill, controller]);
+
   const handleSolidChange = useCallback((color: string) => {
-    setSolidColor(color);
-    pushFill('solid', color, stops, radialRadius, gradientAngle, gradientOrigin, false);
-  }, [pushFill, stops, radialRadius, gradientAngle, gradientOrigin]);
+    update({ solid: color, mode: 'solid' }, true);
+  }, [update]);
 
   const handleHistoryPick = useCallback((entry: RecentColorEntry) => {
+    const current = gradRef.current;
     if (entry.kind === 'solid') {
       const color = entry.color ?? '#00F5FF';
-      if (fillMode === 'solid') {
-        setSolidColor(color);
-        pushFill('solid', color, stops, radialRadius, gradientAngle, gradientOrigin);
+      if (current.mode === 'solid') {
+        update({ solid: color });
       } else {
-        const ns = stops.map((stop, index) => (
-          index === selectedStop ? { ...stop, color } : stop
-        ));
-        setStops(ns);
-        pushFill(fillMode, solidColor, ns, radialRadius, gradientAngle, gradientOrigin);
+        update({ stops: setStopColor(current.stops, current.selected, color) });
       }
     } else if (entry.mode && entry.stops?.length) {
-      setFillMode(entry.mode);
-      setStops(entry.stops.map((stop) => ({ ...stop })));
-      if (typeof entry.radialRadius === 'number') setRadialRadius(entry.radialRadius);
-      if (typeof entry.angle === 'number') setGradientAngle(entry.angle);
-      if (entry.origin) setGradientOrigin({ ...entry.origin });
-      pushFill(
-        entry.mode,
-        solidColor,
-        entry.stops,
-        entry.radialRadius ?? radialRadius,
-        entry.angle ?? gradientAngle,
-        entry.origin ?? gradientOrigin,
-      );
+      update({
+        mode: entry.mode,
+        stops: normalizeStops(entry.stops),
+        selected: 0,
+        radius: typeof entry.radialRadius === 'number' ? entry.radialRadius : current.radius,
+        angle: typeof entry.angle === 'number' ? entry.angle : current.angle,
+        origin: entry.origin ? { ...entry.origin } : current.origin,
+      });
     }
     // Selecting a recent swatch is itself an explicit preset action.
     pushHistory(entry);
     controller.commitChange();
-  }, [
-    pushFill,
-    stops,
-    selectedStop,
-    fillMode,
-    radialRadius,
-    gradientAngle,
-    gradientOrigin,
-    solidColor,
-    pushHistory,
-    controller,
-  ]);
+  }, [update, pushHistory, controller]);
 
   const handleStopColorChange = useCallback((color: string) => {
-    const ns = stops.map((s, i) => i === selectedStop ? { ...s, color } : s);
-    setStops(ns);
-    pushFill(fillMode, solidColor, ns, radialRadius, gradientAngle, gradientOrigin, false);
-  }, [stops, selectedStop, fillMode, solidColor, radialRadius, gradientAngle, gradientOrigin, pushFill]);
+    const current = gradRef.current;
+    update({ stops: setStopColor(current.stops, current.selected, color) }, true);
+  }, [update]);
 
   const handleSelectStop = useCallback((index: number) => {
-    if (!stops[index]) return;
-    // The picker value is derived from stops[selectedStop].color below. Do not
+    if (!gradRef.current.stops[index]) return;
+    // The picker value is derived from stops[selected].color below. Do not
     // copy the previous stop or global solid color into the newly focused stop.
-    setSelectedStop(index);
-  }, [stops]);
+    patchGrad({ selected: index });
+  }, [patchGrad]);
 
-  const handleMoveStop = useCallback((idx: number, offset: number) => {
-    const ns = stops.map((s, i) => i === idx ? { ...s, offset } : s);
-    setStops(ns);
-    pushFill(fillMode, solidColor, ns, radialRadius, gradientAngle, gradientOrigin);
-  }, [stops, fillMode, solidColor, radialRadius, gradientAngle, gradientOrigin, pushFill]);
+  const handleMoveStop = useCallback((idx: number, offset: number): number => {
+    const moved = moveStop(gradRef.current.stops, idx, offset);
+    update({ stops: moved.stops, selected: moved.index }, true);
+    return moved.index;
+  }, [update]);
 
   const handleAddStop = useCallback((offset: number) => {
-    const color = lerpStopColor(stops, offset);
-    const ns = [...stops, { offset, color }].sort((a, b) => a.offset - b.offset);
-    const newIdx = ns.findIndex((s) => s.offset === offset && s.color === color);
-    setStops(ns);
-    setSelectedStop(newIdx >= 0 ? newIdx : 0);
-    pushFill(fillMode, solidColor, ns, radialRadius, gradientAngle, gradientOrigin);
-  }, [stops, fillMode, solidColor, radialRadius, gradientAngle, gradientOrigin, pushFill]);
+    const added = insertStop(gradRef.current.stops, offset);
+    update({ stops: added.stops, selected: added.index });
+  }, [update]);
 
   const handleDeleteStop = useCallback(() => {
-    if (stops.length <= 2) return;
-    const ns = stops.filter((_, i) => i !== selectedStop);
-    setStops(ns);
-    setSelectedStop(Math.min(selectedStop, ns.length - 1));
-    pushFill(fillMode, solidColor, ns, radialRadius, gradientAngle, gradientOrigin);
-  }, [stops, selectedStop, fillMode, solidColor, radialRadius, gradientAngle, gradientOrigin, pushFill]);
+    const current = gradRef.current;
+    if (current.stops.length <= 2) return;
+    const removed = removeStop(current.stops, current.selected);
+    update({ stops: removed.stops, selected: removed.index });
+  }, [update]);
 
   const handleFlip = useCallback(() => {
-    const ns = stops.map((s) => ({ ...s, offset: 1 - s.offset })).sort((a, b) => a.offset - b.offset);
-    setStops(ns);
-    pushFill(fillMode, solidColor, ns, radialRadius, gradientAngle, gradientOrigin);
-  }, [stops, fillMode, solidColor, radialRadius, gradientAngle, gradientOrigin, pushFill]);
+    const current = gradRef.current;
+    const flipped = flipStops(current.stops, current.selected);
+    update({ stops: flipped.stops, selected: flipped.index });
+  }, [update]);
 
-  const handleModeChange = useCallback((mode: 'solid' | 'linear' | 'radial' | 'angular') => {
-    setFillMode(mode);
-    pushFill(mode, solidColor, stops, radialRadius, gradientAngle, gradientOrigin);
-  }, [solidColor, stops, radialRadius, gradientAngle, gradientOrigin, pushFill]);
+  const handleModeChange = useCallback((mode: FillMode) => {
+    update({ mode });
+  }, [update]);
 
   const handleRadiusChange = useCallback((r: number) => {
-    setRadialRadius(r);
-    if (fillMode === 'radial') pushFill('radial', solidColor, stops, r, gradientAngle, gradientOrigin);
-  }, [fillMode, solidColor, stops, gradientAngle, gradientOrigin, pushFill]);
+    update({ radius: r }, true);
+  }, [update]);
 
   const handleAngleChange = useCallback((angle: number) => {
-    setGradientAngle(angle);
-    if (fillMode !== 'solid') pushFill(fillMode, solidColor, stops, radialRadius, angle, gradientOrigin);
-  }, [fillMode, solidColor, stops, radialRadius, gradientOrigin, pushFill]);
+    update({ angle }, true);
+  }, [update]);
 
   const handleOriginChange = useCallback((origin: { x: number; y: number }) => {
-    setGradientOrigin(origin);
-    if (fillMode !== 'solid') pushFill(fillMode, solidColor, stops, radialRadius, gradientAngle, origin);
-  }, [fillMode, solidColor, stops, radialRadius, gradientAngle, pushFill]);
+    update({ origin }, true);
+  }, [update]);
 
   const currentRecentEntry = useCallback((): RecentColorEntry => (
     fillMode === 'solid'
@@ -734,8 +767,14 @@ export default function ColorStudioPanel({
     pushHistory(entry);
     // Live edits are previewed immediately; Apply creates the undo/history
     // boundary and marks the current canvas state as an intentional change.
+    if (commitTimerRef.current) { clearTimeout(commitTimerRef.current); commitTimerRef.current = null; }
     controller.commitChange();
   }, [controller, currentRecentEntry, currentStopColor, pushHistory]);
+
+  const previewRefSize = useMemo(() => ({
+    width: Math.max(1, Number(obj?.width) || 100),
+    height: Math.max(1, Number(obj?.height) || 100),
+  }), [obj, obj?.width, obj?.height]);
 
   const isGradient = fillMode !== 'solid';
 
@@ -752,7 +791,7 @@ export default function ColorStudioPanel({
             <SheetTitle className="text-sm font-semibold">Color Studio</SheetTitle>
             <button
               onClick={() => {
-                const context = { mode: fillMode, selectedStop };
+                const context = { mode: fillMode, selectedStop: gradRef.current.selected };
                 eyedropperReturnContextRef.current = context;
                 onEyedropper(context);
               }}
@@ -870,6 +909,8 @@ export default function ColorStudioPanel({
                 stops={stops}
                 angle={gradientAngle}
                 origin={gradientOrigin}
+                radialRadius={radialRadius}
+                refSize={previewRefSize}
                 onAngleChange={handleAngleChange}
                 onOriginChange={handleOriginChange}
               />

@@ -8,6 +8,7 @@ import {
   Layers2,
   Layers3,
   Maximize2,
+  Grip,
   Move,
   PaintBucket,
   Palette,
@@ -34,11 +35,12 @@ interface DockTab {
 /** Tabs shown on the dock's icon rail, in display order. */
 export const DOCK_TABS: DockTab[] = [
   { id: 'layers', label: 'Layers', icon: <Layers size={17} /> },
-  { id: 'properties', label: 'Style, Fill & Texture', icon: <SlidersHorizontal size={17} />, needsSelection: true },
+  { id: 'properties', label: 'Style & Fill', icon: <SlidersHorizontal size={17} />, needsSelection: true },
   { id: 'colorStudio', label: 'Color Studio', icon: <Palette size={17} /> },
   { id: 'canvasBg', label: 'Canvas Background', icon: <PaintBucket size={17} /> },
   { id: 'text', label: 'Text', icon: <Type size={17} /> },
   { id: 'typography', label: 'Typography', icon: <CaseSensitive size={17} />, needsText: true },
+  { id: 'texture-tool', label: 'Texture Studio', icon: <Grip size={17} />, needsSelection: true },
   { id: 'shadows', label: 'Shadows', icon: <Layers3 size={17} />, needsSelection: true },
   { id: 'threeD', label: '3D Extrusion Studio', icon: <Box size={17} /> },
   { id: 'stroke', label: 'Stroke', icon: <PenLine size={17} />, needsSelection: true },

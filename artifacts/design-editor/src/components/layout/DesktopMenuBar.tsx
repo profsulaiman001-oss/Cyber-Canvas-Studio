@@ -204,7 +204,8 @@ export default function DesktopMenuBar({
             <Entry label="Flip Vertical" disabled={!hasSelection} onSelect={controller.flipVertical} />
             <MenubarSeparator />
             <Entry label="Adjustments…" disabled={!hasSelection} onSelect={openPanel('adjust')} />
-            <Entry label="Style, Fill & Texture…" disabled={!hasSelection} onSelect={openPanel('properties')} />
+            <Entry label="Style & Fill…" disabled={!hasSelection} onSelect={openPanel('properties')} />
+            <Entry label="Texture…" disabled={!hasSelection} onSelect={openPanel('texture-tool')} />
           </MenubarContent>
         </MenubarMenu>
 

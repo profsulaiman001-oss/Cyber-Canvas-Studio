@@ -8,7 +8,7 @@ export type ActivePanel =
   | 'stroke' | 'shadows' | 'threeD' | 'grid'
   | 'transform'
   | 'vectors' | 'zoom'
-  | 'opacity-tool' | 'radius-tool'
+  | 'opacity-tool' | 'radius-tool' | 'texture-tool'
   | null;
 
 const MODAL_PANELS: ReadonlySet<Exclude<ActivePanel, null>> = new Set([

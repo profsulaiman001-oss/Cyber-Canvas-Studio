@@ -17,6 +17,103 @@ const AR_PRESETS: ARPreset[] = [
   { label: '9:16', value: [9, 16] },
 ];
 
+type CropEdges = { left: number; top: number; right: number; bottom: number };
+
+/**
+ * Resize the crop box (percent coordinates of the source image) while the
+ * aspect ratio is locked. All 8 handles go through here so the width/height
+ * coupling, minimum size and image-bound clamping are solved together:
+ * the driving dimension is clamped first, the coupled dimension is derived
+ * from it, and the edges are rebuilt from the anchor so the box never
+ * collapses or jumps at a boundary.
+ *
+ * `ratio` below is in percent space: widthPct / heightPct, i.e. the pixel
+ * aspect ratio corrected for the source's own proportions.
+ * Returns null when the inputs are invalid (caller keeps the current box).
+ */
+function resizeWithLockedRatio(
+  handle: Exclude<HandleId, 'move'>,
+  aspect: [number, number],
+  naturalW: number,
+  naturalH: number,
+  start: CropEdges,
+  dxPct: number,
+  dyPct: number,
+  minPct: number,
+): CropEdges | null {
+  const [arW, arH] = aspect;
+  const pixelRatio = arW / arH;
+  const ratio = pixelRatio * (naturalH / naturalW);
+  if (!Number.isFinite(ratio) || ratio <= 0 || !Number.isFinite(dxPct) || !Number.isFinite(dyPct)) {
+    return null;
+  }
+  const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+
+  const startW = Math.max(0.0001, 100 - start.left - start.right);
+  const startH = Math.max(0.0001, 100 - start.top - start.bottom);
+  // Smallest box where both sides are >= minPct (percent of the source).
+  const minW = Math.max(minPct, minPct * ratio);
+  const minH = minW / ratio;
+
+  let width: number;
+  let height: number;
+  let left: number;
+  let top: number;
+
+  if (handle === 'tl' || handle === 'tr' || handle === 'bl' || handle === 'br') {
+    const isLeft = handle === 'tl' || handle === 'bl';
+    const isTop = handle === 'tl' || handle === 'tr';
+    const anchorX = isLeft ? start.left + startW : start.left;
+    const anchorY = isTop ? start.top + startH : start.top;
+    const deltaW = isLeft ? -dxPct : dxPct;
+    const deltaH = isTop ? -dyPct : dyPct;
+    const widthFromX = startW + deltaW;
+    const widthFromY = (startH + deltaH) * ratio;
+    // Follow whichever axis the finger/cursor moved further (in width units).
+    const requestedW = Math.abs(deltaW) >= Math.abs(deltaH * ratio) ? widthFromX : widthFromY;
+    const maxW = Math.min(isLeft ? anchorX : 100 - anchorX, (isTop ? anchorY : 100 - anchorY) * ratio);
+    if (!(maxW > 0)) return null;
+    width = clamp(requestedW, Math.min(minW, maxW), maxW);
+    height = width / ratio;
+    left = isLeft ? anchorX - width : anchorX;
+    top = isTop ? anchorY - height : anchorY;
+  } else if (handle === 'tm' || handle === 'bm') {
+    // Height is driven by the pointer; width follows (width = height * ratio)
+    // and stays centred on the original box.
+    const anchorY = handle === 'tm' ? start.top + startH : start.top;
+    const requestedH = handle === 'tm' ? startH - dyPct : startH + dyPct;
+    const maxH = Math.min(handle === 'tm' ? anchorY : 100 - anchorY, 100 / ratio);
+    if (!(maxH > 0)) return null;
+    height = clamp(requestedH, Math.min(minH, maxH), maxH);
+    width = height * ratio;
+    top = handle === 'tm' ? anchorY - height : anchorY;
+    const centerX = start.left + startW / 2;
+    left = clamp(centerX - width / 2, 0, Math.max(0, 100 - width));
+  } else {
+    // 'ml' | 'mr': width is driven by the pointer; height follows
+    // (height = width / ratio) and stays centred on the original box.
+    const anchorX = handle === 'ml' ? start.left + startW : start.left;
+    const requestedW = handle === 'ml' ? startW - dxPct : startW + dxPct;
+    const maxW = Math.min(handle === 'ml' ? anchorX : 100 - anchorX, 100 * ratio);
+    if (!(maxW > 0)) return null;
+    width = clamp(requestedW, Math.min(minW, maxW), maxW);
+    height = width / ratio;
+    left = handle === 'ml' ? anchorX - width : anchorX;
+    const centerY = start.top + startH / 2;
+    top = clamp(centerY - height / 2, 0, Math.max(0, 100 - height));
+  }
+
+  // Rebuild all four edges together from the final box.
+  left = clamp(left, 0, 100 - width);
+  top = clamp(top, 0, 100 - height);
+  return {
+    left,
+    top,
+    right: Math.max(0, 100 - left - width),
+    bottom: Math.max(0, 100 - top - height),
+  };
+}
+
 function readLocalImage(file: File): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -345,76 +442,18 @@ export default function CropModal({
          nr = 100 - cropW - nl;
          nb = 100 - cropH - nt;
        } else if (aspectRatio !== null) {
-         // Work in percentage coordinates, but account for the source aspect
-         // ratio so the resulting rectangle remains the selected pixel ratio.
-         const [arW, arH] = aspectRatio;
-          const ratio = Number.isFinite(arW / arH)
-            ? Math.max(0.0001, (arW / arH) * (naturalH || 1) / (naturalW || 1))
-            : 1;
-          const startW = ds.initialWidth;
-          const startH = ds.initialHeight;
-
-         if (h === 'tl' || h === 'tr' || h === 'bl' || h === 'br') {
-            const isLeft = h.includes('l');
-            const isTop = h.includes('t');
-            const anchorX = isLeft ? ds.left + startW : ds.left;
-            const anchorY = isTop ? ds.top + startH : ds.top;
-            // Convert pointer movement into signed size deltas from the
-            // original crop. Right/bottom handles grow with positive movement;
-            // left/top handles grow with negative movement.
-            const deltaW = isLeft ? -px : px;
-            const deltaH = isTop ? -py : py;
-            const widthFromX = startW + deltaW;
-            const widthFromY = (startH + deltaH) * ratio;
-
-            // Compare both axes in width units so a single-axis drag remains
-            // responsive while the opposite corner stays fixed.
-            const requestedW = Math.abs(deltaW) >= Math.abs(deltaH * ratio)
-              ? widthFromX
-              : widthFromY;
-            const maxW = Math.max(0, Math.min(
-              isLeft ? anchorX : 100 - anchorX,
-              (isTop ? anchorY : 100 - anchorY) * ratio,
-            ));
-            if (maxW <= 0) return;
-            const minW = Math.min(maxW, Math.max(MIN, MIN * ratio));
-            const width = clamp(requestedW, minW, maxW);
-            // In percentage coordinates, this adjusted ratio is the exact
-            // locked source-pixel ratio for presets and Circle mode.
-            const height = width / ratio;
-            nl = isLeft ? anchorX - width : anchorX;
-            nt = isTop ? anchorY - height : anchorY;
-           nr = 100 - nl - width;
-           nb = 100 - nt - height;
-         } else if (h === 'tm' || h === 'bm') {
-           const fixedBottom = h === 'tm';
-           const anchorY = fixedBottom ? ds.top + startH : ds.top;
-            const pointerY = ds.top + py;
-            const maxH = Math.max(1, Math.min(fixedBottom ? anchorY : 100 - anchorY, 100 / ratio));
-            const minH = Math.min(maxH, Math.max(1, Math.min(5, 100 / ratio)));
-            const requestedH = fixedBottom ? anchorY - pointerY : pointerY - anchorY;
-            const height = clamp(Math.max(minH, requestedH), minH, maxH);
-            const width = height * ratio;
-           const center = ds.left + startW / 2;
-           nl = clamp(center - width / 2, 0, 100 - width);
-           nr = 100 - nl - width;
-           nt = fixedBottom ? anchorY - height : anchorY;
-           nb = 100 - nt - height;
-         } else if (h === 'ml' || h === 'mr') {
-           const fixedRight = h === 'ml';
-           const anchorX = fixedRight ? ds.left + startW : ds.left;
-            const pointerX = ds.left + px;
-            const maxW = Math.max(1, Math.min(fixedRight ? anchorX : 100 - anchorX, 100 * ratio));
-            const minW = Math.min(maxW, Math.max(1, Math.min(5, 100 * ratio)));
-            const requestedW = fixedRight ? anchorX - pointerX : pointerX - anchorX;
-            const width = clamp(Math.max(minW, requestedW), minW, maxW);
-           const height = Math.min(100, width / ratio);
-           const center = ds.top + startH / 2;
-           nt = clamp(center - height / 2, 0, 100 - height);
-           nb = 100 - nt - height;
-           nl = fixedRight ? anchorX - width : anchorX;
-           nr = 100 - nl - width;
-         }
+         const locked = resizeWithLockedRatio(
+           h as Exclude<HandleId, 'move'>,
+           aspectRatio,
+           naturalW,
+           naturalH,
+           { left: ds.left, top: ds.top, right: ds.right, bottom: ds.bottom },
+           px,
+           py,
+           MIN,
+         );
+         if (!locked) return;
+         nl = locked.left; nt = locked.top; nr = locked.right; nb = locked.bottom;
        }
 
       setLeft(nl); setTop(nt); setRight(nr); setBottom(nb);

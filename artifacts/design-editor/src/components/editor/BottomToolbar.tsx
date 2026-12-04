@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react';
 import {
   MousePointer2, Plus, Layers, SlidersHorizontal, Download,
   PenTool, X, Paintbrush, Palette, Spline, Type, Layers2, SlidersVertical, Move,
@@ -5,6 +6,9 @@ import {
   Droplet, SquareRoundCorner, Maximize2, Grip,
 } from 'lucide-react';
 import { useEditor, ActivePanel } from '@/store/editorStore';
+import SelectionQuickStrip from '@/components/editor/SelectionQuickStrip';
+
+const SELECT_LONG_PRESS_MS = 450;
 
 interface BottomToolbarProps {
   hasSelection: boolean;
@@ -40,6 +44,34 @@ export default function BottomToolbar({
   isRect = false,
 }: BottomToolbarProps) {
   const { state, dispatch } = useEditor();
+
+  // Select button: tap (when already active) or long-press opens the
+  // Single / Multi selection popover.
+  const [selectAnchor, setSelectAnchor] = useState<HTMLButtonElement | null>(null);
+  const selectPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const selectLongPressedRef = useRef(false);
+  const clearSelectPressTimer = () => {
+    if (selectPressTimerRef.current !== null) {
+      clearTimeout(selectPressTimerRef.current);
+      selectPressTimerRef.current = null;
+    }
+  };
+  useEffect(() => clearSelectPressTimer, []);
+  const startSelectLongPress = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    clearSelectPressTimer();
+    selectLongPressedRef.current = false;
+    selectPressTimerRef.current = setTimeout(() => {
+      selectPressTimerRef.current = null;
+      selectLongPressedRef.current = true;
+      if (brushActive) onBrushDone();
+      dispatch({ type: 'SET_TOOL', payload: 'select' });
+      dispatch({ type: 'CLOSE_PANEL' });
+      dispatch({ type: 'SET_SELECTION_STRIP', payload: true });
+      try { navigator.vibrate?.(12); } catch { /* optional haptic */ }
+    }, SELECT_LONG_PRESS_MS);
+  };
+
   // Keep the canvas workspace size stable when swapping normal, pen, and vector modes.
   const toolbarMinHeight = 'calc(65px + max(12px, env(safe-area-inset-bottom)))';
 
@@ -99,14 +131,33 @@ export default function BottomToolbar({
     action: () => void;
     disabled?: boolean;
     accent?: string;
+    buttonProps?: React.ButtonHTMLAttributes<HTMLButtonElement>;
   }[] = [
     {
       id: 'select',
       icon: <MousePointer2 size={22} />,
-      label: 'Select',
+      label: state.selectionMode === 'multi' ? 'Multi' : 'Select',
       action: () => {
+        // The click that follows a long-press has already opened the popover.
+        if (selectLongPressedRef.current) {
+          selectLongPressedRef.current = false;
+          return;
+        }
+        if (state.activeTool === 'select' && state.activePanel === null) {
+          dispatch({ type: 'SET_SELECTION_STRIP', payload: !state.selectionStripOpen });
+          return;
+        }
         dispatch({ type: 'SET_TOOL', payload: 'select' });
         dispatch({ type: 'CLOSE_PANEL' });
+      },
+      buttonProps: {
+        onPointerDown: startSelectLongPress,
+        onPointerUp: clearSelectPressTimer,
+        onPointerLeave: clearSelectPressTimer,
+        onPointerCancel: clearSelectPressTimer,
+        onContextMenu: (e) => e.preventDefault(),
+        'aria-haspopup': 'true',
+        'aria-expanded': state.selectionStripOpen,
       },
     },
     {
@@ -299,6 +350,8 @@ export default function BottomToolbar({
             return (
               <button
                 key={tool.id}
+                ref={tool.id === 'select' ? setSelectAnchor : undefined}
+                {...tool.buttonProps}
                 onClick={tool.disabled ? undefined : () => {
                   if (brushActive && tool.id !== 'brush') onBrushDone();
                   tool.action();
@@ -312,6 +365,15 @@ export default function BottomToolbar({
                 }}
               >
                 {tool.icon}
+                {tool.id === 'select' && state.selectionMode === 'multi' && (
+                  <span
+                    className="absolute right-2 top-1 flex h-3.5 w-3.5 items-center justify-center rounded-full"
+                    style={{ background: '#00f2fe', color: '#0d1117' }}
+                    data-testid="toolbar-multi-badge"
+                  >
+                    <Plus size={9} strokeWidth={3.5} />
+                  </span>
+                )}
                 <span className="text-[10px] font-medium leading-none whitespace-nowrap">{tool.label}</span>
                 {isActive && (
                   <span
@@ -338,6 +400,7 @@ export default function BottomToolbar({
           )}
         </div>
       </div>
+      <SelectionQuickStrip anchorEl={selectAnchor} placement="top" />
     </div>
   );
 }

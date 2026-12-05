@@ -9,12 +9,14 @@ import {
   Layers3,
   Maximize2,
   Grip,
+  Hand,
   Move,
   PaintBucket,
   Palette,
   PanelRightClose,
   PanelRightOpen,
   PenLine,
+  PenTool,
   SlidersHorizontal,
   SlidersVertical,
   Type,
@@ -58,6 +60,10 @@ const EXTRA_TITLES: Partial<Record<DockTabId, string>> = {
   zoom: 'Zoom',
   'opacity-tool': 'Opacity',
   'radius-tool': 'Corner Radius',
+  export: 'Export',
+  project: 'Projects',
+  canvasSize: 'Canvas Size',
+  grid: 'Grid & Guides',
 };
 
 interface DesktopRightDockProps {
@@ -66,6 +72,14 @@ interface DesktopRightDockProps {
   hasSelection: boolean;
   selectedIsText: boolean;
   vectorEditActive: boolean;
+  /** Pen tool is drawing a path (activeTool === 'pen'). */
+  penActive?: boolean;
+  /** Pan tool is active (activeTool === 'pan'). */
+  panActive?: boolean;
+  /** Cancels the in-progress pen path and returns to the select tool. */
+  onPenCancel?: () => void;
+  /** Leaves the active pen / pan tool and returns to the select tool. */
+  onToolDone?: () => void;
   /** Opens (or toggles) a panel exactly like the mobile bottom toolbar does. */
   onSelectPanel: (panel: DockTabId) => void;
   /**
@@ -92,6 +106,10 @@ export default function DesktopRightDock({
   hasSelection,
   selectedIsText,
   vectorEditActive,
+  penActive = false,
+  panActive = false,
+  onPenCancel,
+  onToolDone,
   onSelectPanel,
   onHostReady,
   children,
@@ -101,15 +119,24 @@ export default function DesktopRightDock({
   const activeTab = DOCK_TABS.find((tab) => tab.id === state.activePanel);
   const title = activeTab?.label
     ?? (state.activePanel ? EXTRA_TITLES[state.activePanel] : undefined)
+    ?? (penActive ? 'Pen Tool' : undefined)
+    ?? (panActive ? 'Pan Tool' : undefined)
     ?? (state.activeTool === 'brush' ? 'Brush' : undefined)
     ?? (vectorEditActive ? 'Vector Node Editor' : undefined)
     ?? 'Panels';
 
-  const showHint =
-    state.activePanel === null
-    && state.activeTool !== 'brush'
-    && state.activeTool !== 'pen'
-    && !vectorEditActive;
+  // Pen / pan have no tray of their own, so the dock explains them itself. Any
+  // other empty state (nothing open, a panel that needs a selection, a dialog
+  // that is covering the dock) falls back to a hint that CSS only reveals when
+  // the dock body really is empty.
+  const toolCard = penActive || panActive;
+  const needsSelection = !!activeTab?.needsSelection && !hasSelection;
+  const needsText = !!activeTab?.needsText && !selectedIsText;
+  const fallbackText = needsText
+    ? `Select a text object on the canvas to use ${activeTab?.label}.`
+    : needsSelection
+      ? `Select an object on the canvas to use ${activeTab?.label}.`
+      : 'Choose a panel from the rail on the right to inspect layers, colors, typography, shadows, 3D and more.';
 
   return (
     <aside
@@ -130,13 +157,72 @@ export default function DesktopRightDock({
           {title}
         </div>
 
-        <div className="dock-scroll min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
+        <div className="dock-scroll min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden">
+          {toolCard && (
+            <div
+              className="mx-3 mt-3 min-w-0 max-w-full rounded-2xl border px-3.5 py-3"
+              style={{ background: '#11141A', borderColor: 'rgba(0,245,255,0.3)' }}
+              data-testid={penActive ? 'dock-pen-card' : 'dock-pan-card'}
+            >
+              <div className="flex min-w-0 items-center gap-2.5">
+                <span
+                  className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg"
+                  style={{ background: 'rgba(0,245,255,0.12)', color: ACCENT }}
+                >
+                  {penActive ? <PenTool size={16} /> : <Hand size={16} />}
+                </span>
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-semibold" style={{ color: ACCENT }}>
+                    {penActive ? 'Pen Tool active' : 'Pan Tool active'}
+                  </p>
+                  <p className="text-[11px] leading-snug text-muted-foreground">
+                    {penActive
+                      ? 'Click the canvas to place points; drag to pull Bézier handles. Click the first point to close the path.'
+                      : 'Drag the canvas to move around. Switch back to Select when you are done.'}
+                  </p>
+                </div>
+              </div>
+              <div className="mt-3 grid grid-cols-2 gap-2.5">
+                {penActive && (
+                  <button
+                    type="button"
+                    onClick={onPenCancel}
+                    className="h-8 min-w-0 truncate rounded-lg border border-white/10 bg-white/[0.04] px-2 text-[11px] font-medium text-[#ff6b6b] transition-colors hover:bg-white/[0.08]"
+                    data-testid="dock-pen-cancel"
+                  >
+                    Cancel path
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onToolDone}
+                  className={`h-8 min-w-0 truncate rounded-lg border px-2 text-[11px] font-medium transition-colors hover:bg-primary/20 ${penActive ? '' : 'col-span-2'}`}
+                  style={{ borderColor: 'rgba(0,245,255,0.4)', background: 'rgba(0,245,255,0.1)', color: ACCENT }}
+                  data-testid="dock-tool-done"
+                >
+                  {penActive ? 'Done' : 'Back to Select'}
+                </button>
+                {penActive && (
+                  <button
+                    type="button"
+                    onClick={() => onSelectPanel('vectors')}
+                    className="col-span-2 h-8 min-w-0 truncate rounded-lg border border-white/10 bg-white/[0.04] px-2 text-[11px] text-slate-300 transition-colors hover:bg-white/[0.08]"
+                    data-testid="dock-open-vectors"
+                  >
+                    Open Vector Workshop
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
           <div ref={onHostReady} className="dock-sheet-host" data-testid="dock-sheet-host" />
           <div className="dock-flow">{children}</div>
-          {showHint && (
-            <div className="px-4 py-8 text-center text-xs leading-relaxed text-muted-foreground">
-              Choose a panel from the rail on the right to inspect layers, colors,
-              typography, shadows, 3D and more.
+          {!toolCard && (
+            <div
+              className="dock-fallback min-w-0 px-4 py-8 text-center text-xs leading-relaxed text-muted-foreground"
+              data-testid="dock-empty-hint"
+            >
+              {fallbackText}
             </div>
           )}
         </div>

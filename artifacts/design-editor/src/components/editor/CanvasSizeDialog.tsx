@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -28,6 +28,16 @@ export default function CanvasSizeDialog({ controller }: CanvasSizeDialogProps) 
   const [width, setWidth] = useState(String(state.canvasSize.width));
   const [height, setHeight] = useState(String(state.canvasSize.height));
   const [selectedPreset, setSelectedPreset] = useState('Custom');
+
+  // Re-sync the fields each time the dialog opens so they always show the real
+  // artboard size (it can change via project load, undo or the other layout).
+  useEffect(() => {
+    if (!isOpen) return;
+    const { width: w, height: h } = state.canvasSize;
+    setWidth(String(w));
+    setHeight(String(h));
+    setSelectedPreset(PRESETS.find((p) => p.w === w && p.h === h)?.label ?? 'Custom');
+  }, [isOpen, state.canvasSize]);
 
   const applyPreset = (preset: typeof PRESETS[0]) => {
     if (preset.w > 0) {

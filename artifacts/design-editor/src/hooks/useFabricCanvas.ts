@@ -1,4 +1,4 @@
-import { useEffect, useRef, useCallback, useState } from 'react';
+import { useEffect, useRef, useCallback, useMemo, useState } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import {
@@ -32,6 +32,7 @@ import {
 } from '@/lib/radiusUtils';
 import { repaintCanvasSurface } from '@/lib/canvasBackground';
 import { buildGradientLut, gradientSignature, normalizeStops, smoothStops } from '@/lib/gradientUtils';
+import { describeNodeSmoothness, smoothNode, type PathCommand } from '@/lib/vectorSmooth';
 import { getCardinalAngleSnap, resolveAxisSnap, type SnapAxisLock } from '@/lib/snapEngine';
 import type { CornerRadiusValues } from '@/types/canvas';
 import {
@@ -1336,6 +1337,8 @@ export function useFabricCanvas(
   const [selectedVectorAnchorIdx, setSelectedVectorAnchorIdx] = useState<number | null>(null);
   // Handles are independent (corner/cusp) by default. A node only mirrors its
   // opposite handle after the user explicitly enables symmetric mode for it.
+  // Path captured when a Smooth slider gesture starts, so the live value is always applied to the original geometry.
+  const vectorSmoothBaseRef = useRef<{ nodeIndex: number; path: PathCommand[] } | null>(null);
   const vectorMirroredNodesRef = useRef<Set<number>>(new Set());
   const [vectorMirroredNodes, setVectorMirroredNodes] = useState<number[]>([]);
   const syncVectorMirroredNodes = useCallback(() => {
@@ -3920,6 +3923,7 @@ export function useFabricCanvas(
     vectorEditObjRef.current = null;
     vectorDragStartRef.current = null;
     vectorEditActiveRef.current = false;
+    vectorSmoothBaseRef.current = null;
     vectorMirroredNodesRef.current = new Set();
     syncVectorMirroredNodes();
     setVectorAnchors([]);
@@ -4222,6 +4226,36 @@ export function useFabricCanvas(
     refreshVectorAnchors();
     pushUndo();
   }, [selectedVectorAnchorIdx, vectorAnchors, refreshVectorAnchors, pushUndo]);
+
+
+  /** Smooth availability + current percent for the selected node (drives the Smooth capsule). */
+  const selectedVectorNodeSmooth = useMemo(() => {
+    const obj = vectorEditObjRef.current;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const path: PathCommand[] = ((obj as any)?.path ?? []) as PathCommand[];
+    return describeNodeSmoothness(path, selectedVectorAnchorIdx);
+    // vectorAnchors changes after every path commit, which keeps this in sync.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [vectorAnchors, selectedVectorAnchorIdx]);
+
+  /** Live smoothing while the slider moves: no history entry until release. */
+  const setSelectedVectorNodeSmoothness = useCallback((percent: number) => {
+    const obj = vectorEditObjRef.current;
+    if (!obj || selectedVectorAnchorIdx === null) return;
+    if (!vectorSmoothBaseRef.current || vectorSmoothBaseRef.current.nodeIndex !== selectedVectorAnchorIdx) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const current: PathCommand[] = (((obj as any).path ?? []) as PathCommand[]).map((cmd) => [...cmd] as PathCommand);
+      vectorSmoothBaseRef.current = { nodeIndex: selectedVectorAnchorIdx, path: current };
+    }
+    const next = smoothNode(vectorSmoothBaseRef.current.path, selectedVectorAnchorIdx, percent);
+    if (next) commitVectorPath(obj, next);
+  }, [selectedVectorAnchorIdx, commitVectorPath]);
+
+  /** Slider release: one undo/redo entry for the whole gesture. */
+  const commitSelectedVectorNodeSmoothness = useCallback(() => {
+    vectorSmoothBaseRef.current = null;
+    pushUndo();
+  }, [pushUndo]);
 
   /** Nudge the currently selected anchor by (dx, dy) in design units */
   const nudgeSelectedVectorNode = useCallback((dx: number, dy: number) => {
@@ -5409,6 +5443,7 @@ export function useFabricCanvas(
     selectedVectorAnchorIdx, setSelectedVectorAnchorIdx,
     addVectorNodeAfter, deleteSelectedVectorNode, nudgeSelectedVectorNode,
     vectorMirroredNodes, setSelectedVectorNodeMirrored, setSelectedVectorNodePosition, setSelectedVectorNodeCurveType,
+    selectedVectorNodeSmooth, setSelectedVectorNodeSmoothness, commitSelectedVectorNodeSmoothness,
     // Util
     syncObjects, fitToContainer,
   };

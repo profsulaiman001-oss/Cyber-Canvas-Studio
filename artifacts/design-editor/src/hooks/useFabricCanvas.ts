@@ -4779,23 +4779,76 @@ export function useFabricCanvas(
   /* ─── Copy / Paste (internal canvas clipboard) ─── */
   const clipboardRef = useRef<FabricObject[]>([]);
 
+  /** Consecutive pastes of the same clipboard; drives the stepped offset. */
+  const pasteCountRef = useRef(0);
+  const PASTE_STEP = 24;
+
   const copySelected = useCallback(() => {
     const c = canvasRef.current; if (!c) return;
     const selected = c.getActiveObjects();
     if (selected.length === 0) return;
-    Promise.all(selected.map((source) => cloneObjectWithEditorState(source))).then((clones) => {
+    Promise.all(selected.map(async (source) => {
+      const cloned = await cloneObjectWithEditorState(source);
+      // Objects inside an ActiveSelection report group-relative left/top.
+      // Bake the selection transform in so every clipboard entry is stored in
+      // artboard (scene) coordinates and pastes next to the original.
+      const parent = source.group;
+      if (parent) {
+        util.addTransformToObject(cloned, parent.calcTransformMatrix());
+      }
+      cloned.setCoords();
+      return cloned;
+    })).then((clones) => {
       clipboardRef.current = clones;
+      pasteCountRef.current = 0;
     });
   }, [cloneObjectWithEditorState]);
 
-  const pasteSelected = useCallback((offset = 20) => {
+  /** Pick a left/top delta for one axis: step towards the free side of the
+   * artboard, cycling so repeated pastes never pile up or leave the artboard. */
+  const pickPasteDelta = (count: number, step: number, current: number, min: number, max: number) => {
+    if (max < min) return min - current; // larger than the artboard: pin to origin edge
+    const posRoom = Math.floor((max - current) / step);
+    const negRoom = Math.floor((current - min) / step);
+    let delta = 0;
+    if (posRoom >= 1) delta = (((count - 1) % posRoom) + 1) * step;
+    else if (negRoom >= 1) delta = -(((count - 1) % negRoom) + 1) * step;
+    return Math.min(max, Math.max(min, current + delta)) - current;
+  };
+
+  /** offset: step in px between consecutive pastes; 0 = paste in place. Any
+   * non-numeric argument (e.g. a click event from a toolbar button) falls back
+   * to the default step. */
+  const pasteSelected = useCallback((offset?: unknown) => {
     const c = canvasRef.current; if (!c) return;
     const sources = clipboardRef.current;
     if (sources.length === 0) return;
+    const step = typeof offset === 'number' && Number.isFinite(offset) ? Math.max(0, offset) : PASTE_STEP;
+    const inPlace = step === 0;
+    const count = inPlace ? 0 : pasteCountRef.current + 1;
+    if (!inPlace) pasteCountRef.current = count;
     Promise.all(sources.map((source) => cloneObjectWithEditorState(source))).then((clones) => {
+      clones.forEach((cloned) => cloned.setCoords());
+
+      if (!inPlace) {
+        // Combined artboard-space bounding box of everything being pasted.
+        const rects = clones.map((o) => o.getBoundingRect());
+        const minX = Math.min(...rects.map((r) => r.left));
+        const minY = Math.min(...rects.map((r) => r.top));
+        const maxX = Math.max(...rects.map((r) => r.left + r.width));
+        const maxY = Math.max(...rects.map((r) => r.top + r.height));
+        const boxW = maxX - minX;
+        const boxH = maxY - minY;
+        const dx = pickPasteDelta(count, step, minX, 0, designWidth.current - boxW);
+        const dy = pickPasteDelta(count, step, minY, 0, designHeight.current - boxH);
+        clones.forEach((cloned) => {
+          cloned.set({ left: (cloned.left || 0) + dx, top: (cloned.top || 0) + dy });
+          cloned.setCoords();
+        });
+      }
+
       clones.forEach((cloned, index) => {
         const source = sources[index];
-        cloned.set({ left: (cloned.left || 0) + offset, top: (cloned.top || 0) + offset });
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         (cloned as any)._uid = `obj_${Date.now()}_${Math.random().toString(36).slice(2)}`;
         // eslint-disable-next-line @typescript-eslint/no-explicit-any

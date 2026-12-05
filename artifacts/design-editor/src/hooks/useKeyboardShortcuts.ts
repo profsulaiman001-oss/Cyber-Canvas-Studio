@@ -131,7 +131,7 @@ export function useKeyboardShortcuts(options: KeyboardShortcutOptions): void {
 
       if (modifier && lowerKey === 'v') {
         event.preventDefault();
-        current.controller.pasteSelected(15);
+        current.controller.pasteSelected(24);
         return;
       }
 

@@ -39,6 +39,7 @@ import { useViewportMetrics } from '@/hooks/useViewportMetrics';
 import { useOverlayAnchor } from '@/hooks/useOverlayAnchor';
 import WorkspaceLayout from '@/components/layout/WorkspaceLayout';
 import DesktopMenuBar from '@/components/layout/DesktopMenuBar';
+import DesktopSecondaryToolbar from '@/components/layout/DesktopSecondaryToolbar';
 import DesktopToolPalette from '@/components/layout/DesktopToolPalette';
 import DesktopRightDock, { type DockTabId } from '@/components/layout/DesktopRightDock';
 import { DockContext, isDockablePanel } from '@/components/layout/DockContext';
@@ -1304,6 +1305,7 @@ export default function DesignEditor() {
             onSelectPanel={openDockPanel}
           />
         }
+        desktopSecondaryToolbar={<DesktopSecondaryToolbar controller={controller} />}
         desktopToolPalette={
           <DesktopToolPalette
             penActive={penActive}

@@ -723,7 +723,11 @@ export default function DesignEditor() {
 
   // Opening any panel (from a tool, menu or shortcut) reveals a collapsed dock.
   useEffect(() => {
-    if (isDesktop && state.activePanel !== null) setDockOpen(true);
+    // Dialog-style panels (export, projects, canvas size, grid) open over the
+    // workspace and must not pop an empty dock open.
+    if (isDesktop && state.activePanel !== null && (isDockablePanel(state.activePanel) || !isModalPanel(state.activePanel))) {
+      setDockOpen(true);
+    }
   }, [isDesktop, state.activePanel]);
 
   const openDockPanel = useCallback((panel: DockTabId) => {
@@ -1317,6 +1321,9 @@ export default function DesignEditor() {
             onEyedropper={handleKeyboardEyedropper}
             onCrop={handleCropImage}
             onImportImages={handleImportImages}
+            hasSelection={hasSelection}
+            selectedIsText={selectedIsText}
+            onSelectPanel={openDockPanel}
           />
         }
         desktopRightDock={

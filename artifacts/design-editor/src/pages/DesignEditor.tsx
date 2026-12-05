@@ -1134,6 +1134,9 @@ export default function DesignEditor() {
                 onNudgeNode={controller.nudgeSelectedVectorNode}
                 onSetNodePosition={controller.setSelectedVectorNodePosition}
                 onSetCurveType={controller.setSelectedVectorNodeCurveType}
+                smoothInfo={controller.selectedVectorNodeSmooth}
+                onSmoothChange={controller.setSelectedVectorNodeSmoothness}
+                onSmoothCommit={controller.commitSelectedVectorNodeSmoothness}
                 mirroredNodes={controller.vectorMirroredNodes}
                 onSetNodeMirrored={controller.setSelectedVectorNodeMirrored}
                 onDone={handleVectorEditEnd}

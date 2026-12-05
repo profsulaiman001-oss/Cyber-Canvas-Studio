@@ -1301,7 +1301,14 @@ export function useFabricCanvas(
   const multiTapRef = useRef<MultiSelectTap | null>(null);
   const vectorEditObjRef = useRef<FabricObject | null>(null);
   const vectorEditActiveRef = useRef(false);
-  const vectorDragStartRef = useRef<{ anchorIdx: number; localX: number; localY: number } | null>(null);
+  const vectorDragStartRef = useRef<{
+    anchorIdx: number;
+    localX: number;
+    localY: number;
+    /** Path command at drag start, so an untouched/undone virtual handle can restore the straight segment. */
+    originalCmd?: [string, ...number[]];
+    moved?: boolean;
+  } | null>(null);
   const [vectorAnchors, setVectorAnchors] = useState<VectorAnchor[]>([]);
   const [isVectorEditActive, setIsVectorEditActive] = useState(false);
 
@@ -1327,7 +1334,22 @@ export function useFabricCanvas(
 
   // Vector node editor state
   const [selectedVectorAnchorIdx, setSelectedVectorAnchorIdx] = useState<number | null>(null);
-  const vectorHandleConstraintRef = useRef(true);
+  // Handles are independent (corner/cusp) by default. A node only mirrors its
+  // opposite handle after the user explicitly enables symmetric mode for it.
+  const vectorMirroredNodesRef = useRef<Set<number>>(new Set());
+  const [vectorMirroredNodes, setVectorMirroredNodes] = useState<number[]>([]);
+  const syncVectorMirroredNodes = useCallback(() => {
+    setVectorMirroredNodes([...vectorMirroredNodesRef.current].sort((a, b) => a - b));
+  }, []);
+  const shiftVectorMirroredNodes = useCallback((fromIdx: number, delta: 1 | -1) => {
+    const next = new Set<number>();
+    vectorMirroredNodesRef.current.forEach((idx) => {
+      if (delta === -1 && idx === fromIdx) return; // deleted node
+      next.add(idx > fromIdx ? idx + delta : idx);
+    });
+    vectorMirroredNodesRef.current = next;
+    syncVectorMirroredNodes();
+  }, [syncVectorMirroredNodes]);
 
   const showTransformHud = useCallback((
     target?: FabricObject | null,
@@ -1590,22 +1612,32 @@ export function useFabricCanvas(
 
   /* ─── Pen tool helpers ─── */
 
-  /** Build an SVG path string supporting straight lines and cubic bezier segments */
+  /** Build an SVG path string supporting straight lines and cubic bezier segments.
+   *  A segment is only emitted as `C` when one of its two ends has a real handle;
+   *  otherwise it stays a plain `L` so straight edges are never synthesised into curves. */
   const buildBezierPathStr = (pts: PenPoint[], closed = false): string => {
     if (pts.length < 1) return '';
-    let d = `M ${pts[0].x} ${pts[0].y}`;
-    for (let i = 1; i < pts.length; i++) {
-      const prev = pts[i - 1];
-      const curr = pts[i];
+    const segment = (prev: PenPoint, curr: PenPoint): string => {
       const cp1 = prev.cpOut ?? { x: prev.x, y: prev.y };
       const cp2 = curr.cpIn ?? { x: curr.x, y: curr.y };
       if (cp1.x === prev.x && cp1.y === prev.y && cp2.x === curr.x && cp2.y === curr.y) {
-        d += ` L ${curr.x} ${curr.y}`;
-      } else {
-        d += ` C ${cp1.x} ${cp1.y} ${cp2.x} ${cp2.y} ${curr.x} ${curr.y}`;
+        return ` L ${curr.x} ${curr.y}`;
       }
+      return ` C ${cp1.x} ${cp1.y} ${cp2.x} ${cp2.y} ${curr.x} ${curr.y}`;
+    };
+    let d = `M ${pts[0].x} ${pts[0].y}`;
+    for (let i = 1; i < pts.length; i++) d += segment(pts[i - 1], pts[i]);
+    if (closed) {
+      // Only add an explicit closing segment when handles actually bend it;
+      // a plain Z keeps the closing edge straight.
+      const last = pts[pts.length - 1];
+      const first = pts[0];
+      if (pts.length > 2 && (last.cpOut || first.cpIn)) {
+        const closing = segment(last, first);
+        if (closing.startsWith(' C')) d += closing;
+      }
+      d += ' Z';
     }
-    if (closed) d += ' Z';
     return d;
   };
 
@@ -1638,8 +1670,9 @@ export function useFabricCanvas(
 
   /** Choose path builder based on current pen mode */
   const buildModePath = (pts: PenPoint[], closed = false): string => {
-    const mode = penModeRef.current;
-    if (mode === 'bezier' || mode === 'spline') return buildCatmullRomPath(pts, closed);
+    // Only Spline mode auto-smooths. Pen and Bezier keep clicks as straight
+    // segments and only curve where the user dragged a handle out.
+    if (penModeRef.current === 'spline') return buildCatmullRomPath(pts, closed);
     return buildBezierPathStr(pts, closed);
   };
 
@@ -1658,8 +1691,8 @@ export function useFabricCanvas(
     }
     if (allPts.length < 2) return;
 
-    // Use Catmull-Rom for bezier/spline modes, standard bezier for pen mode
-    const pathStr = (penModeRef.current === 'bezier' || penModeRef.current === 'spline')
+    // Spline mode smooths via Catmull-Rom; Pen/Bezier keep straight segments unless handles were dragged
+    const pathStr = penModeRef.current === 'spline'
       ? buildCatmullRomPath(allPts, false)
       : buildBezierPathStr(allPts, false);
 
@@ -1688,8 +1721,8 @@ export function useFabricCanvas(
     setPenLiveHandle(null);
 
     const isClosed = pts.length >= 3;
-    // Use Catmull-Rom for bezier/spline so the final committed path also curves correctly
-    const pathStr = (penModeRef.current === 'bezier' || penModeRef.current === 'spline')
+    // Spline mode smooths via Catmull-Rom; Pen/Bezier commit exactly what was drawn
+    const pathStr = penModeRef.current === 'spline'
       ? buildCatmullRomPath(pts, isClosed)
       : buildBezierPathStr(pts, isClosed);
 
@@ -1747,7 +1780,7 @@ export function useFabricCanvas(
     c.requestRenderAll();
   }, []);
 
-  /** Activate pen tool in Bézier curve mode — clicks produce smooth Catmull-Rom curves */
+  /** Activate pen tool in Bézier mode — clicks are straight corners; dragging pulls out curve handles */
   const activateBezierPen = useCallback(() => {
     const c = canvasRef.current; if (!c) return;
     penModeRef.current = 'bezier';
@@ -3716,6 +3749,11 @@ export function useFabricCanvas(
       });
     };
 
+    // For a closed path, the incoming handle of node 0 lives on the last drawn
+    // segment and the outgoing handle of the last node lives on the first.
+    let lastDrawIdx = rawPath.length - 1;
+    while (lastDrawIdx > 0 && rawPath[lastDrawIdx][0] === 'Z') lastDrawIdx--;
+
     rawPath.forEach((cmd, cmdIdx) => {
       if (cmd[0] === 'M') {
         const lx = cmd[1] as number, ly = cmd[2] as number;
@@ -3765,14 +3803,17 @@ export function useFabricCanvas(
           cmdIdx, commandType: 'C', xOff: 1, yOff: 2, localX: cx1, localY: cy1, ...h1,
           kind: 'handle', nodeIndex: incomingNodeIndex, pairScreenX: prevAnchorScreen?.screenX ?? null, pairScreenY: prevAnchorScreen?.screenY ?? null,
           anchorLocalX: prevAnchorLocal?.x, anchorLocalY: prevAnchorLocal?.y,
-          mirrorCmdIdx: cmdIdx - 1, mirrorXOff: 3, mirrorYOff: 4,
+          mirrorCmdIdx: cmdIdx === 1 && rawPath[lastDrawIdx]?.[0] === 'C' && isClosingEndpoint(lastDrawIdx, rawPath[lastDrawIdx][5] as number, rawPath[lastDrawIdx][6] as number)
+            ? lastDrawIdx
+            : cmdIdx - 1,
+          mirrorXOff: 3, mirrorYOff: 4,
         });
         // cp2 = in-handle of endpoint. Mirror = cp1 of next C cmd (cmdIdx+1, xOff=1,2)
         anchors.push({
           cmdIdx, commandType: 'C', xOff: 3, yOff: 4, localX: cx2, localY: cy2, ...h2,
           kind: 'handle', nodeIndex: endpointNodeIndex, pairScreenX: ep.screenX, pairScreenY: ep.screenY,
           anchorLocalX: ex, anchorLocalY: ey,
-          mirrorCmdIdx: cmdIdx + 1, mirrorXOff: 1, mirrorYOff: 2,
+          mirrorCmdIdx: closesPath ? 1 : cmdIdx + 1, mirrorXOff: 1, mirrorYOff: 2,
         });
         if (!closesPath) {
           anchors.push({ cmdIdx, commandType: 'C', xOff: 5, yOff: 6, localX: ex, localY: ey, ...ep, kind: 'anchor', nodeIndex: endpointNodeIndex, pairScreenX: null, pairScreenY: null });
@@ -3851,6 +3892,9 @@ export function useFabricCanvas(
   const activateVectorEdit = useCallback((obj: FabricObject) => {
     const c = canvasRef.current; if (!c) return;
     vectorEditActiveRef.current = true;
+    // Every edit session starts with independent (non-mirrored) handles.
+    vectorMirroredNodesRef.current = new Set();
+    syncVectorMirroredNodes();
     const activeViewportTransform = [...(c.viewportTransform ?? [1, 0, 0, 1, 0, 0])];
     vectorEditObjRef.current = obj;
     c.discardActiveObject();
@@ -3860,7 +3904,7 @@ export function useFabricCanvas(
     // canvas is using now; panning remains the shared workspace scroll offset.
     refreshVectorAnchors(activeViewportTransform);
     setIsVectorEditActive(true);
-  }, [refreshVectorAnchors]);
+  }, [refreshVectorAnchors, syncVectorMirroredNodes]);
 
   // Wire postPenCloseRef so closePenPath (defined earlier) can call activateVectorEdit
   postPenCloseRef.current = activateVectorEdit;
@@ -3876,15 +3920,59 @@ export function useFabricCanvas(
     vectorEditObjRef.current = null;
     vectorDragStartRef.current = null;
     vectorEditActiveRef.current = false;
+    vectorMirroredNodesRef.current = new Set();
+    syncVectorMirroredNodes();
     setVectorAnchors([]);
     setIsVectorEditActive(false);
-  }, []);
+  }, [syncVectorMirroredNodes]);
+
+  /** Write a new path to the edited object, re-fit its bounds and refresh the overlay. */
+  const commitVectorPath = useCallback((obj: FabricObject, newPath: [string, ...number[]][]) => {
+    const c = canvasRef.current; if (!c) return;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (obj as any).set({ path: newPath });
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    newPath.forEach((cmd) => {
+      for (let k = 1; k + 1 < cmd.length; k += 2) {
+        const px = cmd[k] as number, py = cmd[k + 1] as number;
+        if (Number.isFinite(px) && Number.isFinite(py)) {
+          minX = Math.min(minX, px); minY = Math.min(minY, py);
+          maxX = Math.max(maxX, px); maxY = Math.max(maxY, py);
+        }
+      }
+    });
+    if (Number.isFinite(minX)) {
+      const newPo = { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const oldPo = (obj as any).pathOffset ?? { x: 0, y: 0 };
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (obj as any).set({
+        pathOffset: newPo,
+        width: Math.max(1, maxX - minX),
+        height: Math.max(1, maxY - minY),
+        left: (obj.left ?? 0) + (newPo.x - oldPo.x) * (obj.scaleX ?? 1),
+        top: (obj.top ?? 0) + (newPo.y - oldPo.y) * (obj.scaleY ?? 1),
+      });
+    }
+    obj.dirty = true;
+    obj.setCoords();
+    c.requestRenderAll();
+    refreshVectorAnchors();
+  }, [refreshVectorAnchors]);
 
   const vectorAnchorDragStart = useCallback((anchorIdx: number) => {
     const anchor = vectorAnchors[anchorIdx];
     if (!anchor) return;
     setSelectedVectorAnchorIdx(anchor.nodeIndex);
-    vectorDragStartRef.current = { anchorIdx, localX: anchor.localX, localY: anchor.localY };
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const startCmd = (vectorEditObjRef.current as any)?.path?.[anchor.cmdIdx] as [string, ...number[]] | undefined;
+    vectorDragStartRef.current = {
+      anchorIdx,
+      localX: anchor.localX,
+      localY: anchor.localY,
+      originalCmd: startCmd ? ([...startCmd] as [string, ...number[]]) : undefined,
+      moved: false,
+    };
   }, [vectorAnchors]);
 
   const vectorAnchorDragMove = useCallback((totalClientDx: number, totalClientDy: number) => {
@@ -3904,6 +3992,11 @@ export function useFabricCanvas(
 
     const newHandleX = drag.localX + localDx;
     const newHandleY = drag.localY + localDy;
+
+    // A tap on a virtual (straight-segment) handle must not rewrite the path:
+    // only promote L/Z to a cubic once the handle has really been dragged.
+    if (Math.hypot(localDx, localDy) < 1e-6 && !drag.moved) return;
+    drag.moved = true;
 
     // Linear paths expose virtual handles at their one-third/two-thirds
     // positions. Promote that segment to a cubic only after the user drags one;
@@ -3935,10 +4028,11 @@ export function useFabricCanvas(
       });
     }
 
-    // Photoshop-style symmetric mirroring: when dragging a handle, update its
-    // sibling handle to maintain C1 continuity (smooth node behaviour).
+    // Handles are independent by default. The opposite handle is only moved when
+    // the user has explicitly switched this node to symmetric/mirrored mode.
+    // Neighbouring straight (L/Z) segments are never converted by mirroring.
     if (
-      vectorHandleConstraintRef.current &&
+      vectorMirroredNodesRef.current.has(anchor.nodeIndex) &&
       anchor.kind === 'handle' &&
       anchor.anchorLocalX !== undefined &&
       anchor.anchorLocalY !== undefined &&
@@ -3961,54 +4055,47 @@ export function useFabricCanvas(
         });
       }
     }
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (obj as any).set({ path: newPath });
-
-    // Recompute bounding box from the new path data so selection handles track changes.
-    // Path coords are in raw local space; pathOffset is the bbox center in that space.
-    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-    newPath.forEach(cmd => {
-      for (let k = 1; k + 1 < cmd.length; k += 2) {
-        const px = cmd[k] as number, py = cmd[k + 1] as number;
-        if (Number.isFinite(px) && Number.isFinite(py)) {
-          minX = Math.min(minX, px); minY = Math.min(minY, py);
-          maxX = Math.max(maxX, px); maxY = Math.max(maxY, py);
-        }
-      }
-    });
-    if (Number.isFinite(minX)) {
-      const newPo = { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const oldPo = (obj as any).pathOffset ?? { x: 0, y: 0 };
-      // Shift left/top to compensate for the moved bbox center so other points stay put
-      const dX = newPo.x - oldPo.x;
-      const dY = newPo.y - oldPo.y;
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (obj as any).set({
-        pathOffset: newPo,
-        width: Math.max(1, maxX - minX),
-        height: Math.max(1, maxY - minY),
-        left: (obj.left ?? 0) + dX * (obj.scaleX ?? 1),
-        top: (obj.top ?? 0) + dY * (obj.scaleY ?? 1),
-      });
-    }
-
-    obj.dirty = true;
-    obj.setCoords();
-    c.requestRenderAll();
-    refreshVectorAnchors();
-  }, [vectorAnchors, refreshVectorAnchors]);
+    commitVectorPath(obj, newPath);
+  }, [vectorAnchors, commitVectorPath]);
 
   const vectorAnchorDragEnd = useCallback(() => {
+    const drag = vectorDragStartRef.current;
     vectorDragStartRef.current = null;
+    if (!drag?.moved) return; // plain tap/selection: no path change, no history entry
+    const obj = vectorEditObjRef.current;
+    const anchor = vectorAnchors[drag.anchorIdx];
+    if (obj && anchor?.virtualSegment && drag.originalCmd && drag.originalCmd[0] !== 'C') {
+      // If the user dragged a virtual handle back onto its default 1/3 - 2/3
+      // position, the cubic is geometrically a straight line again: restore
+      // the original L/Z command instead of leaving a collinear curve behind.
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const path: [string, ...number[]][] = [...((obj as any).path ?? [])];
+      const cmd = path[anchor.cmdIdx];
+      const { start, end } = anchor.virtualSegment;
+      if (cmd && cmd[0] === 'C') {
+        const eps = 1e-3;
+        const near = (a: number, b: number) => Math.abs(a - b) < eps;
+        const straight =
+          near(cmd[1], start.x + (end.x - start.x) / 3) && near(cmd[2], start.y + (end.y - start.y) / 3) &&
+          near(cmd[3], start.x + (end.x - start.x) * 2 / 3) && near(cmd[4], start.y + (end.y - start.y) * 2 / 3);
+        if (straight) {
+          path[anchor.cmdIdx] = drag.originalCmd;
+          commitVectorPath(obj, path);
+        }
+      }
+    }
     pushUndo();
-  }, [pushUndo]);
+  }, [pushUndo, vectorAnchors, commitVectorPath]);
 
   /* ─── Vector node add / delete / nudge ─── */
 
-  const setVectorHandleConstraint = useCallback((enabled: boolean) => {
-    vectorHandleConstraintRef.current = enabled;
-  }, []);
+  /** Explicitly link (mirror) or unlink the opposite handles of the selected node. */
+  const setSelectedVectorNodeMirrored = useCallback((enabled: boolean) => {
+    if (selectedVectorAnchorIdx === null) return;
+    if (enabled) vectorMirroredNodesRef.current.add(selectedVectorAnchorIdx);
+    else vectorMirroredNodesRef.current.delete(selectedVectorAnchorIdx);
+    syncVectorMirroredNodes();
+  }, [selectedVectorAnchorIdx, syncVectorMirroredNodes]);
 
   const setSelectedVectorNodePosition = useCallback((x: number, y: number) => {
     const c = canvasRef.current;
@@ -4164,13 +4251,9 @@ export function useFabricCanvas(
       return nc;
     });
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (obj as any).set({ path: newPath });
-    obj.dirty = true;
-    obj.setCoords();
-    c.requestRenderAll();
-    refreshVectorAnchors();
-  }, [selectedVectorAnchorIdx, vectorAnchors, refreshVectorAnchors]);
+    commitVectorPath(obj, newPath);
+    pushUndo();
+  }, [selectedVectorAnchorIdx, vectorAnchors, commitVectorPath, pushUndo]);
 
   /** Delete the currently selected anchor node */
   const deleteSelectedVectorNode = useCallback(() => {
@@ -4216,10 +4299,11 @@ export function useFabricCanvas(
     obj.dirty = true;
     obj.setCoords();
     c.requestRenderAll();
+    shiftVectorMirroredNodes(selectedVectorAnchorIdx, -1);
     setSelectedVectorAnchorIdx(prev => prev === null ? null : Math.max(0, prev - 1));
     refreshVectorAnchors();
     pushUndo();
-  }, [selectedVectorAnchorIdx, vectorAnchors, refreshVectorAnchors, pushUndo]);
+  }, [selectedVectorAnchorIdx, vectorAnchors, refreshVectorAnchors, pushUndo, shiftVectorMirroredNodes]);
 
   /** Insert a new anchor at the midpoint after the selected anchor */
   const addVectorNodeAfter = useCallback(() => {
@@ -4252,10 +4336,11 @@ export function useFabricCanvas(
     obj.dirty = true;
     obj.setCoords();
     c.requestRenderAll();
+    shiftVectorMirroredNodes(targetIdx, 1);
     setSelectedVectorAnchorIdx(targetIdx + 1);
     refreshVectorAnchors();
     pushUndo();
-  }, [selectedVectorAnchorIdx, vectorAnchors, refreshVectorAnchors, pushUndo]);
+  }, [selectedVectorAnchorIdx, vectorAnchors, refreshVectorAnchors, pushUndo, shiftVectorMirroredNodes]);
 
   /* ─── Pan Mode ─── */
   const setPanMode = useCallback((active: boolean) => {
@@ -5323,7 +5408,7 @@ export function useFabricCanvas(
     // Vector node editor panel
     selectedVectorAnchorIdx, setSelectedVectorAnchorIdx,
     addVectorNodeAfter, deleteSelectedVectorNode, nudgeSelectedVectorNode,
-    setVectorHandleConstraint, setSelectedVectorNodePosition, setSelectedVectorNodeCurveType,
+    vectorMirroredNodes, setSelectedVectorNodeMirrored, setSelectedVectorNodePosition, setSelectedVectorNodeCurveType,
     // Util
     syncObjects, fitToContainer,
   };

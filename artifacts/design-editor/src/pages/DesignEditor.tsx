@@ -1134,7 +1134,8 @@ export default function DesignEditor() {
                 onNudgeNode={controller.nudgeSelectedVectorNode}
                 onSetNodePosition={controller.setSelectedVectorNodePosition}
                 onSetCurveType={controller.setSelectedVectorNodeCurveType}
-                onSetHandleConstraint={controller.setVectorHandleConstraint}
+                mirroredNodes={controller.vectorMirroredNodes}
+                onSetNodeMirrored={controller.setSelectedVectorNodeMirrored}
                 onDone={handleVectorEditEnd}
                 onReactivatePen={handleReactivatePen}
               />

@@ -25,15 +25,15 @@ function ToolCard({
     <button
       onClick={disabled ? undefined : onClick}
       disabled={disabled}
-      className="flex flex-col gap-1.5 p-3 rounded-xl border transition-all active:scale-95 disabled:opacity-30 text-left"
+      className="flex min-w-0 w-full flex-col gap-1.5 p-3 rounded-xl border transition-all active:scale-95 disabled:opacity-30 text-left"
       style={{
         background: active ? `${accent}1a` : 'rgba(255,255,255,0.03)',
         borderColor: active ? accent : 'rgba(255,255,255,0.1)',
       }}
     >
-      <div className="flex items-center gap-2.5">
-        <div style={{ color: accent }}>{icon}</div>
-        <span className="text-xs font-semibold" style={{ color: active ? accent : '#e5e7eb' }}>{label}</span>
+      <div className="flex min-w-0 items-center gap-2.5">
+        <div className="shrink-0" style={{ color: accent }}>{icon}</div>
+        <span className="min-w-0 truncate text-xs font-semibold" style={{ color: active ? accent : '#e5e7eb' }}>{label}</span>
       </div>
     </button>
   );

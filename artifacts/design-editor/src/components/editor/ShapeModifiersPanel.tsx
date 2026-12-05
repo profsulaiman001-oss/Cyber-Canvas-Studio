@@ -530,7 +530,7 @@ export default function ShapeModifiersPanel({ controller }: ShapeModifiersPanelP
                 key={op.id}
                 disabled={!canOperate || processing !== null}
                 onClick={() => handleOp(op.id)}
-                className="flex flex-col items-start gap-1 p-3 rounded-xl text-left transition-all disabled:opacity-40"
+                className="flex min-w-0 w-full flex-col items-start gap-1 p-3 rounded-xl text-left transition-all disabled:opacity-40"
                 style={{
                   background: processing === op.id ? 'rgba(0,245,255,0.15)' : 'rgba(255,255,255,0.04)',
                   border: `1px solid ${processing === op.id ? '#00F5FF' : 'rgba(255,255,255,0.1)'}`,

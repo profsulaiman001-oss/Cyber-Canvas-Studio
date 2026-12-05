@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import {
   Crop,
+  Frame,
   GitBranch,
   Hand,
   ImagePlus,
@@ -14,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useEditor } from '@/store/editorStore';
 import SelectionQuickStrip from '@/components/editor/SelectionQuickStrip';
+import { DOCK_TABS, type DockTabId } from '@/components/layout/DesktopRightDock';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
 interface DesktopToolPaletteProps {
@@ -26,6 +28,10 @@ interface DesktopToolPaletteProps {
   onEyedropper: () => void;
   onCrop: () => void;
   onImportImages: () => void;
+  hasSelection: boolean;
+  selectedIsText: boolean;
+  /** Opens (or toggles) a dock panel exactly like the mobile toolbar does. */
+  onSelectPanel: (panel: DockTabId) => void;
 }
 
 interface PaletteTool {
@@ -35,6 +41,7 @@ interface PaletteTool {
   icon: ReactNode;
   active: boolean;
   badge?: boolean;
+  disabled?: boolean;
   onClick: () => void;
 }
 
@@ -56,6 +63,9 @@ export default function DesktopToolPalette({
   onEyedropper,
   onCrop,
   onImportImages,
+  hasSelection,
+  selectedIsText,
+  onSelectPanel,
 }: DesktopToolPaletteProps) {
   const { state, dispatch } = useEditor();
   const [selectAnchor, setSelectAnchor] = useState<HTMLButtonElement | null>(null);
@@ -166,13 +176,30 @@ export default function DesktopToolPalette({
         active: false,
         onClick: onImportImages,
       },
+      {
+        id: 'bgsize',
+        label: 'Background Size',
+        icon: <Frame size={18} />,
+        active: state.activePanel === 'canvasSize',
+        onClick: run(() => dispatch({ type: 'TOGGLE_PANEL', payload: 'canvasSize' })),
+      },
     ],
+    // Inspector panels that used to live on the right dock rail. Text and
+    // Vectors already have tools above, so they are not repeated here.
+    DOCK_TABS.filter((tab) => tab.id !== 'text' && tab.id !== 'vectors').map((tab) => ({
+      id: `panel-${tab.id}`,
+      label: tab.label,
+      icon: tab.icon,
+      active: state.activePanel === tab.id,
+      disabled: (!!tab.needsSelection && !hasSelection) || (!!tab.needsText && !selectedIsText),
+      onClick: () => onSelectPanel(tab.id),
+    })),
   ];
 
   return (
     <nav
       aria-label="Tools"
-      className="flex w-12 flex-shrink-0 flex-col items-center gap-1 overflow-y-auto py-2"
+      className="dock-scroll flex min-h-0 w-12 flex-shrink-0 flex-col items-center gap-1 overflow-y-auto overflow-x-hidden py-2"
       style={{
         background: '#11141A',
         borderRight: '1px solid rgba(0,245,255,0.1)',
@@ -181,7 +208,7 @@ export default function DesktopToolPalette({
       data-testid="desktop-tool-palette"
     >
       {groups.map((group, groupIndex) => (
-        <div key={groupIndex} className="flex flex-col items-center gap-1">
+        <div key={groupIndex} className="flex flex-shrink-0 flex-col items-center gap-1">
           {groupIndex > 0 && (
             <div className="my-1 h-px w-6" style={{ background: 'rgba(255,255,255,0.08)' }} />
           )}
@@ -192,10 +219,11 @@ export default function DesktopToolPalette({
                   type="button"
                   ref={tool.id === 'select' ? setSelectAnchor : undefined}
                   onClick={tool.onClick}
+                  disabled={tool.disabled}
                   aria-label={tool.label}
                   aria-pressed={tool.active}
-                  data-testid={`palette-${tool.id}`}
-                  className="relative flex h-9 w-9 items-center justify-center rounded-lg transition-colors hover:bg-white/[0.06]"
+                  data-testid={tool.id.startsWith('panel-') ? `dock-tab-${tool.id.slice(6)}` : `palette-${tool.id}`}
+                  className="relative flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg transition-colors hover:bg-white/[0.06] disabled:pointer-events-none disabled:opacity-30"
                   style={{
                     color: tool.active ? ACCENT : '#9ca3af',
                     background: tool.active ? 'rgba(0,245,255,0.12)' : undefined,

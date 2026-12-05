@@ -136,7 +136,7 @@ export default function DesktopRightDock({
     ? `Select a text object on the canvas to use ${activeTab?.label}.`
     : needsSelection
       ? `Select an object on the canvas to use ${activeTab?.label}.`
-      : 'Choose a panel from the rail on the right to inspect layers, colors, typography, shadows, 3D and more.';
+      : 'Choose a panel from the tool rail on the left to inspect layers, colors, typography, shadows, 3D and more.';
 
   return (
     <aside
@@ -230,40 +230,10 @@ export default function DesktopRightDock({
 
       {/* Icon rail */}
       <div
-        className="flex w-11 flex-shrink-0 flex-col items-center gap-1 overflow-y-auto py-2"
+        className="flex w-11 flex-shrink-0 flex-col items-center gap-1 py-2"
         style={{ borderLeft: open ? '1px solid rgba(255,255,255,0.06)' : undefined, scrollbarWidth: 'none' }}
         data-testid="dock-rail"
       >
-        {DOCK_TABS.map((tab) => {
-          const active = state.activePanel === tab.id;
-          const disabled = (tab.needsSelection && !hasSelection) || (tab.needsText && !selectedIsText);
-          return (
-            <Tooltip key={tab.id}>
-              <TooltipTrigger asChild>
-                <button
-                  type="button"
-                  disabled={disabled}
-                  onClick={() => onSelectPanel(tab.id)}
-                  aria-label={tab.label}
-                  aria-pressed={active}
-                  data-testid={`dock-tab-${tab.id}`}
-                  className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg transition-colors hover:bg-white/[0.06] disabled:pointer-events-none disabled:opacity-30"
-                  style={{
-                    color: active ? ACCENT : '#9ca3af',
-                    background: active ? 'rgba(0,245,255,0.12)' : undefined,
-                    boxShadow: active ? 'inset 0 0 0 1px rgba(0,245,255,0.35)' : undefined,
-                  }}
-                >
-                  {tab.icon}
-                </button>
-              </TooltipTrigger>
-              <TooltipContent side="left">{tab.label}</TooltipContent>
-            </Tooltip>
-          );
-        })}
-
-        <div className="min-h-2 flex-1" />
-
         <Tooltip>
           <TooltipTrigger asChild>
             <button

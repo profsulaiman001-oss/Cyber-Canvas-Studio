@@ -16,8 +16,10 @@ import {
   Plus,
   Spline,
   Square,
+  Waves,
 } from 'lucide-react';
 import { VectorAnchor } from '@/hooks/useFabricCanvas';
+import type { NodeSmoothInfo } from '@/lib/vectorSmooth';
 import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
 import {
@@ -30,7 +32,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 
-type VectorParameter = 'point' | 'nudge' | 'addDelete' | 'pen';
+type VectorParameter = 'point' | 'nudge' | 'addDelete' | 'smooth' | 'pen';
 
 interface VectorNodePanelProps {
   vectorAnchors: VectorAnchor[];
@@ -41,6 +43,12 @@ interface VectorNodePanelProps {
   onNudgeNode: (dx: number, dy: number) => void;
   onSetNodePosition: (x: number, y: number) => void;
   onSetCurveType: (curve: 'corner' | 'curve') => void;
+  /** Smooth availability and current percent of the selected node. */
+  smoothInfo: NodeSmoothInfo;
+  /** Live smoothing (0-100) while the slider moves; must not create history. */
+  onSmoothChange: (percent: number) => void;
+  /** Slider released: commit one undo/redo entry. */
+  onSmoothCommit: () => void;
   /** Node indices (anchor order) whose opposite handles are explicitly mirrored. */
   mirroredNodes: number[];
   onSetNodeMirrored: (enabled: boolean) => void;
@@ -52,6 +60,7 @@ const PARAMETER_LABELS: Record<VectorParameter, string> = {
   point: 'Point Select',
   nudge: 'Nudge',
   addDelete: 'Add / Delete',
+  smooth: 'Smooth',
   pen: 'Pen Draw',
 };
 
@@ -59,6 +68,7 @@ const parameterIcons = {
   point: Crosshair,
   nudge: Move,
   addDelete: Plus,
+  smooth: Waves,
   pen: PenTool,
 };
 
@@ -81,6 +91,9 @@ export default function VectorNodePanel({
   onNudgeNode,
   onSetNodePosition,
   onSetCurveType,
+  smoothInfo,
+  onSmoothChange,
+  onSmoothCommit,
   mirroredNodes,
   onSetNodeMirrored,
   onDone,
@@ -95,6 +108,27 @@ export default function VectorNodePanel({
   const xRange = coordinateRange(selectedAnchor?.localX ?? 0);
   const yRange = coordinateRange(selectedAnchor?.localY ?? 0);
   const isCurve = selectedAnchor?.commandType === 'C' || selectedAnchor?.commandType === 'Q';
+
+  // Local value while dragging keeps the thumb steady; falls back to the node's measured smoothness.
+  const [smoothDraft, setSmoothDraft] = useState<number | null>(null);
+  const smoothReady = smoothInfo.status === 'ready';
+  const smoothValue = smoothReady ? smoothDraft ?? smoothInfo.percent : 0;
+  const smoothHint =
+    smoothInfo.status === 'no-selection'
+      ? 'Select a node'
+      : smoothInfo.status === 'end-node'
+        ? 'End node has one segment'
+        : smoothInfo.status === 'unsupported'
+          ? 'Node can’t be smoothed'
+          : null;
+  const handleSmoothChange = ([value]: number[]) => {
+    setSmoothDraft(value);
+    onSmoothChange(value);
+  };
+  const handleSmoothCommit = () => {
+    onSmoothCommit();
+    setSmoothDraft(null);
+  };
 
   const selectAnchor = (nextIndex: number) => {
     if (totalAnchors === 0) return;
@@ -173,6 +207,24 @@ export default function VectorNodePanel({
             </div>
 
             <div className="space-y-4">
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-[11px] text-muted-foreground">Smooth</label>
+                  <span className="font-mono text-[11px] text-primary">{smoothReady ? `${Math.round(smoothValue)}%` : smoothHint}</span>
+                </div>
+                <Slider
+                  min={0}
+                  max={100}
+                  step={1}
+                  value={[smoothValue]}
+                  onValueChange={handleSmoothChange}
+                  onValueCommit={handleSmoothCommit}
+                  disabled={!smoothReady}
+                  aria-label="Selected point smoothness"
+                  className="w-full"
+                />
+                <p className="text-[9px] text-muted-foreground">0% keeps a sharp corner; 100% is a full tangent curve. Other segments are untouched.</p>
+              </div>
               <div className="flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.035] px-3 py-2.5">
                 <div className="min-w-0">
                   <div className="text-[11px] font-medium text-foreground">Mirror handles</div>
@@ -326,6 +378,39 @@ export default function VectorNodePanel({
                 <Minus size={14} /> Node
               </button>
             </>
+          )}
+
+          {activeParameter === 'smooth' && (
+            <div
+              className={`flex h-10 min-w-0 max-w-[320px] flex-1 items-center gap-2 rounded-full border px-3 ${
+                smoothReady ? 'border-primary/30 bg-primary/[0.07]' : 'border-white/10 bg-white/[0.035]'
+              }`}
+              data-testid="vector-smooth-capsule"
+            >
+              <Waves size={13} className={smoothReady ? 'shrink-0 text-primary' : 'shrink-0 text-slate-500'} />
+              {smoothReady ? (
+                <>
+                  <Slider
+                    min={0}
+                    max={100}
+                    step={1}
+                    value={[smoothValue]}
+                    onValueChange={handleSmoothChange}
+                    onValueCommit={handleSmoothCommit}
+                    aria-label="Smoothness of selected point"
+                    className="min-w-[70px] flex-1"
+                  />
+                  <span className="w-9 shrink-0 text-right font-mono text-[10px] font-semibold text-primary" aria-live="polite">
+                    {Math.round(smoothValue)}%
+                  </span>
+                </>
+              ) : (
+                <>
+                  <Slider min={0} max={100} value={[0]} disabled aria-label="Smoothness of selected point" className="min-w-[50px] flex-1" />
+                  <span className="min-w-0 truncate text-[10px] text-muted-foreground">{smoothHint}</span>
+                </>
+              )}
+            </div>
           )}
 
           {activeParameter === 'pen' && (

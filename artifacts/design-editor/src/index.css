@@ -228,3 +228,91 @@
 .dock-scroll {
   scrollbar-width: thin;
   }
+
+/* ───────────────────────────────────────────────────────────────────────────
+   Landscape / short-viewport safety (mobile layout)
+
+   Variables published at runtime:
+     --app-height   window.innerHeight        (useViewportMetrics)
+     --vv-height    visualViewport.height     (useViewportMetrics)
+     --overlay-top  distance from the viewport top to the toolbar wrapper
+                    (useOverlayAnchor) = room available above the toolbar.
+
+   Floating tool panels / quick-strips are anchored `bottom-full` above the
+   bottom toolbar. They are capped to the room above the toolbar so a tall panel
+   (3D, Typography, Stroke, ...) scrolls internally instead of clipping at the
+   top of the screen. Scoped to [data-testid="toolbar-overlays"], which only
+   exists in the mobile layout, so the desktop right dock is unaffected.
+   ─────────────────────────────────────────────────────────────────────────── */
+:root {
+  --app-height: 100dvh;
+  --vv-height: 100dvh;
+  --overlay-top: 60vh;
+  --overlay-avail: calc(var(--overlay-top) - env(safe-area-inset-top, 0px) - 12px);
+}
+
+[data-testid="toolbar-overlays"] [class*="bottom-full"][class*="absolute"] {
+  max-width: calc(100% - 16px);
+  max-height: var(--overlay-avail);
+  display: flex;
+  flex-direction: column;
+}
+/* Collapsed regions keep max-h-0; expanded ones are capped and scroll. */
+[data-testid="toolbar-overlays"] [class*="bottom-full"][class*="absolute"] > [class*="max-h-[min("],
+[data-testid="toolbar-overlays"] [class*="bottom-full"][class*="absolute"] > [class*="max-h-[6"] {
+  flex: 0 1 auto;
+  min-height: 0;
+}
+[data-testid="toolbar-overlays"] [class*="max-h-[min("]:not([class*="max-h-0"]),
+[data-testid="toolbar-overlays"] [class*="max-h-[6"]:not([class*="max-h-0"]) {
+  max-height: max(120px, calc(var(--overlay-avail) - 76px)) !important;
+  overflow-y: auto !important;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+/* The capsule strip itself never shrinks away. */
+[data-testid="toolbar-overlays"] [class*="bottom-full"][class*="absolute"] > [class*="rounded-2xl"][class*="border"] {
+  flex-shrink: 0;
+}
+
+/* Bottom sheets (Radix dialog content docked to the bottom edge). */
+[role="dialog"][class*="inset-x-0"][class*="bottom-0"] {
+  /* Fallback cap only: a sheet's own inline maxHeight (e.g. 82vh) still wins. */
+  max-height: calc(var(--vv-height) - env(safe-area-inset-top, 0px) - 8px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+@media (orientation: landscape) and (max-height: 520px) {
+  /* Respect side cut-outs for sheets and floating panels. */
+  [role="dialog"][class*="inset-x-0"][class*="bottom-0"] {
+    left: env(safe-area-inset-left, 0px);
+    right: env(safe-area-inset-right, 0px);
+    bottom: max(0.5rem, env(safe-area-inset-bottom, 0px));
+    /* Short landscape: always cap to the visible area, overriding inline vh caps. */
+    max-height: calc(var(--vv-height) - env(safe-area-inset-top, 0px) - max(0.5rem, env(safe-area-inset-bottom, 0px)) - 8px) !important;
+  }
+
+  /* Compact bottom toolbar so more vertical room goes to the artboard. */
+  [data-testid="bottom-toolbar"] {
+    min-height: calc(50px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+  [data-testid="bottom-toolbar-scroll"] {
+    overscroll-behavior-x: contain;
+  }
+  [data-testid="bottom-toolbar-scroll"] > div {
+    padding-top: 4px !important;
+    padding-bottom: max(4px, env(safe-area-inset-bottom, 0px)) !important;
+  }
+  [data-testid="bottom-toolbar-scroll"] button {
+    padding-top: 4px;
+    padding-bottom: 4px;
+    gap: 2px;
+  }
+
+  /* Quick-strip capsules: slightly tighter. */
+  [data-testid="toolbar-overlays"] [class*="bottom-full"][class*="absolute"] {
+    margin-bottom: 4px !important;
+  }
+}

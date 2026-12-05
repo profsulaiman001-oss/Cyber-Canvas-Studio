@@ -797,7 +797,7 @@ export default function DesignEditor() {
   }, [controller, state.projectName, toast]);
 
   const contextMenuActions: ContextMenuActions = {
-    onPaste: () => controller.pasteSelected(15),
+    onPaste: () => controller.pasteSelected(24),
     onPasteInPlace: () => controller.pasteSelected(0),
     onSelectAll: controller.selectAll,
     onClearSelection: controller.clearSelection,
@@ -1276,7 +1276,7 @@ export default function DesignEditor() {
                   onUndo={controller.undo}
                   onRedo={controller.redo}
                   onCopy={controller.copySelected}
-                  onPaste={controller.pasteSelected}
+                  onPaste={() => controller.pasteSelected(24)}
                   onOpenProjects={requestProjectManager}
                   gridSettingsOpen={state.activePanel === 'grid'}
                   onGridSettingsOpenChange={handleGridSettingsOpenChange}

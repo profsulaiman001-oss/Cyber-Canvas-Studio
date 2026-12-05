@@ -1226,6 +1226,8 @@ export function useFabricCanvas(
 ) {
   const canvasRef = useRef<Canvas | null>(null);
   const fitToContainerFrameRef = useRef<number | null>(null);
+  /** Container size used by the last fitToContainer run (orientation / resize dedupe). */
+  const lastFitSizeRef = useRef<{ w: number; h: number } | null>(null);
   const resumeRefreshFrameRef = useRef<number | null>(null);
   const undoStack = useRef<string[]>([]);
   const redoStack = useRef<string[]>([]);
@@ -1553,7 +1555,14 @@ export function useFabricCanvas(
     if (!c || !container || document.visibilityState === 'hidden') return;
     const w = container.clientWidth;
     const h = container.clientHeight;
-    const newZoom = Math.min(w / designWidth.current, h / designHeight.current) * 0.9;
+    // Transitional rotation frames can report a collapsed workspace; skip them
+    // (a settle re-check fits once the real size arrives).
+    if (w < 2 || h < 2) return;
+    lastFitSizeRef.current = { w, h };
+    // Short landscape workspaces keep a tighter margin so the artboard stays
+    // clearly visible instead of feeling undersized.
+    const fitFactor = h < 520 ? 0.95 : 0.9;
+    const newZoom = Math.min(w / designWidth.current, h / designHeight.current) * fitFactor;
     // Size the Fabric canvas exactly to the visible design area.
     // Design (0,0) aligns with canvas (0,0) — no viewport translation offset needed.
     // This ensures click coords, drag coords, and export coords all share one origin.
@@ -2288,9 +2297,11 @@ export function useFabricCanvas(
       // layout-only changes while it is active so entering the mode cannot
       // recenter the canvas or replace the user's current zoom and scroll pan.
       if (vectorEditActiveRef.current) return;
-      fitToContainer();
+      scheduleViewportFit();
     });
     if (containerEl.current) ro.observe(containerEl.current);
+    // Assigned below, once the gesture helpers exist. Until then fit directly.
+    let scheduleViewportFit: (force?: boolean) => void = () => { fitToContainer(); };
 
     type InterruptedCanvasTransform = {
       target?: FabricObject;
@@ -2397,6 +2408,78 @@ export function useFabricCanvas(
       if (!penActiveRef.current && !brushActiveRef.current) c.selection = true;
 
       c.cancelRequestedRender();
+    };
+
+    /* ─── Orientation / viewport driven re-centering ───
+       Rotation reports transitional sizes, so every trigger fits on the next
+       animation frame and again after a ~120ms settle re-check. Fitting only
+       calls setDimensions + setViewportTransform: objects, background, guides
+       and undo history are untouched. It never runs mid-gesture; if the user
+       is dragging / drawing / pinching it waits for the gesture to end. */
+    const FIT_SETTLE_MS = 120;
+    const FIT_RETRY_MS = 150;
+    const FIT_MAX_RETRIES = 40;
+    let fitFrame: number | null = null;
+    let fitSettleTimer: ReturnType<typeof setTimeout> | null = null;
+    let fitRetryTimer: ReturnType<typeof setTimeout> | null = null;
+    let viewportFitDisposed = false;
+
+    const runViewportFit = (force: boolean, attempt = 0) => {
+      if (viewportFitDisposed || vectorEditActiveRef.current) return;
+      if (canvasRef.current !== c) return;
+      if (hasInterruptedGesture()) {
+        if (attempt >= FIT_MAX_RETRIES) return;
+        if (fitRetryTimer !== null) clearTimeout(fitRetryTimer);
+        fitRetryTimer = setTimeout(() => {
+          fitRetryTimer = null;
+          runViewportFit(force, attempt + 1);
+        }, FIT_RETRY_MS);
+        return;
+      }
+      const ct = containerEl.current;
+      const last = lastFitSizeRef.current;
+      if (!force && ct && last && last.w === ct.clientWidth && last.h === ct.clientHeight) return;
+      fitToContainer();
+    };
+
+    scheduleViewportFit = (force = false) => {
+      if (viewportFitDisposed) return;
+      if (fitFrame !== null) cancelAnimationFrame(fitFrame);
+      fitFrame = requestAnimationFrame(() => {
+        fitFrame = null;
+        runViewportFit(force);
+      });
+      if (fitSettleTimer !== null) clearTimeout(fitSettleTimer);
+      fitSettleTimer = setTimeout(() => {
+        fitSettleTimer = null;
+        // Settle pass: only refits if the size moved after the first pass.
+        runViewportFit(false);
+      }, FIT_SETTLE_MS);
+    };
+
+    const onWindowResize = () => scheduleViewportFit(false);
+    const onOrientationChange = () => scheduleViewportFit(true);
+    const visualViewport = window.visualViewport;
+    window.addEventListener('resize', onWindowResize);
+    window.addEventListener('orientationchange', onOrientationChange);
+    visualViewport?.addEventListener('resize', onWindowResize);
+    visualViewport?.addEventListener('scroll', onWindowResize);
+    const screenOrientation = window.screen?.orientation;
+    screenOrientation?.addEventListener?.('change', onOrientationChange);
+
+    const disposeViewportFit = () => {
+      viewportFitDisposed = true;
+      window.removeEventListener('resize', onWindowResize);
+      window.removeEventListener('orientationchange', onOrientationChange);
+      visualViewport?.removeEventListener('resize', onWindowResize);
+      visualViewport?.removeEventListener('scroll', onWindowResize);
+      screenOrientation?.removeEventListener?.('change', onOrientationChange);
+      if (fitFrame !== null) cancelAnimationFrame(fitFrame);
+      if (fitSettleTimer !== null) clearTimeout(fitSettleTimer);
+      if (fitRetryTimer !== null) clearTimeout(fitRetryTimer);
+      fitFrame = null;
+      fitSettleTimer = null;
+      fitRetryTimer = null;
     };
 
     const pauseCanvas = () => {
@@ -2514,6 +2597,7 @@ export function useFabricCanvas(
 
     return () => {
       lifecycleDisposed = true;
+      disposeViewportFit();
       nativeLifecycleHandles.forEach((handle) => { void handle.remove(); });
       if (fitToContainerFrameRef.current !== null) {
         cancelAnimationFrame(fitToContainerFrameRef.current);

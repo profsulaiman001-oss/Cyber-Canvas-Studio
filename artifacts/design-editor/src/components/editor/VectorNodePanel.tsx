@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import {
   ArrowDown,
   ArrowLeft,
@@ -41,7 +41,9 @@ interface VectorNodePanelProps {
   onNudgeNode: (dx: number, dy: number) => void;
   onSetNodePosition: (x: number, y: number) => void;
   onSetCurveType: (curve: 'corner' | 'curve') => void;
-  onSetHandleConstraint: (enabled: boolean) => void;
+  /** Node indices (anchor order) whose opposite handles are explicitly mirrored. */
+  mirroredNodes: number[];
+  onSetNodeMirrored: (enabled: boolean) => void;
   onDone: () => void;
   onReactivatePen: () => void;
 }
@@ -79,13 +81,13 @@ export default function VectorNodePanel({
   onNudgeNode,
   onSetNodePosition,
   onSetCurveType,
-  onSetHandleConstraint,
+  mirroredNodes,
+  onSetNodeMirrored,
   onDone,
   onReactivatePen,
 }: VectorNodePanelProps) {
   const [activeParameter, setActiveParameter] = useState<VectorParameter>('point');
   const [expanded, setExpanded] = useState(false);
-  const [handleConstraint, setHandleConstraint] = useState(true);
   const anchorOnlyList = vectorAnchors.filter((anchor) => anchor.kind === 'anchor');
   const totalAnchors = anchorOnlyList.length;
   const selectedAnchor = selectedAnchorIdx === null ? null : anchorOnlyList[selectedAnchorIdx] ?? null;
@@ -99,14 +101,8 @@ export default function VectorNodePanel({
     onSelectAnchor((nextIndex + totalAnchors) % totalAnchors);
   };
 
-  const setConstraint = (enabled: boolean) => {
-    setHandleConstraint(enabled);
-    onSetHandleConstraint(enabled);
-  };
-
-  useEffect(() => {
-    onSetHandleConstraint(handleConstraint);
-  }, [handleConstraint, onSetHandleConstraint]);
+  // Handles are independent by default; mirroring is opt-in per node.
+  const isMirrored = selectedAnchorIdx !== null && mirroredNodes.includes(selectedAnchorIdx);
 
   const nudgeActions = [
     { label: 'Nudge left', dx: -1, dy: 0, Icon: ArrowLeft },
@@ -179,14 +175,14 @@ export default function VectorNodePanel({
             <div className="space-y-4">
               <div className="flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.035] px-3 py-2.5">
                 <div className="min-w-0">
-                  <div className="text-[11px] font-medium text-foreground">Constrain handles</div>
-                  <div className="text-[10px] text-muted-foreground">Mirror opposite curve handle</div>
+                  <div className="text-[11px] font-medium text-foreground">Mirror handles</div>
+                  <div className="text-[10px] text-muted-foreground">Off: each handle moves independently</div>
                 </div>
                 <Switch
-                  checked={handleConstraint}
-                  onCheckedChange={setConstraint}
+                  checked={isMirrored}
+                  onCheckedChange={onSetNodeMirrored}
                   disabled={!selectedAnchor}
-                  aria-label="Constrain opposite Bezier handles"
+                  aria-label="Mirror opposite Bezier handles on selected point"
                 />
               </div>
               <div className="space-y-2">
@@ -219,7 +215,7 @@ export default function VectorNodePanel({
                     <Spline size={13} /> Curve
                   </button>
                 </div>
-                <p className="text-[9px] text-muted-foreground">A straight segment can be converted to a cubic curve.</p>
+                <p className="text-[9px] text-muted-foreground">Straight segments stay straight until you choose Curve.</p>
               </div>
             </div>
           </div>

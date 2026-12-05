@@ -134,7 +134,7 @@ export default function BottomToolbar({
   }
 
   /* ── Normal Toolbar ── */
-  type ToolId = ActivePanel | 'select' | 'pan-tool' | 'zoom-tool' | 'photos' | 'fill-image' | 'brush' | 'crop';
+  type ToolId = ActivePanel | 'select' | 'pan-tool' | 'zoom-tool' | 'photos' | 'fill-image' | 'brush' | 'crop' | 'vector-points';
 
   const tools: {
     id: ToolId;
@@ -143,6 +143,9 @@ export default function BottomToolbar({
     action: () => void;
     disabled?: boolean;
     accent?: string;
+    /** Action tool (not a panel toggle): icon stays tinted with its accent even when idle. */
+    alwaysAccent?: boolean;
+    title?: string;
     buttonProps?: React.ButtonHTMLAttributes<HTMLButtonElement>;
   }[] = [
     {
@@ -205,8 +208,21 @@ export default function BottomToolbar({
       icon: <GitBranch size={22} />,
       label: 'Vectors',
       action: () => dispatch({ type: 'TOGGLE_PANEL', payload: 'vectors' }),
-      accent: '#7B2FFF',
+      accent: '#00F5FF',
     },
+    // Vector anchor editor — only offered when a path object is selected.
+    // Grouped directly beside Vectors; entering edit mode swaps the whole row out.
+    ...(selectedIsPath && hasSelection
+      ? [{
+          id: 'vector-points' as const,
+          icon: <Spline size={22} />,
+          label: 'Points',
+          action: () => onVectorEditStart?.(),
+          accent: '#00F5FF',
+          alwaysAccent: true,
+          title: 'Edit anchor points',
+        }]
+      : []),
     {
       id: 'photos',
       icon: <ImagePlus size={22} />,
@@ -367,14 +383,15 @@ export default function BottomToolbar({
                 onClick={tool.disabled ? undefined : () => {
                   // Snapshot the row's scroll before any panel / tool transition.
                   rememberScroll();
-                  if (brushActive && tool.id !== 'brush') onBrushDone();
+                  if (brushActive && tool.id !== 'brush' && tool.id !== 'vector-points') onBrushDone();
                   tool.action();
                 }}
                 disabled={tool.disabled}
+                title={tool.title}
                 data-testid={`toolbar-${tool.id}`}
                 className="relative flex flex-col items-center gap-1 px-3 py-2 rounded-xl transition-all duration-200 disabled:opacity-30 flex-shrink-0 min-w-[60px]"
                 style={{
-                  color: isActive ? activeColor : '#6b7280',
+                  color: isActive || tool.alwaysAccent ? activeColor : '#6b7280',
                   filter: isActive ? `drop-shadow(0 0 6px ${activeColor}80)` : 'none',
                 }}
               >
@@ -399,22 +416,6 @@ export default function BottomToolbar({
               </button>
             );
           })}
-
-          {/* Vector anchor editor — only shown when a path object is selected */}
-          {selectedIsPath && hasSelection && (
-            <button
-              onClick={() => {
-                rememberScroll();
-                onVectorEditStart?.();
-              }}
-              className="relative flex flex-col items-center gap-1 px-3 py-2 rounded-xl transition-all duration-200 flex-shrink-0 min-w-[60px]"
-              style={{ color: '#7B2FFF' }}
-              title="Edit anchor points"
-            >
-              <Spline size={22} />
-              <span className="text-[10px] font-medium leading-none whitespace-nowrap">Points</span>
-            </button>
-          )}
         </div>
       </div>
       <SelectionQuickStrip anchorEl={selectAnchor} placement="top" />

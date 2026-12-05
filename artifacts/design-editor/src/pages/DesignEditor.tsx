@@ -1326,6 +1326,10 @@ export default function DesignEditor() {
             hasSelection={hasSelection}
             selectedIsText={selectedIsText}
             vectorEditActive={vectorEditActive}
+            penActive={penActive}
+            panActive={panActive}
+            onPenCancel={handlePenCancel}
+            onToolDone={() => setActiveTool('select')}
             onSelectPanel={openDockPanel}
             onHostReady={setDockHost}
           >

@@ -8,6 +8,8 @@ interface WorkspaceLayoutProps {
   mobileTopBar: ReactNode;
   /** Desktop: File / Edit / Image / ... menu bar. */
   desktopMenuBar: ReactNode;
+  /** Desktop: secondary action & context toolbar directly under the menu bar. */
+  desktopSecondaryToolbar: ReactNode;
 
   /** Desktop: left vertical tool palette. */
   desktopToolPalette: ReactNode;
@@ -29,7 +31,8 @@ interface WorkspaceLayoutProps {
  * Responsive workspace switcher.
  *
  * Mobile:   top bar, canvas, bottom toolbar.
- * Desktop:  menu bar, then [tool palette | canvas | docked inspector].
+ * Desktop:  menu bar, secondary toolbar, then
+ *           [tool palette | canvas | docked inspector].
  *
  * Why this is one component with fixed slots instead of two separate
  * <MobileWorkspace>/<DesktopWorkspace> components: React unmounts a subtree
@@ -44,6 +47,7 @@ export default function WorkspaceLayout({
   isDesktop,
   mobileTopBar,
   desktopMenuBar,
+  desktopSecondaryToolbar,
   desktopToolPalette,
   desktopRightDock,
   mobileBottom,
@@ -52,6 +56,7 @@ export default function WorkspaceLayout({
   return (
     <>
       {isDesktop ? desktopMenuBar : mobileTopBar}
+      {isDesktop ? desktopSecondaryToolbar : null}
 
       <div className="flex min-h-0 min-w-0 flex-1" data-testid="workspace-body">
         {isDesktop ? desktopToolPalette : null}

@@ -206,12 +206,25 @@
    Inside the right dock the very same elements are laid out in normal flow.
    Nested popovers (which use left-0 / other offsets) are deliberately untouched.
    ─────────────────────────────────────────────────────────────────────────── */
+.dock-flow,
+.dock-sheet-host {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
 .dock-flow {
   padding: 12px;
+  overflow-x: hidden;
 }
 .dock-flow:empty {
   display: none;
 }
+
+/* Floating trays -> normal flow, exactly the dock column wide.
+   Tailwind v4 applies -translate-x-1/2 through the standalone `translate`
+   property (not `transform`), so `translate`, `rotate` and `scale` have to be
+   reset as well or the tray stays shifted sideways and clips at the dock edge. */
 .dock-flow [class*="bottom-full"][class*="left-1/2"][class*="-translate-x-1/2"],
 .dock-flow .dock-reset {
   position: relative !important;
@@ -220,14 +233,124 @@
   bottom: auto !important;
   left: auto !important;
   transform: none !important;
+  translate: none !important;
+  rotate: none !important;
+  scale: none !important;
+  display: block;
   width: 100% !important;
+  min-width: 0 !important;
   max-width: 100% !important;
   margin: 0 0 12px 0 !important;
+  box-sizing: border-box;
   z-index: auto !important;
 }
 .dock-scroll {
   scrollbar-width: thin;
-  }
+}
+
+/* Everything inside the dock may shrink below its content width instead of
+   pushing past the right edge. */
+.dock-flow :is(div, section, form, label, fieldset, p),
+.dock-sheet-panel :is(div, section, form, label, fieldset, p, button) {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.dock-flow [class*="min-w-[42px]"],
+.dock-flow [class*="min-w-[44px]"],
+.dock-flow [class*="min-w-[52px]"] {
+  min-width: 38px;
+}
+.dock-flow :is(select, input:not([type="checkbox"]):not([type="radio"])) {
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* sm:/lg: breakpoints react to the *window* width, which is always large on
+   desktop, so multi-column grids stay multi-column inside the 320-360px dock.
+   Re-map them to dock-friendly column counts. */
+.dock-flow [class*="sm:grid-cols-2"],
+.dock-flow [class*="sm:grid-cols-3"],
+.dock-sheet-panel [class*="sm:grid-cols-2"],
+.dock-sheet-panel [class*="sm:grid-cols-3"] {
+  grid-template-columns: minmax(0, 1fr) !important;
+  gap: 10px;
+}
+.dock-flow [class*="sm:grid-cols-4"],
+.dock-sheet-panel [class*="sm:grid-cols-4"] {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 8px;
+}
+.dock-flow [class*="sm:grid-cols-7"] {
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+}
+
+/* Consistent inner padding / vertical rhythm for expanded studios and sheets. */
+.dock-flow [class*="px-4"][class*="pb-4"],
+.dock-flow [class*="px-4"][class*="pt-3"] {
+  padding-left: 14px !important;
+  padding-right: 14px !important;
+  padding-top: 12px !important;
+  padding-bottom: 14px !important;
+}
+.dock-flow [class*="space-y-4"] > :not(:last-child),
+.dock-sheet-panel [class*="space-y-5"] > :not(:last-child),
+.dock-sheet-panel [class*="space-y-4"] > :not(:last-child) {
+  margin-block-start: 0 !important;
+  margin-block-end: 12px !important;
+}
+/* Studios scroll with the dock instead of nesting a second scroll area. */
+.dock-flow [class*="max-h-[min("],
+.dock-flow [class*="max-h-[620px]"] {
+  max-height: none !important;
+  overflow-y: visible !important;
+}
+.dock-sheet-panel {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
+}
+.dock-sheet-panel [class*="px-4"] {
+  padding-left: 14px;
+  padding-right: 14px;
+}
+.dock-sheet-panel button[class*="p-3"] {
+  padding: 10px;
+}
+.dock-sheet-panel button > div[class*="w-full"] {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+
+/* Nudge tray: the desktop row (pad + step + label + chevron) is ~370px wide, so
+   it wraps in the dock and drops the duplicated "Nudge: 5px" read-out. */
+.dock-flow [data-testid="nudge-panel"] {
+  display: block;
+  padding: 0 !important;
+}
+.dock-flow [data-testid="nudge-panel"] > div {
+  width: 100% !important;
+  max-width: 100% !important;
+}
+.dock-flow [data-testid="nudge-panel"] > div > div:first-child {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  row-gap: 8px;
+  padding: 10px 12px;
+}
+.dock-flow [data-testid="nudge-panel"] .w-px,
+.dock-flow [data-testid="nudge-panel"] [class*="min-w-[30px]"] {
+  display: none;
+}
+
+/* Fallback shown only when the dock body is genuinely empty (no docked sheet
+   and no tray rendered). */
+.dock-fallback {
+  display: none;
+}
+.dock-sheet-host:empty ~ .dock-flow:empty ~ .dock-fallback {
+  display: block;
+}
 
 /* ───────────────────────────────────────────────────────────────────────────
    Landscape / short-viewport safety (mobile layout)

@@ -35,6 +35,8 @@ import KeyboardShortcutsDialog from '@/components/editor/KeyboardShortcutsDialog
 import ContextMenu, { type ContextMenuActions } from '@/components/editor/ContextMenu';
 import { useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts';
 import { useIsDesktop } from '@/hooks/useIsDesktop';
+import { useViewportMetrics } from '@/hooks/useViewportMetrics';
+import { useOverlayAnchor } from '@/hooks/useOverlayAnchor';
 import WorkspaceLayout from '@/components/layout/WorkspaceLayout';
 import DesktopMenuBar from '@/components/layout/DesktopMenuBar';
 import DesktopToolPalette from '@/components/layout/DesktopToolPalette';
@@ -101,6 +103,8 @@ export default function DesignEditor() {
   // Layout only: which chrome (mobile vs desktop studio) is drawn around the
   // canvas. Nothing below this depends on it except which panels count as modal.
   const isDesktop = useIsDesktop();
+  const viewport = useViewportMetrics();
+  const overlayAnchorRef = useOverlayAnchor(`${viewport.width}x${viewport.height}x${viewport.visualHeight}`);
   const [dockHost, setDockHost] = useState<HTMLElement | null>(null);
   const [dockOpen, setDockOpen] = useState(true);
   const [currentProjectId, setCurrentProjectId] = useState<string | null>(null);
@@ -1224,7 +1228,7 @@ export default function DesignEditor() {
 
   /* Tool panels and the toolbar must not remain mounted under blocking dialogs. */
   const mobileBottom = !blockingModalOpen ? (
-    <div className="relative flex-shrink-0" data-testid="toolbar-overlays">
+    <div ref={overlayAnchorRef} className="relative flex-shrink-0" data-testid="toolbar-overlays">
       {toolOverlays}
         <BottomToolbar
           hasSelection={hasSelection}
@@ -1250,7 +1254,15 @@ export default function DesignEditor() {
   return (
     <div
       className="flex flex-col w-full overflow-hidden select-none"
-      style={{ background: '#0B0C10', touchAction: 'none', height: '100dvh' }}
+      style={{
+        background: '#0B0C10',
+        touchAction: 'none',
+        // Layout viewport height tracked through rotation (falls back to dvh).
+        height: 'var(--app-height, 100dvh)',
+        // Landscape notch / cutout safety for the mobile layout only.
+        paddingLeft: isDesktop ? undefined : 'env(safe-area-inset-left, 0px)',
+        paddingRight: isDesktop ? undefined : 'env(safe-area-inset-right, 0px)',
+      }}
       data-testid="design-editor"
     >
       <WorkspaceLayout

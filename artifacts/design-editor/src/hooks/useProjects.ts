@@ -14,13 +14,62 @@ export interface Project {
 const PROJECTS_KEY = 'spiexel_projects';
 const ACTIVE_PROJECT_KEY = 'spiexel_active_project';
 
+/** Serialized empty Fabric canvas — same shape the editor uses for "new". */
+export function blankCanvasJSON(background = '#ffffff'): object {
+  return { version: '7.3.1', objects: [], background };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function positive(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : fallback;
+}
+
+/**
+ * Coerce one stored entry into a usable Project, or null when it cannot be
+ * recovered (not an object / no id). Missing optional fields get safe
+ * fallbacks so one damaged record can never break the project list.
+ */
+export function normalizeProject(raw: unknown): Project | null {
+  if (!isRecord(raw)) return null;
+  const id = typeof raw.id === 'string' ? raw.id.trim() : '';
+  if (!id) return null;
+  const name = typeof raw.name === 'string' && raw.name.trim() ? raw.name : 'Untitled Design';
+  return {
+    id,
+    name,
+    canvasJSON: isRecord(raw.canvasJSON) ? raw.canvasJSON : blankCanvasJSON(),
+    thumbnail: typeof raw.thumbnail === 'string' ? raw.thumbnail : '',
+    canvasWidth: positive(raw.canvasWidth, 1080),
+    canvasHeight: positive(raw.canvasHeight, 1080),
+    updatedAt: typeof raw.updatedAt === 'number' && Number.isFinite(raw.updatedAt) ? raw.updatedAt : 0,
+  };
+}
+
 async function getAll(): Promise<Project[]> {
-  const data = await localforage.getItem<Project[]>(PROJECTS_KEY);
-  return (data || []).sort((a, b) => b.updatedAt - a.updatedAt);
+  const data = await localforage.getItem<unknown>(PROJECTS_KEY);
+  const seen = new Set<string>();
+  const projects: Project[] = [];
+  if (Array.isArray(data)) {
+    for (const entry of data) {
+      const project = normalizeProject(entry);
+      if (project && !seen.has(project.id)) {
+        seen.add(project.id);
+        projects.push(project);
+      }
+    }
+  }
+  return projects.sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
 async function saveAll(projects: Project[]): Promise<void> {
   await localforage.setItem(PROJECTS_KEY, projects);
+}
+
+function newProjectId(): string {
+  return `proj_${Date.now()}_${Math.random().toString(36).slice(2)}`;
 }
 
 /** Return the project that should be restored on the next editor launch. */
@@ -37,10 +86,37 @@ export async function setActiveProjectId(id: string | null): Promise<void> {
   }
 }
 
+/** List every saved project (newest first). Damaged entries are skipped. Throws if storage cannot be read. */
+export async function listAllProjects(): Promise<Project[]> {
+  return getAll();
+}
+
 /** Load a single project by ID without requiring the hook. */
 export async function loadProjectById(id: string): Promise<Project | null> {
   const projects = await getAll();
   return projects.find((p) => p.id === id) ?? null;
+}
+
+/** Create and persist a brand-new project record and make it the active project. */
+export async function createProject(input: {
+  name: string;
+  canvasJSON: object;
+  thumbnail: string;
+  canvasWidth: number;
+  canvasHeight: number;
+}): Promise<Project> {
+  const projects = await getAll();
+  const project: Project = { id: newProjectId(), ...input, updatedAt: Date.now() };
+  projects.unshift(project);
+  await saveAll(projects);
+  await setActiveProjectId(project.id);
+  return project;
+}
+
+/** Remove every saved project and the active-project pointer. */
+export async function clearAllProjects(): Promise<void> {
+  await localforage.removeItem(PROJECTS_KEY);
+  await localforage.removeItem(ACTIVE_PROJECT_KEY);
 }
 
 /** Duplicate a project — saves a copy with "(Copy)" suffix and a new ID. */
@@ -48,13 +124,30 @@ export async function duplicateProject(project: Project): Promise<Project> {
   const projects = await getAll();
   const copy: Project = {
     ...project,
-    id: `proj_${Date.now()}_${Math.random().toString(36).slice(2)}`,
+    id: newProjectId(),
     name: `${project.name} (Copy)`,
     updatedAt: Date.now(),
   };
   projects.unshift(copy);
   await saveAll(projects);
   return copy;
+}
+
+/** Delete a project by ID without requiring the hook. */
+export async function deleteProjectById(id: string): Promise<void> {
+  const projects = await getAll();
+  await saveAll(projects.filter((p) => p.id !== id));
+  if (await getActiveProjectId() === id) await setActiveProjectId(null);
+}
+
+/** Rename a project by ID without requiring the hook. */
+export async function renameProjectById(id: string, newName: string): Promise<void> {
+  const projects = await getAll();
+  const idx = projects.findIndex((p) => p.id === id);
+  if (idx >= 0) {
+    projects[idx] = { ...projects[idx], name: newName, updatedAt: Date.now() };
+    await saveAll(projects);
+  }
 }
 
 export function useProjects() {
@@ -72,7 +165,7 @@ export function useProjects() {
       canvasHeight: number
     ): Promise<Project> => {
       const projects = await getAll();
-      const projectId = id || `proj_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+      const projectId = id || newProjectId();
       const existing = projects.findIndex((p) => p.id === projectId);
       const project: Project = {
         id: projectId,
@@ -101,18 +194,11 @@ export function useProjects() {
   }, []);
 
   const deleteProject = useCallback(async (id: string): Promise<void> => {
-    const projects = await getAll();
-    await saveAll(projects.filter((p) => p.id !== id));
-    if (await getActiveProjectId() === id) await setActiveProjectId(null);
+    await deleteProjectById(id);
   }, []);
 
   const renameProject = useCallback(async (id: string, newName: string): Promise<void> => {
-    const projects = await getAll();
-    const idx = projects.findIndex((p) => p.id === id);
-    if (idx >= 0) {
-      projects[idx] = { ...projects[idx], name: newName, updatedAt: Date.now() };
-      await saveAll(projects);
-    }
+    await renameProjectById(id, newName);
   }, []);
 
   const duplicateProjectRecord = useCallback(async (project: Project): Promise<Project> => {

@@ -48,7 +48,7 @@ interface PaletteTool {
 const ACCENT = '#00F5FF';
 
 /**
- * Left vertical tool palette for the desktop studio layout.
+ * Left two-column (grid-cols-2) tool palette for the desktop studio layout.
  *
  * Every button calls the same store actions / editor handlers that the mobile
  * bottom toolbar uses, so tool behaviour is identical on both layouts.
@@ -199,7 +199,7 @@ export default function DesktopToolPalette({
   return (
     <nav
       aria-label="Tools"
-      className="dock-scroll flex min-h-0 w-12 flex-shrink-0 flex-col items-center gap-1 overflow-y-auto overflow-x-hidden py-2"
+      className="dock-scroll flex min-h-0 w-[92px] min-w-[92px] flex-shrink-0 flex-col items-center gap-1 overflow-y-auto overflow-x-hidden px-2 py-2"
       style={{
         background: '#11141A',
         borderRight: '1px solid rgba(0,245,255,0.1)',
@@ -208,10 +208,11 @@ export default function DesktopToolPalette({
       data-testid="desktop-tool-palette"
     >
       {groups.map((group, groupIndex) => (
-        <div key={groupIndex} className="flex flex-shrink-0 flex-col items-center gap-1">
+        <div key={groupIndex} className="flex w-full flex-shrink-0 flex-col items-center gap-1">
           {groupIndex > 0 && (
-            <div className="my-1 h-px w-6" style={{ background: 'rgba(255,255,255,0.08)' }} />
+            <div className="my-1 h-px w-full" style={{ background: 'rgba(255,255,255,0.08)' }} />
           )}
+          <div className="grid w-full grid-cols-2 justify-items-center gap-1">
           {group.map((tool) => (
             <Tooltip key={tool.id}>
               <TooltipTrigger asChild>
@@ -248,6 +249,7 @@ export default function DesktopToolPalette({
               </TooltipContent>
             </Tooltip>
           ))}
+          </div>
         </div>
       ))}
       <SelectionQuickStrip anchorEl={selectAnchor} placement="right" />

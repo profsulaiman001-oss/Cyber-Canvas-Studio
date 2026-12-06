@@ -16,6 +16,7 @@ import {
   Unlock,
 } from 'lucide-react';
 import { useDock } from '@/components/layout/DockContext';
+import DockableTray from '@/components/layout/DockableTray';
 
 interface TransformPanelProps {
   controller: CanvasController;
@@ -336,8 +337,8 @@ export default function TransformPanel({ controller }: TransformPanelProps) {
   const scaleMax = readScaleMax(obj);
 
   return (
-    <div
-      className="dock-reset absolute bottom-full left-1/2 z-[9999] mb-2 w-[min(680px,calc(100vw-24px))] -translate-x-1/2"
+    <DockableTray
+      floatingClassName="absolute bottom-full left-1/2 z-[9999] mb-2 w-[min(680px,calc(100vw-24px))] -translate-x-1/2"
       data-testid="transform-panel"
     >
       <div
@@ -591,6 +592,6 @@ export default function TransformPanel({ controller }: TransformPanelProps) {
           {expanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
         </button>
       </div>
-    </div>
+    </DockableTray>
   );
 }

@@ -481,3 +481,24 @@
     margin-bottom: 4px !important;
   }
 }
+
+/* DockableTray (docked variant): the tray root is a plain in-flow block that
+   fills the dock body. Explicit and class-pattern independent, so 3D, Shadows,
+   Adjust, Transform and Typography can never float, shift or outgrow the dock. */
+.dock-flow .dock-tray {
+  position: relative !important;
+  inset: auto !important;
+  transform: none !important;
+  translate: none !important;
+  display: block;
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  margin: 0 0 12px 0 !important;
+  z-index: auto !important;
+  overflow-x: hidden;
+  box-sizing: border-box;
+}
+.dock-flow .dock-tray :is(img, svg, canvas, video, select, input:not([type="checkbox"]):not([type="radio"])) {
+  max-width: 100%;
+}

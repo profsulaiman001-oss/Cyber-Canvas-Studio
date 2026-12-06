@@ -1211,7 +1211,7 @@ function installInnerShadowRenderHook(obj: FabricObject) {
   objectsWithInnerShadowRenderHook.add(obj);
 }
 
-function install3DRenderHooks(objects: FabricObject[]) {
+export function install3DRenderHooks(objects: FabricObject[]) {
   objects.forEach((obj) => {
     install3DRenderHook(obj);
     installInnerShadowRenderHook(obj);

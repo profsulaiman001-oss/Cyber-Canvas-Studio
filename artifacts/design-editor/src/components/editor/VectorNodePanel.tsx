@@ -4,7 +4,6 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
-  Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -22,6 +21,7 @@ import { VectorAnchor } from '@/hooks/useFabricCanvas';
 import type { NodeSmoothInfo } from '@/lib/vectorSmooth';
 import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
+import { Label } from '@/components/ui/label';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -53,7 +53,6 @@ interface VectorNodePanelProps {
   /** Node indices (anchor order) whose opposite handles are explicitly mirrored. */
   mirroredNodes: number[];
   onSetNodeMirrored: (enabled: boolean) => void;
-  onDone: () => void;
   onReactivatePen: () => void;
 }
 
@@ -97,7 +96,6 @@ export default function VectorNodePanel({
   onSmoothCommit,
   mirroredNodes,
   onSetNodeMirrored,
-  onDone,
   onReactivatePen,
 }: VectorNodePanelProps) {
   const [activeParameter, setActiveParameter] = useState<VectorParameter>('point');
@@ -106,6 +104,7 @@ export default function VectorNodePanel({
   // and the collapse chevron is hidden (see `data-dock-toggle` in index.css).
   const { docked } = useDock();
   const expanded = expandedLocal || docked;
+  const ActiveParamIcon = parameterIcons[activeParameter];
   const anchorOnlyList = vectorAnchors.filter((anchor) => anchor.kind === 'anchor');
   const totalAnchors = anchorOnlyList.length;
   const selectedAnchor = selectedAnchorIdx === null ? null : anchorOnlyList[selectedAnchorIdx] ?? null;
@@ -157,7 +156,7 @@ export default function VectorNodePanel({
     >
       <div
         className={`overflow-hidden rounded-2xl transition-all duration-300 ${
-          expanded ? 'mb-2 max-h-[min(72vh,620px)] overflow-y-auto opacity-100' : 'pointer-events-none max-h-0 opacity-0'
+          expanded ? 'mb-2 max-h-[min(72vh,650px)] overflow-y-auto opacity-100' : 'pointer-events-none max-h-0 opacity-0'
         }`}
         style={{
           background: '#11141A',
@@ -167,19 +166,18 @@ export default function VectorNodePanel({
         aria-hidden={!expanded}
       >
         <div className="space-y-4 px-4 pb-4 pt-3">
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Crosshair size={14} className="text-primary" />
               <span className="text-xs font-semibold text-primary">Vector Node Studio</span>
             </div>
-            <span className="text-[10px] uppercase tracking-wider text-muted-foreground">Precision path controls</span>
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-4">
-              <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <label className="text-[11px] text-muted-foreground">Point X</label>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-3">
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <Label className="text-[11px] text-muted-foreground">Point X</Label>
                   <span className="font-mono text-[11px] text-primary">{selectedAnchor ? formatCoord(selectedAnchor.localX) : '—'}</span>
                 </div>
                 <Slider
@@ -193,9 +191,9 @@ export default function VectorNodePanel({
                   className="w-full"
                 />
               </div>
-              <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <label className="text-[11px] text-muted-foreground">Point Y</label>
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <Label className="text-[11px] text-muted-foreground">Point Y</Label>
                   <span className="font-mono text-[11px] text-primary">{selectedAnchor ? formatCoord(selectedAnchor.localY) : '—'}</span>
                 </div>
                 <Slider
@@ -211,10 +209,10 @@ export default function VectorNodePanel({
               </div>
             </div>
 
-            <div className="space-y-4">
-              <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <label className="text-[11px] text-muted-foreground">Smooth</label>
+            <div className="space-y-3">
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <Label className="text-[11px] text-muted-foreground">Smooth</Label>
                   <span className="font-mono text-[11px] text-primary">{smoothReady ? `${Math.round(smoothValue)}%` : smoothHint}</span>
                 </div>
                 <Slider
@@ -230,8 +228,8 @@ export default function VectorNodePanel({
                 />
                 <p className="text-[9px] text-muted-foreground">0% keeps a sharp corner; 100% is a full tangent curve. Other segments are untouched.</p>
               </div>
-              <div className="flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.035] px-3 py-2.5">
-                <div className="min-w-0">
+              <div className="flex items-center justify-between rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2">
+                <div className="min-w-0 pr-2">
                   <div className="text-[11px] font-medium text-foreground">Mirror handles</div>
                   <div className="text-[10px] text-muted-foreground">Off: each handle moves independently</div>
                 </div>
@@ -242,7 +240,7 @@ export default function VectorNodePanel({
                   aria-label="Mirror opposite Bezier handles on selected point"
                 />
               </div>
-              <div className="space-y-2">
+              <div className="space-y-1.5">
                 <div className="text-[11px] text-muted-foreground">Selected point curve type</div>
                 <div className="flex gap-2">
                   <button
@@ -250,7 +248,7 @@ export default function VectorNodePanel({
                     onClick={() => onSetCurveType('corner')}
                     disabled={!selectedAnchor || selectedAnchor.commandType === 'M' || !isCurve}
                     aria-pressed={!isCurve}
-                    className={`flex h-9 flex-1 items-center justify-center gap-2 rounded-lg border text-[10px] transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+                    className={`flex h-8 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg border text-[10px] transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
                       !isCurve
                         ? 'border-primary/40 bg-primary/10 text-primary'
                         : 'border-white/10 bg-white/[0.035] text-slate-300 hover:bg-primary/10 hover:text-primary'
@@ -263,7 +261,7 @@ export default function VectorNodePanel({
                     onClick={() => onSetCurveType('curve')}
                     disabled={!selectedAnchor || selectedAnchor.commandType === 'M' || isCurve}
                     aria-pressed={isCurve}
-                    className={`flex h-9 flex-1 items-center justify-center gap-2 rounded-lg border text-[10px] transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+                    className={`flex h-8 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg border text-[10px] transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
                       isCurve
                         ? 'border-primary/40 bg-primary/10 text-primary'
                         : 'border-white/10 bg-white/[0.035] text-slate-300 hover:bg-primary/10 hover:text-primary'
@@ -280,7 +278,7 @@ export default function VectorNodePanel({
       </div>
 
       <div
-        className="flex h-14 w-full min-w-0 items-center gap-1.5 rounded-2xl border px-2"
+        className="flex w-full min-w-0 items-center gap-2 rounded-2xl border px-2.5 py-2.5"
         style={{
           background: '#11141A',
           borderColor: 'rgba(0,245,255,0.3)',
@@ -291,13 +289,13 @@ export default function VectorNodePanel({
           <DropdownMenuTrigger asChild>
             <button
               type="button"
-              className="flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-2 text-primary transition-colors hover:bg-primary/10"
+              className="flex h-8 w-12 max-w-[48px] shrink-0 items-center justify-center gap-0.5 rounded-lg border border-white/10 bg-white/[0.04] px-1.5 text-primary transition-colors hover:bg-primary/10"
               aria-label={`Vector parameter: ${PARAMETER_LABELS[activeParameter]}`}
               title="Vector parameter"
               data-testid="button-vector-parameter"
             >
-              <Crosshair size={14} />
-              <ChevronDown size={11} />
+              <ActiveParamIcon size={14} />
+              <ChevronDown size={11} className="shrink-0" />
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" side="top" sideOffset={8} className="w-48 border-cyan-400/20 bg-[#11141A] text-foreground">
@@ -317,9 +315,9 @@ export default function VectorNodePanel({
           </DropdownMenuContent>
         </DropdownMenu>
 
-        <div className="flex min-w-0 flex-1 items-center justify-center gap-1.5" data-testid="vector-parameter-controls">
+        <div className="flex min-w-0 flex-1 items-center justify-center gap-2" data-testid="vector-parameter-controls">
           {activeParameter === 'point' && (
-            <div className="flex min-w-0 items-center gap-0.5 rounded-xl border border-primary/20 bg-primary/[0.06] px-0.5">
+            <div className="flex h-8 min-w-0 w-full max-w-[260px] items-center gap-1 rounded-lg border border-primary/20 bg-primary/[0.06] px-0.5">
               <button
                 type="button"
                 onClick={() => selectAnchor((selectedAnchorIdx ?? 0) - 1)}
@@ -329,7 +327,7 @@ export default function VectorNodePanel({
               >
                 <ChevronLeft size={15} />
               </button>
-              <span className="min-w-[105px] whitespace-nowrap text-center font-mono text-[10px] font-semibold text-primary">
+              <span className="min-w-0 flex-1 truncate text-center font-mono text-[10px] font-semibold text-primary">
                 {totalAnchors === 0 ? 'No nodes' : `Point ${currentAnchorDisplay} / ${totalAnchors}`}
               </span>
               <button
@@ -345,7 +343,7 @@ export default function VectorNodePanel({
           )}
 
           {activeParameter === 'nudge' && (
-            <div className="flex items-center gap-0.5 rounded-xl border border-white/10 bg-white/[0.035] p-0.5" role="group" aria-label="Nudge selected vector point by one pixel">
+            <div className="flex min-w-0 items-center gap-0.5 rounded-lg border border-white/10 bg-white/[0.03] p-0.5" role="group" aria-label="Nudge selected vector point by one pixel">
               {nudgeActions.map(({ label, dx, dy, Icon }) => (
                 <button
                   key={label}
@@ -353,12 +351,12 @@ export default function VectorNodePanel({
                   onClick={() => onNudgeNode(dx, dy)}
                   disabled={!selectedAnchor}
                   aria-label={label}
-                  className="flex h-8 w-8 items-center justify-center rounded-lg text-primary transition-colors hover:bg-primary/10 disabled:opacity-35"
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-primary transition-colors hover:bg-primary/10 disabled:opacity-35"
                 >
                   <Icon size={14} />
                 </button>
               ))}
-              <span className="px-1.5 font-mono text-[9px] text-muted-foreground">1px</span>
+              <span className="shrink-0 px-1 font-mono text-[9px] text-muted-foreground">1px</span>
             </div>
           )}
 
@@ -368,7 +366,7 @@ export default function VectorNodePanel({
                 type="button"
                 onClick={onAddNode}
                 disabled={totalAnchors === 0}
-                className="flex h-9 items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-3 text-[10px] font-medium text-slate-200 transition-colors hover:border-primary/30 hover:bg-primary/10 hover:text-primary disabled:opacity-35"
+                className="flex h-8 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-2 text-[10px] font-medium text-slate-200 transition-colors hover:border-primary/30 hover:bg-primary/10 hover:text-primary disabled:opacity-35"
                 aria-label="Add node"
               >
                 <Plus size={14} /> Node
@@ -377,7 +375,7 @@ export default function VectorNodePanel({
                 type="button"
                 onClick={onDeleteNode}
                 disabled={!selectedAnchor}
-                className="flex h-9 items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-3 text-[10px] font-medium text-slate-200 transition-colors hover:border-primary/30 hover:bg-primary/10 hover:text-primary disabled:opacity-35"
+                className="flex h-8 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-2 text-[10px] font-medium text-slate-200 transition-colors hover:border-primary/30 hover:bg-primary/10 hover:text-primary disabled:opacity-35"
                 aria-label="Delete selected node"
               >
                 <Minus size={14} /> Node
@@ -387,7 +385,7 @@ export default function VectorNodePanel({
 
           {activeParameter === 'smooth' && (
             <div
-              className={`flex h-10 min-w-0 max-w-[320px] flex-1 items-center gap-2 rounded-full border px-3 ${
+              className={`flex h-8 min-w-0 w-full flex-1 items-center gap-2 rounded-full border px-3 ${
                 smoothReady ? 'border-primary/30 bg-primary/[0.07]' : 'border-white/10 bg-white/[0.035]'
               }`}
               data-testid="vector-smooth-capsule"
@@ -403,15 +401,15 @@ export default function VectorNodePanel({
                     onValueChange={handleSmoothChange}
                     onValueCommit={handleSmoothCommit}
                     aria-label="Smoothness of selected point"
-                    className="min-w-[70px] flex-1"
+                    className="min-w-0 flex-1"
                   />
-                  <span className="w-9 shrink-0 text-right font-mono text-[10px] font-semibold text-primary" aria-live="polite">
+                  <span className="min-w-[34px] shrink-0 text-right font-mono text-[10px] font-semibold text-primary" aria-live="polite">
                     {Math.round(smoothValue)}%
                   </span>
                 </>
               ) : (
                 <>
-                  <Slider min={0} max={100} value={[0]} disabled aria-label="Smoothness of selected point" className="min-w-[50px] flex-1" />
+                  <Slider min={0} max={100} value={[0]} disabled aria-label="Smoothness of selected point" className="min-w-0 flex-1" />
                   <span className="min-w-0 truncate text-[10px] text-muted-foreground">{smoothHint}</span>
                 </>
               )}
@@ -422,23 +420,13 @@ export default function VectorNodePanel({
             <button
               type="button"
               onClick={onReactivatePen}
-              className="flex h-9 items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-3 text-[10px] font-medium text-slate-200 transition-colors hover:border-primary/30 hover:bg-primary/10 hover:text-primary"
+              className="flex h-8 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-2 text-[10px] font-medium text-slate-200 transition-colors hover:border-primary/30 hover:bg-primary/10 hover:text-primary"
             >
               <PenTool size={14} /> Draw with Pen
             </button>
           )}
         </div>
 
-        <button
-          type="button"
-          onClick={onDone}
-          aria-label="Done editing vector nodes"
-          title="Done"
-          className="flex h-9 shrink-0 items-center justify-center gap-1 rounded-lg border border-white/10 bg-white/[0.04] px-2 text-[10px] font-semibold text-slate-100 transition-colors hover:border-primary/30 hover:bg-primary/10 hover:text-primary"
-        >
-          <Check size={14} />
-          Done
-        </button>
         <button
           type="button"
           onClick={() => setExpanded((open) => !open)}
@@ -448,7 +436,7 @@ export default function VectorNodePanel({
           aria-expanded={expanded}
           data-testid="button-toggle-vector-drawer"
         >
-          {expanded ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
+          {expanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
         </button>
       </div>
     </div>

@@ -1237,7 +1237,6 @@ export default function DesignEditor({ onExitToHome }: DesignEditorProps = {}) {
                 onSmoothCommit={controller.commitSelectedVectorNodeSmoothness}
                 mirroredNodes={controller.vectorMirroredNodes}
                 onSetNodeMirrored={controller.setSelectedVectorNodeMirrored}
-                onDone={handleVectorEditEnd}
                 onReactivatePen={handleReactivatePen}
               />
             </div>

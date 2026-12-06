@@ -26,6 +26,7 @@ import AdjustStudioModal, {
   type AdjustmentKey,
 } from './AdjustStudioModal';
 import { useDock } from '@/components/layout/DockContext';
+import DockableTray from '@/components/layout/DockableTray';
 
 interface AdjustPanelProps {
   controller: CanvasController;
@@ -94,8 +95,8 @@ export default function AdjustPanel({ controller }: AdjustPanelProps) {
   if (!isOpen) return null;
 
   return (
-    <div
-      className="dock-reset absolute bottom-full left-1/2 z-[9999] mb-2 w-[min(720px,calc(100vw-20px))] -translate-x-1/2"
+    <DockableTray
+      floatingClassName="absolute bottom-full left-1/2 z-[9999] mb-2 w-[min(720px,calc(100vw-20px))] -translate-x-1/2"
       data-testid="adjust-panel"
     >
       <AdjustStudioModal
@@ -195,6 +196,6 @@ export default function AdjustPanel({ controller }: AdjustPanelProps) {
       {!hasSelection && (
         <p className="mt-1 text-center text-[10px] text-muted-foreground">Select a canvas object to adjust its colors</p>
       )}
-    </div>
+    </DockableTray>
   );
 }

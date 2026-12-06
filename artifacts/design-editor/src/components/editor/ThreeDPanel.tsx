@@ -32,6 +32,7 @@ import {
 import ColorPicker from './ColorPicker';
 import { usePanelOutsideDismissal } from './usePanelOutsideDismissal';
 import { useDock } from '@/components/layout/DockContext';
+import DockableTray from '@/components/layout/DockableTray';
 
 interface ThreeDPanelProps {
   controller: CanvasController;
@@ -411,7 +412,7 @@ export default function ThreeDPanel({ controller }: ThreeDPanelProps) {
   if (state.activePanel !== 'threeD') return null;
 
   return (
-    <div ref={panelRef} className="dock-reset absolute bottom-full left-1/2 z-[9999] mb-2 w-[min(720px,calc(100vw-20px))] -translate-x-1/2" data-testid="threed-panel">
+    <DockableTray ref={panelRef} floatingClassName="absolute bottom-full left-1/2 z-[9999] mb-2 w-[min(720px,calc(100vw-20px))] -translate-x-1/2" data-testid="threed-panel">
       <div
         className={`overflow-hidden rounded-2xl transition-all duration-300 ${expanded ? 'mb-2 max-h-[min(72vh,650px)] overflow-y-auto opacity-100' : 'pointer-events-none max-h-0 opacity-0'}`}
         style={{ background: '#11141A', border: expanded ? '1px solid rgba(0,245,255,0.25)' : '1px solid transparent', boxShadow: expanded ? '0 -8px 30px rgba(0,0,0,0.45)' : 'none' }}
@@ -508,6 +509,6 @@ export default function ThreeDPanel({ controller }: ThreeDPanelProps) {
         </button>
       </div>
       {obj && <div className="sr-only"><Lightbulb /> {enabled ? '3D lighting enabled' : '3D lighting disabled'}</div>}
-    </div>
+    </DockableTray>
   );
 }

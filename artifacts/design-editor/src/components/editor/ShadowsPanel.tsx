@@ -24,6 +24,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import ShadowSettingsModal, { type ShadowMode } from './ShadowSettingsModal';
 import { useDock } from '@/components/layout/DockContext';
+import DockableTray from '@/components/layout/DockableTray';
 
 interface ShadowsPanelProps {
   controller: CanvasController;
@@ -246,8 +247,8 @@ export default function ShadowsPanel({ controller }: ShadowsPanelProps) {
   };
 
   return (
-    <div
-      className="dock-reset absolute bottom-full left-1/2 z-[9999] mb-2 w-[min(720px,calc(100vw-20px))] -translate-x-1/2"
+    <DockableTray
+      floatingClassName="absolute bottom-full left-1/2 z-[9999] mb-2 w-[min(720px,calc(100vw-20px))] -translate-x-1/2"
       data-testid="shadows-panel"
     >
       <ShadowSettingsModal
@@ -408,6 +409,6 @@ export default function ShadowsPanel({ controller }: ShadowsPanelProps) {
           {expanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
         </button>
       </div>
-    </div>
+    </DockableTray>
   );
 }

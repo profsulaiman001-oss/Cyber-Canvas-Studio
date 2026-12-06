@@ -11,6 +11,9 @@ interface WorkspaceLayoutProps {
   /** Desktop: secondary action & context toolbar directly under the menu bar. */
   desktopSecondaryToolbar: ReactNode;
 
+  /** Desktop only: multi-canvas document tab strip under the toolbar. */
+  desktopDocumentTabs?: ReactNode;
+
   /** Desktop: left vertical tool palette. */
   desktopToolPalette: ReactNode;
   /** Desktop: right docked inspector. */
@@ -48,6 +51,7 @@ export default function WorkspaceLayout({
   mobileTopBar,
   desktopMenuBar,
   desktopSecondaryToolbar,
+  desktopDocumentTabs,
   desktopToolPalette,
   desktopRightDock,
   mobileBottom,
@@ -57,6 +61,7 @@ export default function WorkspaceLayout({
     <>
       {isDesktop ? desktopMenuBar : mobileTopBar}
       {isDesktop ? desktopSecondaryToolbar : null}
+      {isDesktop ? desktopDocumentTabs ?? null : null}
 
       <div className="flex min-h-0 min-w-0 flex-1" data-testid="workspace-body">
         {isDesktop ? desktopToolPalette : null}

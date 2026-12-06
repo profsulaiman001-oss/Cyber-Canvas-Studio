@@ -343,6 +343,48 @@
   display: none;
 }
 
+/* Docked panels are permanent inspectors: their studio drawer is always open,
+   so the collapse / expand chevron on the capsule is redundant. */
+.dock-flow [data-dock-toggle] {
+  display: none !important;
+}
+
+/* A tray wrapper with nothing inside must not take space (or hide the
+   "choose a panel" hint). */
+.dock-flow .dock-reset:empty {
+  display: none !important;
+  margin: 0 !important;
+}
+
+/* Every tray root, capsule and studio drawer is exactly as wide as the dock
+   column, with the same surface, so Transform / Zoom / 3D / Shadows / Adjust /
+   Stroke / Brush / Typography line up with Texture Studio. */
+.dock-flow .dock-reset > :is(div, section) {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.dock-flow .dock-reset [class*="rounded-2xl"][class*="px-2.5"][class*="py-2.5"] {
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+.dock-flow .dock-reset [class*="overflow-y-auto"] {
+  overflow-y: visible !important;
+}
+.dock-flow .dock-reset :is(img, svg, canvas, video) {
+  max-width: 100%;
+}
+.dock-flow .dock-reset [class*="whitespace-nowrap"] {
+  white-space: normal;
+}
+.dock-flow .dock-reset [class*="min-w-[105px]"] {
+  min-width: 0;
+}
+.dock-flow .dock-reset [class*="max-w-[320px]"] {
+  max-width: 100%;
+}
+
 /* Fallback shown only when the dock body is genuinely empty (no docked sheet
    and no tray rendered). */
 .dock-fallback {

@@ -464,9 +464,6 @@ export default function CanvasBgDialog({
           >
             Apply Background
           </Button>
-          <p className="text-center text-[10px] text-muted-foreground -mt-2">
-            Live preview updates immediately; Apply saves this background to Recent.
-          </p>
         </div>
       </ResponsiveDrawerWrapper>
     </Sheet>

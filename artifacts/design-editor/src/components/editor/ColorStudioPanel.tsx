@@ -294,8 +294,13 @@ export function GradientPreview({
   latest.current = { origin, onAngleChange, onOriginChange };
 
   const size = refSize && refSize.width > 0 && refSize.height > 0 ? refSize : { width: 1, height: 1 };
-  const aspect = Math.max(0.35, Math.min(3.5, size.width / size.height));
-  const background = gradientCss(mode, stops, angle, origin, radialRadius, size);
+  // Full-width rectangular preview: the box always fills the available width, with
+  // its proportions loosely following the target (clamped so it stays a wide rectangle).
+  const aspect = Math.max(1.6, Math.min(2.6, size.width / size.height));
+  const previewSize = { width: aspect * 100, height: 100 };
+  const previewScale = previewSize.width / size.width;
+  const previewRadius = radialRadius && radialRadius > 0 ? radialRadius * previewScale : null;
+  const background = gradientCss(mode, stops, angle, origin, previewRadius, previewSize);
   const radians = (angle * Math.PI) / 180;
   const handleLength = 42;
   const angleHandleStyle = {
@@ -347,10 +352,7 @@ export function GradientPreview({
   return (
     <div className="space-y-2.5">
       <div className="flex items-center justify-between">
-        <div>
-          <p className="text-[11px] text-primary uppercase tracking-wider font-semibold">Live Preview</p>
-          <p className="text-[10px] text-muted-foreground mt-0.5">Drag the handles to reshape the gradient</p>
-        </div>
+        <p className="text-[11px] text-primary uppercase tracking-wider font-semibold">Live Preview</p>
         <span className="inline-flex items-center gap-1 text-[10px] text-muted-foreground">
           {mode === 'angular' ? <RotateCw size={11} /> : <Move size={11} />}
           {mode === 'angular' ? 'Sweep' : 'Direction'}
@@ -359,10 +361,9 @@ export function GradientPreview({
       <div
         ref={previewRef}
         data-testid="gradient-live-preview"
-        className="relative overflow-hidden rounded-2xl mx-auto"
+        className="relative w-full overflow-hidden rounded-xl"
         style={{
           aspectRatio: `${aspect}`,
-          width: `min(100%, ${Math.round(178 * aspect)}px)`,
           backgroundImage: `${background}, repeating-conic-gradient(#888 0% 25%, #bbb 0% 50%)`,
           backgroundSize: '100% 100%, 20px 20px',
           border: '1px solid rgba(255,255,255,0.16)',
@@ -983,9 +984,6 @@ export default function ColorStudioPanel({
             >
               Apply Color
             </button>
-            <p className="text-center text-[10px] text-muted-foreground mt-1.5">
-              Live preview updates immediately; Apply saves this color to Recent.
-            </p>
           </div>
         </div>
       </ResponsiveDrawerWrapper>

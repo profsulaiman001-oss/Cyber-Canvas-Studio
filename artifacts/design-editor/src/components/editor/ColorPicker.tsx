@@ -268,26 +268,22 @@ export default function ColorPicker({ value, onChange, showAlpha = false }: Colo
             <span className="ml-0.5 text-xs text-muted-foreground">%</span>
           </div>
         </div>
-        <div
-          className="relative flex h-5 items-center overflow-hidden rounded-full"
-          style={{
-            backgroundImage: `linear-gradient(to right, rgba(${previewRed},${previewGreen},${previewBlue},0), rgba(${previewRed},${previewGreen},${previewBlue},1)), repeating-conic-gradient(#777 0% 25%, #bbb 0% 50%)`,
-            backgroundSize: '100% 100%, 12px 12px',
-            backgroundPosition: 'center, 0 0',
-            backgroundBlendMode: 'normal',
-          }}
-        >
-          <Slider
-            min={0}
-            max={100}
-            step={1}
-            value={[opacityPercent]}
-            onValueChange={([next]) => commitOpacity(next)}
-            aria-label="Color opacity"
-            className="[&>span:first-child]:!bg-transparent [&>span:first-child>span]:!bg-transparent"
-            data-testid="color-opacity-slider"
-          />
-        </div>
+        <Slider
+          min={0}
+          max={100}
+          step={1}
+          value={[opacityPercent]}
+          onValueChange={([next]) => commitOpacity(next)}
+          aria-label="Color opacity"
+          className={[
+            'h-6',
+            '[&>span:first-child]:h-2 [&>span:first-child]:bg-[#1a2030] [&>span:first-child]:border [&>span:first-child]:border-white/10',
+            '[&>span:first-child>span]:bg-gradient-to-r [&>span:first-child>span]:from-[#00f2fe]/40 [&>span:first-child>span]:to-[#00f2fe]',
+            '[&>span:last-child]:h-[18px] [&>span:last-child]:w-[18px] [&>span:last-child]:border-2 [&>span:last-child]:border-[#00f2fe] [&>span:last-child]:bg-[#0d1117]',
+            '[&>span:last-child]:shadow-[0_0_10px_rgba(0,242,254,0.45)] [&>span:last-child]:focus-visible:ring-2 [&>span:last-child]:focus-visible:ring-[#00f2fe]/60',
+          ].join(' ')}
+          data-testid="color-opacity-slider"
+        />
       </div>}
       {/* Color preview swatch + hex input */}
       <div className="flex items-center gap-2">

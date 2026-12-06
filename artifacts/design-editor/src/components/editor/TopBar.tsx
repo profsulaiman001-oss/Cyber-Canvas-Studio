@@ -4,6 +4,7 @@ import {
   ClipboardPaste,
   ChevronLeft,
   Copy,
+  Download,
   Grid3x3,
   LayoutTemplate,
   Magnet,
@@ -112,7 +113,7 @@ export default function TopBar({
         </Tooltip>
       </div>
 
-      <div className="flex justify-center items-center shrink-0 min-w-[110px] max-w-[160px]">
+      <div className="flex justify-center items-center shrink-0 min-w-[72px] max-w-[132px]">
         {editing ? (
           <input
             ref={inputRef}
@@ -120,10 +121,10 @@ export default function TopBar({
             onChange={(e) => setName(e.target.value)}
             onBlur={handleNameBlur}
             onKeyDown={handleNameKeyDown}
-            className="text-sm font-medium text-center bg-transparent border-b border-primary outline-none w-36 text-foreground"
+            className="text-sm font-medium text-center bg-transparent border-b border-primary outline-none w-28 text-foreground"
           />
         ) : (
-          <button onClick={handleNameClick} className="text-sm font-medium text-foreground/80 hover:text-foreground transition-colors px-2 truncate max-w-[150px]">
+          <button onClick={handleNameClick} className="text-sm font-medium text-foreground/80 hover:text-foreground transition-colors px-2 truncate max-w-[128px]">
             {state.projectName}{state.isDirty && <span className="text-primary ml-1">•</span>}
           </button>
         )}
@@ -259,6 +260,25 @@ export default function TopBar({
           </TooltipTrigger>
           <TooltipContent>Canvas Size</TooltipContent>
         </Tooltip>
+      </div>
+
+      <div className="flex items-center shrink-0 pl-1 pr-2">
+        <Button
+          size="sm"
+          onClick={() => dispatch({ type: 'TOGGLE_PANEL', payload: 'export' })}
+          className="h-8 gap-1.5 rounded-lg px-2.5 text-xs font-semibold"
+          style={{
+            background: 'rgba(0,242,254,0.12)',
+            color: '#00f2fe',
+            border: '1px solid rgba(0,242,254,0.45)',
+            boxShadow: '0 0 8px rgba(0,242,254,0.18)',
+          }}
+          aria-label="Export design"
+          data-testid="button-export-top"
+        >
+          <Download size={14} />
+          <span className="hidden min-[380px]:inline">Export</span>
+        </Button>
       </div>
 
       <GridSettingsSheet open={gridSettingsOpen} onOpenChange={onGridSettingsOpenChange} />

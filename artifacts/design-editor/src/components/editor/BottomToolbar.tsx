@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  MousePointer2, Plus, Layers, SlidersHorizontal, Download,
+  MousePointer2, Plus, Layers, SlidersHorizontal,
   PenTool, X, Paintbrush, Palette, Spline, Type, Layers2, SlidersVertical, Move,
   PenLine, Layers3, Box, GitBranch, Hand, ZoomIn, Image, Crop, ImagePlus, CaseSensitive,
   Droplet, SquareRoundCorner, Maximize2, Grip,
@@ -346,7 +346,6 @@ export default function BottomToolbar({
       },
     },
     { id: 'layers', icon: <Layers size={22} />, label: 'Layers', action: () => dispatch({ type: 'TOGGLE_PANEL', payload: 'layers' }) },
-    { id: 'export', icon: <Download size={22} />, label: 'Export', action: () => dispatch({ type: 'TOGGLE_PANEL', payload: 'export' }) },
   ];
 
   return (

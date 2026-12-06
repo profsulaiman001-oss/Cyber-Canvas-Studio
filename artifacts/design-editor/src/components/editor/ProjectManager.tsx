@@ -14,6 +14,7 @@ import {
   Check,
   Clock,
   Copy,
+  Download,
   Ellipsis,
   Image as ImageIcon,
   Pencil,
@@ -25,6 +26,7 @@ import {
   X,
 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
+import ProjectExportDialog from './ProjectExportDialog';
 import { Capacitor } from '@capacitor/core';
 import {
   AlertDialog,
@@ -94,6 +96,7 @@ export default function ProjectManager({
   const [renameDraft, setRenameDraft] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<Project | null>(null);
   const [busyProjectId, setBusyProjectId] = useState<string | null>(null);
+  const [exportTarget, setExportTarget] = useState<Project | null>(null);
 
   const refreshProjects = useCallback(async () => {
     setProjects(await listProjects());
@@ -472,6 +475,7 @@ export default function ProjectManager({
                     <DropdownMenuItem onSelect={() => startRename(project)}><Pencil /> Rename</DropdownMenuItem>
                     <DropdownMenuItem onSelect={() => void handleDuplicate(project)}><Copy /> Duplicate</DropdownMenuItem>
                     <DropdownMenuItem onSelect={() => void handleShare(project)}><Share2 /> Share preview</DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => setExportTarget(project)} data-testid={`export-project-${project.id}`}><Download /> Export</DropdownMenuItem>
                     <DropdownMenuSeparator />
                     <DropdownMenuItem
                       onSelect={() => setDeleteTarget(project)}
@@ -488,6 +492,15 @@ export default function ProjectManager({
           </div>
         </div>
       </SheetContent>
+      <ProjectExportDialog
+        project={exportTarget}
+        onClose={() => setExportTarget(null)}
+        renderActive={
+          exportTarget && exportTarget.id === currentProjectId
+            ? (format, quality, multiplier) => controller.exportCanvas(format, quality, multiplier)
+            : undefined
+        }
+      />
       <AlertDialog open={Boolean(deleteTarget)} onOpenChange={(open) => !open && setDeleteTarget(null)}>
         <AlertDialogContent className="max-w-sm">
           <AlertDialogHeader>

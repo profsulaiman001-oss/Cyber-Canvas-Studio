@@ -56,6 +56,8 @@ import {
 } from '@/components/ui/alert-dialog';
 import { useToast } from '@/hooks/use-toast';
 import { ChevronDown, SquareRoundCorner } from 'lucide-react';
+import { Capacitor } from '@capacitor/core';
+import { App as CapacitorApp } from '@capacitor/app';
 import { Switch } from '@/components/ui/switch';
 import {
   getCornerRadiusForTarget,
@@ -96,7 +98,16 @@ function getRectCornerRadii(obj: import('fabric').FabricObject): CornerRadiusVal
   return uniformCornerRadii(radius);
 }
 
-export default function DesignEditor() {
+interface DesignEditorProps {
+  /**
+   * Called after the current project has been saved when the user taps
+   * "← Home". When omitted the editor behaves exactly as a standalone editor
+   * (no Home button, no hardware-back handling).
+   */
+  onExitToHome?: () => void;
+}
+
+export default function DesignEditor({ onExitToHome }: DesignEditorProps = {}) {
   const canvasRef    = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const { state, dispatch } = useEditor();
@@ -383,6 +394,69 @@ export default function DesignEditor() {
       setExitBusy(false);
     }
   }, [discardUnsavedChanges, dispatch, exitBusy, saveCurrentProject, toast]);
+
+  /* ── ← Home: sync the current project, then leave the editor ── */
+  const exitingHomeRef = useRef(false);
+  const handleExitToHome = useCallback(async () => {
+    if (!onExitToHome || exitingHomeRef.current) return;
+    exitingHomeRef.current = true;
+    try {
+      dispatch({ type: 'DISMISS_OVERLAYS' });
+      const activeController = controllerRef.current ?? controller;
+      const canvas = activeController.getCanvas();
+      if (canvas) {
+        // Leaving an in-progress text edit commits it; treat that as a change.
+        const activeObject = canvas.getActiveObject() as (import('fabric').FabricObject & { isEditing?: boolean }) | undefined;
+        const wasEditingText = activeObject?.isEditing === true;
+        if (activeObject) {
+          canvas.discardActiveObject();
+          canvas.requestRenderAll();
+        }
+        const latest = editorStateRef.current;
+        const projectId = currentProjectIdRef.current;
+        const saved = projectId ? await loadProjectById(projectId) : null;
+        const needsSave = projectId
+          ? wasEditingText
+            || latest.isDirty
+            || !saved
+            || saved.name !== latest.projectName
+            || saved.canvasWidth !== latest.canvasSize.width
+            || saved.canvasHeight !== latest.canvasSize.height
+          : canvas.getObjects().length > 0;
+        if (needsSave) await saveCurrentProject();
+      }
+      onExitToHome();
+    } catch {
+      exitingHomeRef.current = false;
+      toast({
+        title: 'Couldn’t save your design',
+        description: 'Staying in the editor so nothing is lost. Try Save from the project menu.',
+        variant: 'destructive',
+      });
+    }
+  }, [controller, dispatch, onExitToHome, saveCurrentProject, toast]);
+
+  // Android hardware back: close the open surface first, then return Home.
+  const backStateRef = useRef({ cropOpen, shortcutsOpen, exitDialogOpen, activePanel: state.activePanel });
+  backStateRef.current = { cropOpen, shortcutsOpen, exitDialogOpen, activePanel: state.activePanel };
+  const exitToHomeRef = useRef(handleExitToHome);
+  exitToHomeRef.current = handleExitToHome;
+  useEffect(() => {
+    if (!onExitToHome || !Capacitor.isNativePlatform()) return;
+    let disposed = false;
+    let handle: { remove: () => Promise<void> } | null = null;
+    CapacitorApp.addListener('backButton', () => {
+      const current = backStateRef.current;
+      if (current.exitDialogOpen || current.cropOpen) return;
+      if (current.shortcutsOpen) { setShortcutsOpen(false); return; }
+      if (current.activePanel) { dispatch({ type: 'CLOSE_PANEL' }); return; }
+      void exitToHomeRef.current();
+    }).then((h) => {
+      if (disposed) void h.remove(); else handle = h;
+    }).catch(() => { /* hardware back unavailable */ });
+    return () => { disposed = true; if (handle) void handle.remove(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onExitToHome]);
 
   useEffect(() => {
     if (resumeAttemptedRef.current) return;
@@ -1283,6 +1357,7 @@ export default function DesignEditor() {
                   onCopy={controller.copySelected}
                   onPaste={() => controller.pasteSelected(24)}
                   onOpenProjects={requestProjectManager}
+                  onGoHome={onExitToHome ? () => { void handleExitToHome(); } : undefined}
                   gridSettingsOpen={state.activePanel === 'grid'}
                   onGridSettingsOpenChange={handleGridSettingsOpenChange}
                 />
@@ -1295,6 +1370,7 @@ export default function DesignEditor() {
             selectedIsImage={selectedType === 'image'}
             onNewProject={createNewProject}
             onOpenProjects={requestProjectManager}
+            onGoHome={onExitToHome ? () => { void handleExitToHome(); } : undefined}
             onSaveProject={saveCurrentProject}
             onImportImages={handleImportImages}
             onQuickExport={handleQuickExport}

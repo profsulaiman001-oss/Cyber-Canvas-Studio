@@ -1,0 +1,425 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
+import type { CanvasController, CanvasHistoryState } from '@/hooks/useFabricCanvas';
+import {
+  deleteProjectById,
+  getOpenTabsSession,
+  listAllProjects,
+  loadProjectById,
+  setActiveProjectId,
+  setOpenTabsSession,
+  useProjects,
+} from '@/hooks/useProjects';
+import { useEditor, type CanvasBgConfig } from '@/store/editorStore';
+import { createBlankProject } from '@/lib/projectLaunch';
+
+/** Name a design has until the user renames it. Tabs show "Design N" for it. */
+export const DEFAULT_DESIGN_NAME = 'Untitled Design';
+/** Inactive tabs keep their canvas JSON + history in memory, so cap the count. */
+export const MAX_DOCUMENT_TABS = 10;
+
+export interface DocumentTab {
+  /** Project id — every open tab is a persisted project. */
+  id: string;
+  name: string;
+  /** Sequential number used for the "Design N" label while unnamed. */
+  ordinal: number;
+  dirty: boolean;
+}
+
+export function isDefaultDesignName(name: string): boolean {
+  const trimmed = name.trim().toLowerCase();
+  return trimmed === '' || trimmed === DEFAULT_DESIGN_NAME.toLowerCase();
+}
+
+export function documentTabLabel(tab: Pick<DocumentTab, 'name' | 'ordinal'>): string {
+  return isDefaultDesignName(tab.name) ? `Design ${tab.ordinal}` : tab.name;
+}
+
+/** Everything needed to bring one design back exactly as it was left. */
+interface TabRuntime {
+  json: object;
+  history: CanvasHistoryState | null;
+  canvasBg: CanvasBgConfig;
+  guides: { h: number[]; v: number[] };
+  width: number;
+  height: number;
+  dirty: boolean;
+  name: string;
+}
+
+interface UseDocumentTabsParams {
+  /** true on desktop (useIsDesktop); tabs never act while false. */
+  enabled: boolean;
+  controller: CanvasController;
+  currentProjectId: string | null;
+  currentProjectIdRef: MutableRefObject<string | null>;
+  setCurrentProjectId: (id: string | null) => void;
+  saveCurrentProject: () => Promise<void>;
+  /** Called after the last open tab is closed (e.g. return to Home). */
+  onLastTabClosed?: () => void;
+}
+
+function nextOrdinal(tabs: DocumentTab[]): number {
+  const used = new Set(tabs.map((t) => t.ordinal));
+  let n = 1;
+  while (used.has(n)) n += 1;
+  return n;
+}
+
+function isBgConfig(value: unknown): value is CanvasBgConfig {
+  if (typeof value !== 'object' || value === null) return false;
+  const v = value as Partial<CanvasBgConfig>;
+  return (v.type === 'solid' || v.type === 'transparent' || v.type === 'gradient')
+    && typeof v.color === 'string'
+    && Array.isArray(v.gradientStops);
+}
+
+export function useDocumentTabs({
+  enabled,
+  controller,
+  currentProjectId,
+  currentProjectIdRef,
+  setCurrentProjectId,
+  saveCurrentProject,
+  onLastTabClosed,
+}: UseDocumentTabsParams) {
+  const { state, dispatch } = useEditor();
+  const { saveProject } = useProjects();
+  const [tabs, setTabs] = useState<DocumentTab[]>([]);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const controllerRef = useRef(controller);
+  controllerRef.current = controller;
+  const tabsRef = useRef(tabs);
+  tabsRef.current = tabs;
+  const activeIdRef = useRef(activeId);
+  activeIdRef.current = activeId;
+  const lastTabClosedRef = useRef(onLastTabClosed);
+  lastTabClosedRef.current = onLastTabClosed;
+
+  const runtimeRef = useRef(new Map<string, TabRuntime>());
+  const backgroundsRef = useRef<Record<string, CanvasBgConfig>>({});
+  const seededRef = useRef(false);
+  const seedingRef = useRef<Promise<void> | null>(null);
+  const busyRef = useRef(false);
+
+  /* ── session seeding ───────────────────────────────────────────── */
+  const seed = useCallback(async () => {
+    if (seededRef.current) return;
+    if (seedingRef.current) return seedingRef.current;
+    const run = (async () => {
+      // A never-saved first design has no project yet: persist it so the tab has an id.
+      if (!currentProjectIdRef.current) await saveCurrentProject();
+      const activeProjectId = currentProjectIdRef.current;
+      if (!activeProjectId) return;
+
+      let session = null;
+      let existing: Awaited<ReturnType<typeof listAllProjects>> = [];
+      try { session = await getOpenTabsSession(); } catch { /* start fresh */ }
+      try { existing = await listAllProjects(); } catch { /* names fall back below */ }
+      const byId = new Map(existing.map((p) => [p.id, p]));
+
+      const ids = (session?.ids ?? []).filter((id, i, arr) => arr.indexOf(id) === i && byId.has(id));
+      if (!ids.includes(activeProjectId)) ids.push(activeProjectId);
+
+      const ordinals: Record<string, number> = { ...(session?.ordinals ?? {}) };
+      const built: DocumentTab[] = [];
+      for (const id of ids.slice(0, MAX_DOCUMENT_TABS)) {
+        const stored = ordinals[id];
+        const taken = new Set(built.map((t) => t.ordinal));
+        const ordinal = stored && !taken.has(stored) ? stored : nextOrdinal(built);
+        built.push({
+          id,
+          name: id === activeProjectId ? stateRef.current.projectName : (byId.get(id)?.name ?? DEFAULT_DESIGN_NAME),
+          ordinal,
+          dirty: false,
+        });
+      }
+      // The active design must always have a tab, even past the cap.
+      if (!built.some((t) => t.id === activeProjectId)) {
+        built.push({ id: activeProjectId, name: stateRef.current.projectName, ordinal: nextOrdinal(built), dirty: false });
+      }
+
+      for (const [id, cfg] of Object.entries(session?.backgrounds ?? {})) {
+        if (isBgConfig(cfg)) backgroundsRef.current[id] = cfg;
+      }
+      const activeBg = backgroundsRef.current[activeProjectId];
+      if (activeBg) dispatch({ type: 'SET_CANVAS_BG', payload: activeBg });
+
+      seededRef.current = true;
+      setTabs(built);
+      setActiveId(activeProjectId);
+    })().finally(() => { seedingRef.current = null; });
+    seedingRef.current = run;
+    return run;
+  }, [currentProjectIdRef, dispatch, saveCurrentProject]);
+
+  useEffect(() => {
+    if (!enabled || seededRef.current || !currentProjectId) return;
+    void seed();
+  }, [enabled, currentProjectId, seed]);
+
+  /* ── keep the active tab's label + dirty marker live ───────────── */
+  useEffect(() => {
+    if (!seededRef.current || !activeId) return;
+    setTabs((current) => {
+      let changed = false;
+      const next = current.map((tab) => {
+        if (tab.id !== activeId) return tab;
+        if (tab.name === state.projectName && tab.dirty === state.isDirty) return tab;
+        changed = true;
+        return { ...tab, name: state.projectName, dirty: state.isDirty };
+      });
+      return changed ? next : current;
+    });
+  }, [activeId, state.projectName, state.isDirty]);
+
+  /* ── external project change (Projects panel load / new) ───────── */
+  useEffect(() => {
+    if (!seededRef.current || busyRef.current) return;
+    if (!currentProjectId || !activeId || currentProjectId === activeId) return;
+    runtimeRef.current.delete(activeId);
+    setTabs((current) => {
+      const replaced = current
+        .filter((t) => t.id !== currentProjectId)
+        .map((t) => (t.id === activeId
+          ? { ...t, id: currentProjectId, name: stateRef.current.projectName, dirty: false }
+          : t));
+      return replaced.some((t) => t.id === currentProjectId)
+        ? replaced
+        : [...replaced, { id: currentProjectId, name: stateRef.current.projectName, ordinal: nextOrdinal(replaced), dirty: false }];
+    });
+    setActiveId(currentProjectId);
+  }, [currentProjectId, activeId]);
+
+  /* ── persist the open-tab session offline ──────────────────────── */
+  useEffect(() => {
+    if (!seededRef.current || !activeId) return;
+    const backgrounds: Record<string, CanvasBgConfig> = {};
+    for (const tab of tabs) {
+      const bg = tab.id === activeId
+        ? state.canvasBg
+        : (runtimeRef.current.get(tab.id)?.canvasBg ?? backgroundsRef.current[tab.id]);
+      if (bg) backgrounds[tab.id] = bg;
+    }
+    backgroundsRef.current = backgrounds;
+    void setOpenTabsSession({
+      ids: tabs.map((t) => t.id),
+      activeId,
+      ordinals: Object.fromEntries(tabs.map((t) => [t.id, t.ordinal])),
+      backgrounds,
+    }).catch(() => { /* session is a convenience; projects themselves are saved separately */ });
+  }, [tabs, activeId, state.canvasBg]);
+
+  /* ── helpers ───────────────────────────────────────────────────── */
+  /** Snapshot the live canvas (flushing pending history) and persist it if it changed. */
+  const captureActive = useCallback(async (): Promise<TabRuntime | null> => {
+    const ctrl = controllerRef.current;
+    if (!ctrl.getCanvas()) return null;
+    const before = ctrl.captureHistory().undo.length;
+    ctrl.pushUndoNow();
+    const history = ctrl.captureHistory();
+    const latest = stateRef.current;
+    let dirty = latest.isDirty || history.undo.length !== before;
+    if (dirty) {
+      try {
+        await saveCurrentProject();
+        dirty = false;
+      } catch {
+        // Keep the edits in memory so nothing is lost; the dirty marker stays on.
+      }
+    }
+    return {
+      json: ctrl.getJSON(),
+      history,
+      canvasBg: latest.canvasBg,
+      guides: latest.guides,
+      width: latest.canvasSize.width,
+      height: latest.canvasSize.height,
+      dirty,
+      name: latest.projectName,
+    };
+  }, [saveCurrentProject]);
+
+  const loadStoredRuntime = useCallback(async (id: string): Promise<TabRuntime | null> => {
+    const project = await loadProjectById(id);
+    if (!project) return null;
+    const background = (project.canvasJSON as { background?: unknown }).background;
+    const base = stateRef.current.canvasBg;
+    const canvasBg = backgroundsRef.current[id]
+      ?? (typeof background === 'string' && background
+        ? { ...base, type: 'solid' as const, color: background }
+        : { ...base, type: 'solid' as const, color: '#ffffff' });
+    return {
+      json: project.canvasJSON,
+      history: null,
+      canvasBg,
+      guides: { h: [], v: [] },
+      width: project.canvasWidth,
+      height: project.canvasHeight,
+      dirty: false,
+      name: project.name,
+    };
+  }, []);
+
+  /** Replace the live canvas + editor state with one document's runtime. */
+  const applyDocument = useCallback(async (id: string, doc: TabRuntime) => {
+    const ctrl = controllerRef.current;
+    if (stateRef.current.activeTool === 'pen') ctrl.cancelPenTool();
+    if (ctrl.isVectorEditActive) {
+      ctrl.deactivateVectorEdit();
+      ctrl.setSelectedVectorAnchorIdx(null);
+    }
+    dispatch({ type: 'DISMISS_OVERLAYS' });
+    await ctrl.loadFromJSON(doc.json);
+    if (doc.history) ctrl.restoreHistory(doc.history);
+    ctrl.setCanvasSize(doc.width, doc.height);
+    currentProjectIdRef.current = id;
+    setCurrentProjectId(id);
+    dispatch({ type: 'SET_CANVAS_SIZE', payload: { width: doc.width, height: doc.height } });
+    dispatch({ type: 'SET_PROJECT_NAME', payload: doc.name });
+    dispatch({ type: 'SET_CANVAS_BG', payload: doc.canvasBg });
+    dispatch({ type: 'SET_GUIDES', payload: doc.guides });
+    dispatch({ type: 'SET_SELECTED', payload: [] });
+    dispatch({ type: 'SET_DIRTY', payload: doc.dirty });
+    setActiveId(id);
+  }, [currentProjectIdRef, dispatch, setCurrentProjectId]);
+
+  const withBusy = useCallback(async (task: () => Promise<void>) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    try {
+      await task();
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  }, []);
+
+  /* ── actions ───────────────────────────────────────────────────── */
+  const switchTo = useCallback((id: string) => withBusy(async () => {
+    await seed();
+    const from = activeIdRef.current;
+    if (!from || id === from) return;
+    const captured = await captureActive();
+    if (!captured) return;
+    runtimeRef.current.set(from, captured);
+
+    const target = runtimeRef.current.get(id) ?? await loadStoredRuntime(id);
+    if (!target) {
+      // The project was deleted elsewhere: drop its tab and stay put.
+      setTabs((current) => current.filter((t) => t.id !== id));
+      runtimeRef.current.delete(id);
+      return;
+    }
+    runtimeRef.current.delete(id);
+    await applyDocument(id, target);
+  }), [applyDocument, captureActive, loadStoredRuntime, seed, withBusy]);
+
+  const newTab = useCallback(() => withBusy(async () => {
+    await seed();
+    const from = activeIdRef.current;
+    if (!from || tabsRef.current.length >= MAX_DOCUMENT_TABS) return;
+    const captured = await captureActive();
+    if (!captured) return;
+    runtimeRef.current.set(from, captured);
+
+    const latest = stateRef.current;
+    const project = await createBlankProject(latest.canvasSize.width, latest.canvasSize.height);
+    const ordinal = nextOrdinal(tabsRef.current);
+    setTabs((current) => [...current, { id: project.id, name: project.name, ordinal, dirty: false }]);
+    await applyDocument(project.id, {
+      json: project.canvasJSON,
+      history: null,
+      canvasBg: { ...latest.canvasBg, type: 'solid', color: '#ffffff' },
+      guides: { h: [], v: [] },
+      width: project.canvasWidth,
+      height: project.canvasHeight,
+      dirty: false,
+      name: project.name,
+    });
+  }), [applyDocument, captureActive, seed, withBusy]);
+
+  const closeTab = useCallback((id: string) => withBusy(async () => {
+    await seed();
+    const list = tabsRef.current;
+    const index = list.findIndex((t) => t.id === id);
+    if (index < 0) return;
+    const closing = list[index];
+    const wasActive = id === activeIdRef.current;
+
+    // A pristine, never-renamed, empty design is discarded instead of cluttering Recents.
+    const isPristine = (rt: { json: object; history: CanvasHistoryState | null; dirty: boolean; name: string }) => {
+      const objects = (rt.json as { objects?: unknown[] }).objects;
+      return isDefaultDesignName(rt.name)
+        && Array.isArray(objects) && objects.length === 0
+        && !rt.dirty
+        && (rt.history?.undo.length ?? 0) === 0
+        && (rt.history?.redo.length ?? 0) === 0;
+    };
+
+    if (wasActive) {
+      const captured = await captureActive();
+      if (!captured) return;
+      if (list.length === 1) {
+        // Last document closed: never leave the editor with no tab.
+        if (isPristine(captured)) await deleteProjectById(id).catch(() => undefined);
+        runtimeRef.current.clear();
+        backgroundsRef.current = {};
+        setTabs([]);
+        seededRef.current = false;
+        setActiveId(null);
+        void setOpenTabsSession({ ids: [], activeId: null, ordinals: {}, backgrounds: {} }).catch(() => undefined);
+        lastTabClosedRef.current?.();
+        return;
+      }
+      const neighbour = list[index + 1] ?? list[index - 1];
+      const target = runtimeRef.current.get(neighbour.id) ?? await loadStoredRuntime(neighbour.id);
+      if (!target) {
+        setTabs((current) => current.filter((t) => t.id !== neighbour.id));
+        return;
+      }
+      runtimeRef.current.delete(neighbour.id);
+      setTabs((current) => current.filter((t) => t.id !== id));
+      if (isPristine(captured)) await deleteProjectById(id).catch(() => undefined);
+      await applyDocument(neighbour.id, target);
+      return;
+    }
+
+    // Inactive tab: flush any edits that failed to persist earlier, then drop it.
+    const rt = runtimeRef.current.get(id);
+    if (rt?.dirty) {
+      try {
+        const stored = await loadProjectById(id);
+        await saveProject(id, rt.name, rt.json, stored?.thumbnail ?? '', rt.width, rt.height);
+        // saveProject marks it as the active project; restore the real one.
+        if (activeIdRef.current) await setActiveProjectId(activeIdRef.current);
+      } catch { /* the in-memory copy is all that remains; closing is still what was asked */ }
+    } else if (rt ? isPristine(rt) : isDefaultDesignName(closing.name)) {
+      if (rt) await deleteProjectById(id).catch(() => undefined);
+    }
+    runtimeRef.current.delete(id);
+    setTabs((current) => current.filter((t) => t.id !== id));
+  }), [applyDocument, captureActive, loadStoredRuntime, saveProject, seed, withBusy]);
+
+  /** Tabs to render. Before the session is seeded the single open design still shows as "Design N". */
+  const visibleTabs = useMemo<DocumentTab[]>(() => {
+    if (tabs.length > 0) return tabs;
+    return [{ id: currentProjectId ?? '__pending__', name: state.projectName, ordinal: 1, dirty: state.isDirty }];
+  }, [tabs, currentProjectId, state.projectName, state.isDirty]);
+
+  return {
+    tabs: visibleTabs,
+    activeId: activeId ?? visibleTabs[0].id,
+    busy,
+    canAddTab: visibleTabs.length < MAX_DOCUMENT_TABS,
+    switchTo,
+    newTab,
+    closeTab,
+    enabled,
+  };
+}

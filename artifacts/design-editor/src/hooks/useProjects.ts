@@ -13,6 +13,38 @@ export interface Project {
 
 const PROJECTS_KEY = 'spiexel_projects';
 const ACTIVE_PROJECT_KEY = 'spiexel_active_project';
+const OPEN_TABS_KEY = 'spiexel_open_tabs';
+
+/** Desktop document-tab session: which designs are open and in what order. */
+export interface OpenTabsSession {
+  ids: string[];
+  activeId: string | null;
+  /** Sequential "Design N" numbers for tabs that still have the default name. */
+  ordinals: Record<string, number>;
+  /** Per-tab canvas background configuration (gradients are not recoverable from JSON alone). */
+  backgrounds: Record<string, unknown>;
+}
+
+export async function getOpenTabsSession(): Promise<OpenTabsSession | null> {
+  const raw = await localforage.getItem<unknown>(OPEN_TABS_KEY);
+  if (!isRecord(raw) || !Array.isArray(raw.ids)) return null;
+  const ordinals: Record<string, number> = {};
+  if (isRecord(raw.ordinals)) {
+    for (const [key, value] of Object.entries(raw.ordinals)) {
+      if (typeof value === 'number' && Number.isFinite(value) && value > 0) ordinals[key] = Math.floor(value);
+    }
+  }
+  return {
+    ids: raw.ids.filter((id): id is string => typeof id === 'string' && id.length > 0),
+    activeId: typeof raw.activeId === 'string' ? raw.activeId : null,
+    ordinals,
+    backgrounds: isRecord(raw.backgrounds) ? raw.backgrounds : {},
+  };
+}
+
+export async function setOpenTabsSession(session: OpenTabsSession): Promise<void> {
+  await localforage.setItem(OPEN_TABS_KEY, session);
+}
 
 /** Serialized empty Fabric canvas — same shape the editor uses for "new". */
 export function blankCanvasJSON(background = '#ffffff'): object {
@@ -117,6 +149,7 @@ export async function createProject(input: {
 export async function clearAllProjects(): Promise<void> {
   await localforage.removeItem(PROJECTS_KEY);
   await localforage.removeItem(ACTIVE_PROJECT_KEY);
+  await localforage.removeItem(OPEN_TABS_KEY);
 }
 
 /** Duplicate a project — saves a copy with "(Copy)" suffix and a new ID. */

@@ -425,6 +425,19 @@ interface MultiSelectTap {
   exceeded: boolean;
 }
 
+/**
+ * Portable copy of one document's undo/redo history. The document tab system
+ * captures this when a tab is deactivated and restores it when the tab is
+ * re-activated, so every open design keeps its own isolated history.
+ */
+export interface CanvasHistoryState {
+  undo: string[];
+  redo: string[];
+  last: string;
+  /** [ref, source] pairs for the interned data-URL assets the snapshots reference. */
+  assets: [string, string][];
+}
+
 interface UseFabricCanvasOptions {
   width: number;
   height: number;
@@ -4565,6 +4578,29 @@ export function useFabricCanvas(
     syncObjects(); setSelectedObject(null); options.onSelectionChange([]);
   }, [getHistorySnapshot, options, pruneHistoryAssets, restoreHistorySnapshot, syncObjects]);
 
+  /* ─── Per-document history transfer (desktop document tabs) ─── */
+  const captureHistory = useCallback((): CanvasHistoryState => ({
+    undo: [...undoStack.current],
+    redo: [...redoStack.current],
+    last: lastCommittedSnapshotRef.current,
+    assets: Array.from(historyAssetRefToSourceRef.current.entries()),
+  }), []);
+
+  const restoreHistory = useCallback((history: CanvasHistoryState) => {
+    if (undoDebounceRef.current) {
+      clearTimeout(undoDebounceRef.current);
+      undoDebounceRef.current = null;
+    }
+    undoStack.current = [...history.undo];
+    redoStack.current = [...history.redo];
+    // The asset sequence counter is never reset, so refs from different
+    // documents can never collide when these maps are swapped.
+    historyAssetRefToSourceRef.current = new Map(history.assets);
+    historyAssetSourceToRefRef.current = new Map(history.assets.map(([ref, source]) => [source, ref]));
+    if (history.last) lastCommittedSnapshotRef.current = history.last;
+    options.onUndoRedoChange(undoStack.current.length > 0, redoStack.current.length > 0);
+  }, [options]);
+
   /* ─── Export (Fixed: Enforces Explicit Snapshot Clipping Parameters) ─── */
   const exportCanvas = useCallback((format: 'png' | 'jpeg', quality: number, multiplier: number): string => {
     const c = canvasRef.current; if (!c) return '';
@@ -5458,6 +5494,8 @@ export function useFabricCanvas(
     // Undo/redo/export
     pushUndoNow, commitChange,
     undo, redo, exportCanvas, getJSON, loadFromJSON,
+    // Per-document history transfer (document tabs)
+    captureHistory, restoreHistory,
     // Canvas ops
     setCanvasSize, setCanvasBackground, setGridOptions,
     // Pan + Zoom

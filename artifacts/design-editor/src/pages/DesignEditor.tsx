@@ -1191,7 +1191,7 @@ export default function DesignEditor({ onExitToHome }: DesignEditorProps = {}) {
           <BrushPanel open={brushActive} onColorChange={handleBrushColorChange} />
 
           {/* The general alignment/nudge sheet is hidden while editing vector nodes. */}
-          {!vectorEditActive && (
+          {!vectorEditActive && state.activePanel === 'nudge' && (
             <div className="absolute bottom-full left-0 right-0 z-50 dock-reset">
               <NudgePanel
                 onNudge={handleNudgeElement}
@@ -1238,7 +1238,7 @@ export default function DesignEditor({ onExitToHome }: DesignEditorProps = {}) {
 
           {/* Corner Radius Tool overlay — compact micro-panel, only shown for rect objects */}
           {state.activePanel === 'radius-tool' && hasSelection && selectedType === 'rect' && !brushActive && !penActive && !vectorEditActive && (
-            <div className="absolute bottom-full left-1/2 z-[9999] mb-2 w-[min(720px,calc(100vw-20px))] -translate-x-1/2">
+            <div className="dock-reset absolute bottom-full left-1/2 z-[9999] mb-2 w-[min(720px,calc(100vw-20px))] -translate-x-1/2">
               <div
                 className="flex w-full items-center gap-2 rounded-2xl border px-2.5 py-2.5"
                 style={{

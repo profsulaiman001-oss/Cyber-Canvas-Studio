@@ -49,14 +49,23 @@ export function hsbToHex(h: number, s: number, b: number): string {
 interface ColorPickerProps {
   value: string;
   onChange: (hex: string) => void;
+  /**
+   * Shows the alpha/transparency slider + percentage input and lets the picker
+   * emit translucent colors. Only the Element Color and Background Color
+   * panels enable this; every other tool picks solid colors and uses its own
+   * dedicated Opacity slider.
+   */
+  showAlpha?: boolean;
 }
 
-export default function ColorPicker({ value, onChange }: ColorPickerProps) {
+export default function ColorPicker({ value, onChange, showAlpha = false }: ColorPickerProps) {
   const opacityInputId = useId();
+  /* Without the alpha slider the picker is strictly solid RGB. */
+  const effAlpha = (a: number) => (showAlpha ? a : 1);
   const [hsb, setHsb] = useState<[number, number, number]>(() => hexToHsb(value));
-  const [alpha, setAlpha] = useState(() => parseColor(value).alpha);
-  const [colorInput, setColorInput] = useState(() => colorToHexInput(parseColor(value)));
-  const [opacityInput, setOpacityInput] = useState(() => String(Math.round(parseColor(value).alpha * 100)));
+  const [alpha, setAlpha] = useState(() => effAlpha(parseColor(value).alpha));
+  const [colorInput, setColorInput] = useState(() => colorToHexInput({ ...parseColor(value), alpha: effAlpha(parseColor(value).alpha) }));
+  const [opacityInput, setOpacityInput] = useState(() => String(Math.round(effAlpha(parseColor(value).alpha) * 100)));
   const pickerRef = useRef<HTMLCanvasElement>(null);
   const hueRef = useRef<HTMLCanvasElement>(null);
   const pickDrag = useRef(false);
@@ -71,13 +80,16 @@ export default function ColorPicker({ value, onChange }: ColorPickerProps) {
   useEffect(() => {
     if (value === lastEmittedRef.current) return;
     const color = parseColor(value);
+    const a = effAlpha(color.alpha);
     setHsb(rgbToHsb(color.red, color.green, color.blue));
-    setAlpha(color.alpha);
-    setColorInput(colorToHexInput(color));
-    setOpacityInput(String(Math.round(color.alpha * 100)));
-  }, [value]);
+    setAlpha(a);
+    setColorInput(colorToHexInput({ ...color, alpha: a }));
+    setOpacityInput(String(Math.round(a * 100)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value, showAlpha]);
 
-  const commit = useCallback((nh: number, ns: number, nb: number, na = alpha) => {
+  const commit = useCallback((nh: number, ns: number, nb: number, rawAlpha = alpha) => {
+    const na = showAlpha ? rawAlpha : 1;
     const [red, green, blue] = hsbToRgb(nh, ns, nb);
     const color = { red, green, blue, alpha: na };
     const formattedColor = formatRgba(color);
@@ -87,7 +99,7 @@ export default function ColorPicker({ value, onChange }: ColorPickerProps) {
     setOpacityInput(String(Math.round(na * 100)));
     lastEmittedRef.current = formattedColor;
     onChangeRef.current(formattedColor);
-  }, [alpha]);
+  }, [alpha, showAlpha]);
 
   /* Draw saturation/brightness square */
   useEffect(() => {
@@ -161,10 +173,11 @@ export default function ColorPicker({ value, onChange }: ColorPickerProps) {
     const trimmed = raw.trim();
     if (!isValidColorInput(trimmed)) return;
     const newHsb = rgbToHsb(color.red, color.green, color.blue);
-    const formattedColor = formatRgba(color);
+    const a = effAlpha(color.alpha);
+    const formattedColor = formatRgba({ ...color, alpha: a });
     setHsb(newHsb);
-    setAlpha(color.alpha);
-    setOpacityInput(String(Math.round(color.alpha * 100)));
+    setAlpha(a);
+    setOpacityInput(String(Math.round(a * 100)));
     lastEmittedRef.current = formattedColor;
     onChangeRef.current(formattedColor);
   };
@@ -175,7 +188,7 @@ export default function ColorPicker({ value, onChange }: ColorPickerProps) {
   };
 
   const [previewRed, previewGreen, previewBlue] = hsbToRgb(h, s, b);
-  const previewColor = `rgba(${previewRed}, ${previewGreen}, ${previewBlue}, ${alpha})`;
+  const previewColor = `rgba(${previewRed}, ${previewGreen}, ${previewBlue}, ${showAlpha ? alpha : 1})`;
   const opacityPercent = Math.round(alpha * 100);
   const commitOpacity = (value: number) => {
     const next = Math.max(0, Math.min(100, Math.round(value)));
@@ -225,7 +238,7 @@ export default function ColorPicker({ value, onChange }: ColorPickerProps) {
           onTouchEnd={() => { hueDrag.current = false; }}
         />
       </div>
-      <div className="space-y-1.5">
+      {showAlpha && <div className="space-y-1.5">
         <div className="flex items-center justify-between">
           <label htmlFor={opacityInputId} className="text-[11px] text-muted-foreground">Opacity</label>
           <div className="flex h-7 items-center rounded-md border border-border bg-black/20 px-1.5">
@@ -275,7 +288,7 @@ export default function ColorPicker({ value, onChange }: ColorPickerProps) {
             data-testid="color-opacity-slider"
           />
         </div>
-      </div>
+      </div>}
       {/* Color preview swatch + hex input */}
       <div className="flex items-center gap-2">
         <div
@@ -292,7 +305,7 @@ export default function ColorPicker({ value, onChange }: ColorPickerProps) {
             onPaste={handleColorInputPaste}
             onBlur={() => {
               const parsed = parseColor(value);
-              setColorInput(colorToHexInput(parsed));
+              setColorInput(colorToHexInput({ ...parsed, alpha: effAlpha(parsed.alpha) }));
             }}
             maxLength={40}
             spellCheck={false}

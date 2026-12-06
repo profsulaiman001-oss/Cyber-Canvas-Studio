@@ -831,7 +831,7 @@ export default function ColorStudioPanel({
           {/* ── Solid mode ── */}
           {fillMode === 'solid' && (
             <>
-              <ColorPicker value={solidColor} onChange={handleSolidChange} />
+              <ColorPicker value={solidColor} onChange={handleSolidChange} showAlpha />
               <ColorHistory
                 history={colorHistory.filter((entry) => entry.kind === 'solid')}
                 label="Recent Colors"
@@ -892,7 +892,7 @@ export default function ColorStudioPanel({
               <p className="text-xs font-semibold text-primary uppercase tracking-wider">
                 Stop {selectedStop + 1} — Color
               </p>
-              <ColorPicker value={currentStopColor} onChange={handleStopColorChange} />
+              <ColorPicker value={currentStopColor} onChange={handleStopColorChange} showAlpha />
               <ColorHistory
                 history={colorHistory.filter((entry) => entry.kind === 'solid')}
                 label="Recent Colors"

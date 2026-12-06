@@ -315,7 +315,7 @@ export default function CanvasBgDialog({
 
           {cfg.type === 'solid' && (
             <>
-              <ColorPicker value={cfg.color} onChange={(color) => preview({ ...cfgRef.current, color }, true)} />
+              <ColorPicker value={cfg.color} onChange={(color) => preview({ ...cfgRef.current, color }, true)} showAlpha />
               <ColorHistory
                 history={colorHistory.filter((entry) => entry.kind === 'solid')}
                 label="Recent Colors"
@@ -387,7 +387,7 @@ export default function CanvasBgDialog({
               <p className="text-xs font-semibold text-primary uppercase tracking-wider">
                 Stop {selectedStop + 1} — Color
               </p>
-              <ColorPicker value={currentStopColor} onChange={handleStopColorChange} />
+              <ColorPicker value={currentStopColor} onChange={handleStopColorChange} showAlpha />
               <ColorHistory
                 history={colorHistory.filter((entry) => entry.kind === 'solid')}
                 label="Recent Colors"

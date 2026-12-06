@@ -186,7 +186,8 @@ export default function DesktopToolPalette({
     ],
     // Inspector panels that used to live on the right dock rail. Text and
     // Vectors already have tools above, so they are not repeated here.
-    DOCK_TABS.filter((tab) => tab.id !== 'text' && tab.id !== 'vectors').map((tab) => ({
+    // Canvas Background lives in the top Image menu on desktop.
+    DOCK_TABS.filter((tab) => tab.id !== 'text' && tab.id !== 'vectors' && tab.id !== 'canvasBg').map((tab) => ({
       id: `panel-${tab.id}`,
       label: tab.label,
       icon: tab.icon,

@@ -223,7 +223,6 @@ export default function DesktopSecondaryToolbar({ controller }: DesktopSecondary
   // Bumped when the canvas changes an object in place (resize / rotate /
   // move) and after clipboard actions, so readouts and enabled states refresh.
   const [, setTick] = useState(0);
-  const bgCommitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const selectionCount = state.selectedObjectIds.length;
   const hasSelection = selectionCount > 0;
@@ -261,10 +260,6 @@ export default function DesktopSecondaryToolbar({ controller }: DesktopSecondary
     // The canvas instance is stable; re-subscribe when the selection changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hasSelection, state.selectedObjectIds, controller.selectedObject]);
-
-  useEffect(() => () => {
-    if (bgCommitTimerRef.current) clearTimeout(bgCommitTimerRef.current);
-  }, []);
 
   const refresh = useCallback(() => setTick((tick) => tick + 1), []);
 
@@ -320,27 +315,6 @@ export default function DesktopSecondaryToolbar({ controller }: DesktopSecondary
     controller.commitChange();
     refresh();
   };
-
-  /* Quick background swatch (nothing selected). */
-  const bg = state.canvasBg;
-  const bgHex = /^#[0-9a-f]{6}$/i.test(bg.color) ? bg.color : '#ffffff';
-  const handleBackgroundChange = (color: string) => {
-    const next = { ...state.canvasBg, type: 'solid' as const, color };
-    dispatch({ type: 'SET_CANVAS_BG', payload: next });
-    controller.setCanvasBackground(next);
-    if (bgCommitTimerRef.current) clearTimeout(bgCommitTimerRef.current);
-    // Dragging the colour picker collapses into a single undo step.
-    bgCommitTimerRef.current = setTimeout(() => {
-      bgCommitTimerRef.current = null;
-      controller.commitChange();
-    }, 350);
-  };
-  const swatchBackground =
-    bg.type === 'transparent'
-      ? 'repeating-conic-gradient(#3a4250 0% 25%, #1b2029 0% 50%) 50% / 8px 8px'
-      : bg.type === 'gradient'
-        ? `linear-gradient(135deg, ${bg.gradientStops.map((stop) => stop.color).join(', ')})`
-        : bgHex;
 
   /* ── context section (right side) ── */
   let context: ReactNode;
@@ -404,39 +378,19 @@ export default function DesktopSecondaryToolbar({ controller }: DesktopSecondary
     );
   } else {
     context = (
-      <>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <button
-              type="button"
-              onClick={() => dispatch({ type: 'TOGGLE_PANEL', payload: 'canvasSize' })}
-              className="h-6 flex-shrink-0 rounded-md px-2 font-mono text-[11px] text-[#c4ccd8] transition-colors hover:bg-white/5 hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#00f2fe]"
-              data-testid="toolbar-artboard-size"
-            >
-              {state.canvasSize.width} × {state.canvasSize.height} px
-            </button>
-          </TooltipTrigger>
-          <TooltipContent side="bottom">Canvas size</TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <label
-              className="relative block h-5 w-5 flex-shrink-0 cursor-pointer overflow-hidden rounded-md border"
-              style={{ borderColor: 'rgba(255,255,255,0.25)', background: swatchBackground }}
-            >
-              <input
-                type="color"
-                aria-label="Canvas background colour"
-                value={bgHex}
-                onChange={(event) => handleBackgroundChange(event.target.value)}
-                className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-                data-testid="toolbar-background-swatch"
-              />
-            </label>
-          </TooltipTrigger>
-          <TooltipContent side="bottom">Canvas background</TooltipContent>
-        </Tooltip>
-      </>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <button
+            type="button"
+            onClick={() => dispatch({ type: 'TOGGLE_PANEL', payload: 'canvasSize' })}
+            className="h-6 flex-shrink-0 rounded-md px-2 font-mono text-[11px] text-[#c4ccd8] transition-colors hover:bg-white/5 hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#00f2fe]"
+            data-testid="toolbar-artboard-size"
+          >
+            {state.canvasSize.width} × {state.canvasSize.height} px
+          </button>
+        </TooltipTrigger>
+        <TooltipContent side="bottom">Canvas size</TooltipContent>
+      </Tooltip>
     );
   }
 

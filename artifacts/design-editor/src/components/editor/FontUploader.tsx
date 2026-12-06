@@ -187,13 +187,14 @@ export default function FontUploader({ disabled = false }: { disabled?: boolean 
       />
       <Button
         type="button"
-        variant="secondary"
-        className="h-8 w-full gap-2 rounded-lg"
+        variant="outline"
+        className="h-9 w-full gap-2 rounded-lg text-xs font-medium hover:bg-[rgba(0,242,254,0.12)] hover:text-[#00F5FF]"
+        style={{ background: 'rgba(0,242,254,0.06)', border: '1px solid rgba(0,242,254,0.35)', color: '#00F5FF' }}
         onClick={handleButtonClick}
         disabled={disabled}
         data-testid="button-upload-font"
       >
-        <Upload size={14} />
+        <Upload size={14} style={{ color: '#00F5FF' }} />
         Upload Font
       </Button>
     </div>

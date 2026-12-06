@@ -320,7 +320,6 @@ export default function TextPanel({ controller }: TextPanelProps) {
         customFonts={state.customFonts}
         data-testid="text-font-picker"
       />
-      <FontUploader />
     </div>
   );
 
@@ -367,6 +366,8 @@ export default function TextPanel({ controller }: TextPanelProps) {
               onClick={handleAddToCanvas}>
               <Plus size={15} />Add to Canvas
             </Button>
+
+            <FontUploader />
 
             <div className="h-2" />
           </div>
@@ -480,6 +481,9 @@ export default function TextPanel({ controller }: TextPanelProps) {
               <ToggleGroupItem value="right" className="h-9 w-9 p-0"><AlignRight size={14} /></ToggleGroupItem>
               <ToggleGroupItem value="justify" className="h-9 w-9 p-0"><AlignJustify size={14} /></ToggleGroupItem>
             </ToggleGroup>
+
+            <Separator />
+            <FontUploader />
 
             <div className="h-2" />
           </div>

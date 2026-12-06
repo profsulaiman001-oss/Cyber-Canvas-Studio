@@ -35,6 +35,8 @@ import KeyboardShortcutsDialog from '@/components/editor/KeyboardShortcutsDialog
 import ContextMenu, { type ContextMenuActions } from '@/components/editor/ContextMenu';
 import { useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts';
 import { useIsDesktop } from '@/hooks/useIsDesktop';
+import { useDocumentTabs } from '@/hooks/useDocumentTabs';
+import DocumentTabBar from '@/components/layout/DocumentTabBar';
 import { useViewportMetrics } from '@/hooks/useViewportMetrics';
 import { useOverlayAnchor } from '@/hooks/useOverlayAnchor';
 import WorkspaceLayout from '@/components/layout/WorkspaceLayout';
@@ -436,6 +438,23 @@ export default function DesignEditor({ onExitToHome }: DesignEditorProps = {}) {
     }
   }, [controller, dispatch, onExitToHome, saveCurrentProject, toast]);
 
+  /* ── Desktop-only multi-canvas document tabs ── */
+  const documentTabs = useDocumentTabs({
+    enabled: isDesktop,
+    controller,
+    currentProjectId,
+    currentProjectIdRef,
+    setCurrentProjectId,
+    saveCurrentProject,
+    onLastTabClosed: onExitToHome ? () => { void handleExitToHome(); } : undefined,
+  });
+
+  // On desktop "New Project" opens a fresh tab instead of replacing the open design.
+  const handleNewProject = useCallback(() => {
+    if (isDesktop) return documentTabs.newTab();
+    return createNewProject();
+  }, [createNewProject, documentTabs.newTab, isDesktop]);
+
   // Android hardware back: close the open surface first, then return Home.
   const backStateRef = useRef({ cropOpen, shortcutsOpen, exitDialogOpen, activePanel: state.activePanel });
   backStateRef.current = { cropOpen, shortcutsOpen, exitDialogOpen, activePanel: state.activePanel };
@@ -827,7 +846,7 @@ export default function DesignEditor({ onExitToHome }: DesignEditorProps = {}) {
     setTool: setActiveTool,
     toggleGrid: toggleGridStudio,
     onSave: saveCurrentProject,
-    onNewProject: createNewProject,
+    onNewProject: handleNewProject,
     onOpenProject: requestProjectManager,
     onQuickExport: handleQuickExport,
     onEyedropper: handleKeyboardEyedropper,
@@ -1368,7 +1387,7 @@ export default function DesignEditor({ onExitToHome }: DesignEditorProps = {}) {
             hasSelection={hasSelection}
             selectedIsText={selectedIsText}
             selectedIsImage={selectedType === 'image'}
-            onNewProject={createNewProject}
+            onNewProject={handleNewProject}
             onOpenProjects={requestProjectManager}
             onGoHome={onExitToHome ? () => { void handleExitToHome(); } : undefined}
             onSaveProject={saveCurrentProject}
@@ -1386,6 +1405,17 @@ export default function DesignEditor({ onExitToHome }: DesignEditorProps = {}) {
           />
         }
         desktopSecondaryToolbar={<DesktopSecondaryToolbar controller={controller} />}
+        desktopDocumentTabs={
+          <DocumentTabBar
+            tabs={documentTabs.tabs}
+            activeId={documentTabs.activeId}
+            busy={documentTabs.busy}
+            canAddTab={documentTabs.canAddTab}
+            onSelect={(id) => { void documentTabs.switchTo(id); }}
+            onClose={(id) => { void documentTabs.closeTab(id); }}
+            onNew={() => { void documentTabs.newTab(); }}
+          />
+        }
         desktopToolPalette={
           <DesktopToolPalette
             penActive={penActive}

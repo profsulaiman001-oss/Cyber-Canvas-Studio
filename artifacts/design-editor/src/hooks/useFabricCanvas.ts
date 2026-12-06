@@ -1315,6 +1315,10 @@ export function useFabricCanvas(
   const multiTapRef = useRef<MultiSelectTap | null>(null);
   const vectorEditObjRef = useRef<FabricObject | null>(null);
   const vectorEditActiveRef = useRef(false);
+  // Set once deactivate/exit logic is defined; lets Fabric handlers registered
+  // early in the hook close the node editor without a forward reference.
+  const exitVectorEditRef = useRef<(opts?: { restoreSelection?: boolean }) => void>(() => {});
+  const vectorExitTapRef = useRef<{ x: number; y: number } | null>(null);
   const vectorDragStartRef = useRef<{
     anchorIdx: number;
     localX: number;
@@ -1413,6 +1417,16 @@ export function useFabricCanvas(
   const syncObjects = useCallback(() => {
     const c = canvasRef.current;
     if (!c) return;
+    // Every delete / undo / redo / reload path ends in syncObjects, so this is
+    // the safety net that guarantees no node handles outlive their path.
+    const editedObj = vectorEditObjRef.current;
+    if (editedObj) {
+      let top: FabricObject = editedObj;
+      while ((top as FabricObject & { group?: FabricObject }).group) {
+        top = (top as FabricObject & { group?: FabricObject }).group as FabricObject;
+      }
+      if (!c.getObjects().includes(top)) exitVectorEditRef.current({ restoreSelection: false });
+    }
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const objs = c.getObjects().filter((o) => !(o as any)._isPenAux && !(o as any)._isAuxLayer);
     lastVisualSignatureRef.current = objs.map(visualSignature).join('||');
@@ -1856,6 +1870,11 @@ export function useFabricCanvas(
     const handleSelect = () => {
       if (isHistoryProcessingRef.current || eyedropperActiveRef.current) return;
       const active = c.getActiveObject();
+      // Selecting any other object ends vector node editing and hands the new
+      // object normal Fabric controls.
+      if (vectorEditActiveRef.current && active && active !== vectorEditObjRef.current) {
+        exitVectorEditRef.current({ restoreSelection: false });
+      }
       if (active) {
         setSelectedObject(active);
         options.onSelectionChange(c.getActiveObjects().map(objId));
@@ -1863,6 +1882,7 @@ export function useFabricCanvas(
     };
     const handleDeselect = () => {
       if (isHistoryProcessingRef.current || eyedropperActiveRef.current) return;
+      if (vectorEditActiveRef.current) exitVectorEditRef.current({ restoreSelection: false });
       setSelectedObject(null);
       options.onSelectionChange([]);
     };
@@ -1878,6 +1898,44 @@ export function useFabricCanvas(
     c.on('object:added', handleChange);
     c.on('object:modified', handleChange);
     c.on('object:removed', handleChange);
+    // Runs even during history restores: a removed path must never keep node
+    // handles, anchors or edit state alive.
+    c.on('object:removed', (e: { target?: FabricObject }) => {
+      const edited = vectorEditObjRef.current;
+      const removed = e.target;
+      if (!edited || !removed) return;
+      const isEdited = removed === edited
+        || (removed.type === 'group'
+          && (removed as FabricObject & { getObjects?: () => FabricObject[] }).getObjects?.().includes(edited));
+      if (isEdited) exitVectorEditRef.current({ restoreSelection: false });
+    });
+
+    // Tapping empty canvas / a non-edited object (without dragging or
+    // pinching) leaves node editing. Pointer-down only arms the tap so pan and
+    // pinch gestures keep the editor open.
+    c.on('mouse:down', (opt) => {
+      vectorExitTapRef.current = null;
+      if (!vectorEditActiveRef.current || penActiveRef.current || panModeRef.current) return;
+      const ev = opt.e as MouseEvent & { touches?: TouchList };
+      if (ev.altKey || (typeof ev.button === 'number' && ev.button > 0)) return;
+      if ((ev.touches?.length ?? 0) > 1) return;
+      const edited = vectorEditObjRef.current;
+      const hit = opt.target as FabricObject | undefined;
+      if (hit && edited && (hit === edited || (hit as FabricObject & { getObjects?: () => FabricObject[] }).getObjects?.().includes(edited))) return;
+      const pt = ev.touches?.[0] ?? ev;
+      vectorExitTapRef.current = { x: pt.clientX, y: pt.clientY };
+    });
+    c.on('mouse:up', (opt) => {
+      const start = vectorExitTapRef.current;
+      vectorExitTapRef.current = null;
+      if (!start || !vectorEditActiveRef.current) return;
+      const ev = opt.e as MouseEvent & { changedTouches?: TouchList };
+      const pt = ev.changedTouches?.[0] ?? ev;
+      if (Number.isFinite(pt.clientX) && Math.hypot(pt.clientX - start.x, pt.clientY - start.y) > 8) return;
+      exitVectorEditRef.current({ restoreSelection: false });
+      c.discardActiveObject();
+      c.requestRenderAll();
+    });
 
     /* ─── Grid + smart alignment snapping ─── */
     c.on('object:moving', (e) => {
@@ -3907,13 +3965,20 @@ export function useFabricCanvas(
 
   const activateVectorEdit = useCallback((obj: FabricObject) => {
     const c = canvasRef.current; if (!c) return;
+    // Leave any previous session cleanly, then drop the Fabric selection while
+    // the edit flag is still off so the resulting selection:cleared does not
+    // immediately close the editor we are about to open.
+    if (vectorEditObjRef.current && vectorEditObjRef.current !== obj) {
+      vectorEditObjRef.current.set({ hasControls: true, hasBorders: true });
+    }
+    vectorEditActiveRef.current = false;
+    c.discardActiveObject();
     vectorEditActiveRef.current = true;
     // Every edit session starts with independent (non-mirrored) handles.
     vectorMirroredNodesRef.current = new Set();
     syncVectorMirroredNodes();
     const activeViewportTransform = [...(c.viewportTransform ?? [1, 0, 0, 1, 0, 0])];
     vectorEditObjRef.current = obj;
-    c.discardActiveObject();
     obj.set({ hasControls: false, hasBorders: false });
     c.requestRenderAll();
     // Initialize vector-node screen coordinates from the camera the main
@@ -3925,23 +3990,68 @@ export function useFabricCanvas(
   // Wire postPenCloseRef so closePenPath (defined earlier) can call activateVectorEdit
   postPenCloseRef.current = activateVectorEdit;
 
-  const deactivateVectorEdit = useCallback(() => {
-    const c = canvasRef.current; if (!c) return;
+  const deactivateVectorEdit = useCallback((opts?: { restoreSelection?: boolean }) => {
+    const restoreSelection = opts?.restoreSelection ?? true;
+    const c = canvasRef.current;
     const obj = vectorEditObjRef.current;
-    if (obj) {
-      obj.set({ hasControls: true, hasBorders: true });
-      c.setActiveObject(obj);
-      c.requestRenderAll();
-    }
+    // Clear every piece of edit state first so selection events fired by the
+    // restore below can never re-enter this function.
     vectorEditObjRef.current = null;
     vectorDragStartRef.current = null;
+    vectorExitTapRef.current = null;
     vectorEditActiveRef.current = false;
     vectorSmoothBaseRef.current = null;
     vectorMirroredNodesRef.current = new Set();
     syncVectorMirroredNodes();
     setVectorAnchors([]);
+    setSelectedVectorAnchorIdx(null);
     setIsVectorEditActive(false);
+    if (!c) return;
+    if (obj) {
+      // Always give the path its normal Fabric controls back.
+      obj.set({ hasControls: true, hasBorders: true });
+      let top: FabricObject = obj;
+      while ((top as FabricObject & { group?: FabricObject }).group) {
+        top = (top as FabricObject & { group?: FabricObject }).group as FabricObject;
+      }
+      const stillOnCanvas = c.getObjects().includes(top);
+      if (restoreSelection && stillOnCanvas) c.setActiveObject(obj);
+    }
+    c.requestRenderAll();
   }, [syncVectorMirroredNodes]);
+
+  exitVectorEditRef.current = deactivateVectorEdit;
+
+  // Clicking the grey workspace around the artboard is "outside" too, but
+  // Fabric never sees it (it only listens on its own canvas element).
+  useEffect(() => {
+    if (!isVectorEditActive) return;
+    let tap: { x: number; y: number } | null = null;
+    const inWorkspaceBackdrop = (t: EventTarget | null) => {
+      const el = t as HTMLElement | null;
+      return !!el?.closest?.('[data-testid="canvas-workspace"]') && !el.closest('[data-canvas-surface]');
+    };
+    const onDown = (e: PointerEvent) => {
+      tap = e.isPrimary && e.button === 0 && inWorkspaceBackdrop(e.target) ? { x: e.clientX, y: e.clientY } : null;
+    };
+    const onUp = (e: PointerEvent) => {
+      const start = tap; tap = null;
+      if (!start || Math.hypot(e.clientX - start.x, e.clientY - start.y) > 8) return;
+      deactivateVectorEdit({ restoreSelection: false });
+      const c = canvasRef.current;
+      c?.discardActiveObject();
+      c?.requestRenderAll();
+    };
+    const onCancel = () => { tap = null; };
+    document.addEventListener('pointerdown', onDown, true);
+    document.addEventListener('pointerup', onUp, true);
+    document.addEventListener('pointercancel', onCancel, true);
+    return () => {
+      document.removeEventListener('pointerdown', onDown, true);
+      document.removeEventListener('pointerup', onUp, true);
+      document.removeEventListener('pointercancel', onCancel, true);
+    };
+  }, [isVectorEditActive, deactivateVectorEdit]);
 
   /** Write a new path to the edited object, re-fit its bounds and refresh the overlay. */
   const commitVectorPath = useCallback((obj: FabricObject, newPath: [string, ...number[]][]) => {
@@ -4778,7 +4888,11 @@ export function useFabricCanvas(
 
   const deleteSelected = useCallback(() => {
     const c = canvasRef.current; if (!c) return;
+    const editedVector = vectorEditObjRef.current;
     const selected = c.getActiveObjects();
+    // While nodes are being edited nothing is "active" in Fabric; Delete then
+    // targets the path being edited (its handles are cleared by object:removed).
+    if (selected.length === 0 && editedVector) selected.push(editedVector);
     if (selected.length === 0) return;
     selected.forEach((o) => c.remove(o));
     c.discardActiveObject(); c.renderAll();
@@ -4915,6 +5029,7 @@ export function useFabricCanvas(
 
   const clearSelection = useCallback(() => {
     const c = canvasRef.current; if (!c) return;
+    if (vectorEditActiveRef.current) exitVectorEditRef.current({ restoreSelection: false });
     c.discardActiveObject();
     c.requestRenderAll();
     setSelectedObject(null);

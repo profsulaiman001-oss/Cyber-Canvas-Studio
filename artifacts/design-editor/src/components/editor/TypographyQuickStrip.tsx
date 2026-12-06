@@ -12,6 +12,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import type { TypographyParameter, TypographyStudioProps } from './TypographyStudio';
 import TypographyStudio from './TypographyStudio';
+import { useDock } from '@/components/layout/DockContext';
 
 interface ParameterConfig {
   key: TypographyParameter;
@@ -40,7 +41,11 @@ function formatValue(value: number, config: ParameterConfig) {
 
 export default function TypographyQuickStrip(props: TypographyQuickStripProps) {
   const [activeParameter, setActiveParameter] = useState<TypographyParameter>(props.defaultParameter || 'fontSize');
-  const [expanded, setExpanded] = useState(false);
+  const [expandedLocal, setExpanded] = useState(false);
+  // Docked panels are permanent inspectors: the studio drawer is always open
+  // and the collapse chevron is hidden (see `data-dock-toggle` in index.css).
+  const { docked } = useDock();
+  const expanded = expandedLocal || docked;
   const activeControl = PARAMETERS.find((parameter) => parameter.key === activeParameter) || PARAMETERS[0];
   const [valueDraft, setValueDraft] = useState(formatValue(props[activeControl.key], activeControl));
   const currentValue = props[activeControl.key];
@@ -60,7 +65,7 @@ export default function TypographyQuickStrip(props: TypographyQuickStripProps) {
   };
 
   return (
-    <div className="absolute bottom-full left-1/2 z-[9999] mb-2 w-[min(720px,calc(100vw-20px))] -translate-x-1/2" data-testid="typography-quick-strip">
+    <div className="dock-reset absolute bottom-full left-1/2 z-[9999] mb-2 w-[min(720px,calc(100vw-20px))] -translate-x-1/2" data-testid="typography-quick-strip">
       <div
         className={`overflow-hidden rounded-2xl transition-all duration-300 ${expanded ? 'mb-2 max-h-[min(72vh,650px)] opacity-100' : 'pointer-events-none max-h-0 opacity-0'}`}
         aria-hidden={!expanded}
@@ -144,6 +149,7 @@ export default function TypographyQuickStrip(props: TypographyQuickStripProps) {
           onClick={() => setExpanded((wasExpanded) => !wasExpanded)}
           aria-expanded={expanded}
           aria-controls="typography-studio"
+          data-dock-toggle="true"
           aria-label={expanded ? 'Collapse typography controls' : 'Expand typography controls'}
           className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-primary transition-colors hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         >

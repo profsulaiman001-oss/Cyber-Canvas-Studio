@@ -25,6 +25,7 @@ import AdjustStudioModal, {
   formatAdjustmentValue,
   type AdjustmentKey,
 } from './AdjustStudioModal';
+import { useDock } from '@/components/layout/DockContext';
 
 interface AdjustPanelProps {
   controller: CanvasController;
@@ -34,7 +35,11 @@ export default function AdjustPanel({ controller }: AdjustPanelProps) {
   const { state } = useEditor();
   const isOpen = state.activePanel === 'adjust';
   const selectedObject = controller.selectedObject;
-  const [expanded, setExpanded] = useState(false);
+  const [expandedLocal, setExpanded] = useState(false);
+  // Docked panels are permanent inspectors: the studio drawer is always open
+  // and the collapse chevron is hidden (see `data-dock-toggle` in index.css).
+  const { docked } = useDock();
+  const expanded = expandedLocal || docked;
   const [activeKey, setActiveKey] = useState<AdjustmentKey>('brightness');
   const [selectorOpen, setSelectorOpen] = useState(false);
   const [adjustments, setAdjustments] = useState<ColorAdjustments>(DEFAULT_COLOR_ADJUSTMENTS);
@@ -90,7 +95,7 @@ export default function AdjustPanel({ controller }: AdjustPanelProps) {
 
   return (
     <div
-      className="absolute bottom-full left-1/2 z-[9999] mb-2 w-[min(720px,calc(100vw-20px))] -translate-x-1/2"
+      className="dock-reset absolute bottom-full left-1/2 z-[9999] mb-2 w-[min(720px,calc(100vw-20px))] -translate-x-1/2"
       data-testid="adjust-panel"
     >
       <AdjustStudioModal
@@ -179,6 +184,7 @@ export default function AdjustPanel({ controller }: AdjustPanelProps) {
           type="button"
           onClick={() => setExpanded((current) => !current)}
           className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-primary transition-colors hover:bg-primary/10"
+          data-dock-toggle="true"
           aria-label={expanded ? 'Collapse adjustments studio' : 'Expand adjustments studio'}
           aria-expanded={expanded}
           data-testid="adjust-studio-toggle"

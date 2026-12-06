@@ -23,7 +23,7 @@ export default function OpacityQuickStrip({ value, onChange, disabled = false }:
 
   return (
     <div
-      className="absolute bottom-full left-1/2 z-[9999] mb-2 w-[min(720px,calc(100vw-20px))] -translate-x-1/2"
+      className="dock-reset absolute bottom-full left-1/2 z-[9999] mb-2 w-[min(720px,calc(100vw-20px))] -translate-x-1/2"
       data-testid="opacity-panel"
     >
       <div

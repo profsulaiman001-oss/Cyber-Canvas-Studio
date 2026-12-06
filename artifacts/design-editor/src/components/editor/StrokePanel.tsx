@@ -17,6 +17,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { useDock } from '@/components/layout/DockContext';
 
 interface StrokePanelProps { controller: CanvasController }
 
@@ -123,7 +124,11 @@ export default function StrokePanel({ controller }: StrokePanelProps) {
   });
 
   const [enabled, setEnabled] = useState(false);
-  const [expanded, setExpanded] = useState(false);
+  const [expandedLocal, setExpanded] = useState(false);
+  // Docked panels are permanent inspectors: the studio drawer is always open
+  // and the collapse chevron is hidden (see `data-dock-toggle` in index.css).
+  const { docked } = useDock();
+  const expanded = expandedLocal || docked;
   const [activeParameter, setActiveParameter] = useState<StrokeParameter>('width');
   // color stores only the opaque RGB — alpha is tracked separately via strokeOpacity
   const [color, setColor] = useState('#000000');
@@ -303,7 +308,8 @@ export default function StrokePanel({ controller }: StrokePanelProps) {
           if (!nextExpanded) setColorOpen(false);
         }}
         className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-primary transition-colors hover:bg-primary/10"
-        aria-label={expanded ? 'Collapse stroke settings' : 'Expand stroke settings'}
+        data-dock-toggle="true"
+          aria-label={expanded ? 'Collapse stroke settings' : 'Expand stroke settings'}
         aria-expanded={expanded}
       >
         {expanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
@@ -316,7 +322,7 @@ export default function StrokePanel({ controller }: StrokePanelProps) {
   return (
     <div
       ref={panelRef}
-      className="absolute bottom-full left-1/2 z-[9999] mb-2 w-[min(720px,calc(100vw-20px))] -translate-x-1/2"
+      className="dock-reset absolute bottom-full left-1/2 z-[9999] mb-2 w-[min(720px,calc(100vw-20px))] -translate-x-1/2"
       data-testid="stroke-panel"
     >
       <div

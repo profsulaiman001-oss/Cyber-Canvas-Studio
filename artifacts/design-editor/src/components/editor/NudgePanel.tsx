@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { useEditor } from '@/store/editorStore';
 import type { AlignType } from '@/hooks/useFabricCanvas';
+import { useDock } from '@/components/layout/DockContext';
 
 interface NudgePanelProps {
   onNudge: (direction: 'up' | 'down' | 'left' | 'right', amount: number) => void;
@@ -39,7 +40,11 @@ export default function NudgePanel({ onNudge, onAlign, onDistribute }: NudgePane
   const { state } = useEditor();
   const isOpen = state.activePanel === 'nudge';
   const [stepIdx, setStepIdx] = useState(1);
-  const [expanded, setExpanded] = useState(false);
+  const [expandedLocal, setExpanded] = useState(false);
+  // Docked panels are permanent inspectors: the studio drawer is always open
+  // and the collapse chevron is hidden (see `data-dock-toggle` in index.css).
+  const { docked } = useDock();
+  const expanded = expandedLocal || docked;
   const nudgeStep = STEPS[stepIdx];
 
   if (!isOpen) return null;
@@ -115,7 +120,8 @@ export default function NudgePanel({ onNudge, onAlign, onDistribute }: NudgePane
             className="ml-auto flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-cyan-400/10 hover:text-cyan-200"
             onClick={() => setExpanded((open) => !open)}
             aria-expanded={expanded}
-            aria-label={expanded ? 'Collapse precision alignment options' : 'Expand precision alignment options'}
+            data-dock-toggle="true"
+          aria-label={expanded ? 'Collapse precision alignment options' : 'Expand precision alignment options'}
           >
             {expanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
           </button>

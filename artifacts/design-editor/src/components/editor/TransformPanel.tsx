@@ -15,6 +15,7 @@ import {
   RotateCw,
   Unlock,
 } from 'lucide-react';
+import { useDock } from '@/components/layout/DockContext';
 
 interface TransformPanelProps {
   controller: CanvasController;
@@ -122,7 +123,11 @@ export default function TransformPanel({ controller }: TransformPanelProps) {
   const isOpen = state.activePanel === 'transform';
   const [activeProperty, setActiveProperty] = useState<TransformProperty>('scale');
   const [selectorOpen, setSelectorOpen] = useState(false);
-  const [expanded, setExpanded] = useState(false);
+  const [expandedLocal, setExpanded] = useState(false);
+  // Docked panels are permanent inspectors: the studio drawer is always open
+  // and the collapse chevron is hidden (see `data-dock-toggle` in index.css).
+  const { docked } = useDock();
+  const expanded = expandedLocal || docked;
   const [aspectLocked, setAspectLocked] = useState(true);
   const [widthInput, setWidthInput] = useState('');
   const [heightInput, setHeightInput] = useState('');
@@ -332,7 +337,7 @@ export default function TransformPanel({ controller }: TransformPanelProps) {
 
   return (
     <div
-      className="absolute bottom-full left-1/2 z-[9999] mb-2 w-[min(680px,calc(100vw-24px))] -translate-x-1/2"
+      className="dock-reset absolute bottom-full left-1/2 z-[9999] mb-2 w-[min(680px,calc(100vw-24px))] -translate-x-1/2"
       data-testid="transform-panel"
     >
       <div
@@ -579,6 +584,7 @@ export default function TransformPanel({ controller }: TransformPanelProps) {
           onClick={() => setExpanded((open) => !open)}
           className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-colors hover:bg-white/10"
           style={{ color: '#00F5FF', background: expanded ? 'rgba(0,245,255,0.12)' : 'rgba(255,255,255,0.05)' }}
+          data-dock-toggle="true"
           aria-label={expanded ? 'Collapse transform controls' : 'Expand transform controls'}
           data-testid="button-toggle-transform-expanded"
         >

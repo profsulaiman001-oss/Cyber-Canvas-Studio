@@ -23,6 +23,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import ShadowSettingsModal, { type ShadowMode } from './ShadowSettingsModal';
+import { useDock } from '@/components/layout/DockContext';
 
 interface ShadowsPanelProps {
   controller: CanvasController;
@@ -132,7 +133,11 @@ export default function ShadowsPanel({ controller }: ShadowsPanelProps) {
   const [activeParameter, setActiveParameter] = useState<ShadowParameter>('blur');
   const [modeMenuOpen, setModeMenuOpen] = useState(false);
   const [parameterMenuOpen, setParameterMenuOpen] = useState(false);
-  const [expanded, setExpanded] = useState(false);
+  const [expandedLocal, setExpanded] = useState(false);
+  // Docked panels are permanent inspectors: the studio drawer is always open
+  // and the collapse chevron is hidden (see `data-dock-toggle` in index.css).
+  const { docked } = useDock();
+  const expanded = expandedLocal || docked;
   const [shadows, setShadows] = useState<Record<ShadowMode, ShadowValues>>({
     drop: EMPTY_SHADOW,
     inner: EMPTY_SHADOW,
@@ -242,7 +247,7 @@ export default function ShadowsPanel({ controller }: ShadowsPanelProps) {
 
   return (
     <div
-      className="absolute bottom-full left-1/2 z-[9999] mb-2 w-[min(720px,calc(100vw-20px))] -translate-x-1/2"
+      className="dock-reset absolute bottom-full left-1/2 z-[9999] mb-2 w-[min(720px,calc(100vw-20px))] -translate-x-1/2"
       data-testid="shadows-panel"
     >
       <ShadowSettingsModal
@@ -395,6 +400,7 @@ export default function ShadowsPanel({ controller }: ShadowsPanelProps) {
           type="button"
           onClick={() => setExpanded((open) => !open)}
           className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-primary transition-colors hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          data-dock-toggle="true"
           aria-label={expanded ? 'Collapse shadow controls' : 'Expand shadow controls'}
           aria-expanded={expanded}
           data-testid="shadow-studio-toggle"

@@ -31,6 +31,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import ColorPicker from './ColorPicker';
 import { usePanelOutsideDismissal } from './usePanelOutsideDismissal';
+import { useDock } from '@/components/layout/DockContext';
 
 interface ThreeDPanelProps {
   controller: CanvasController;
@@ -218,7 +219,11 @@ export default function ThreeDPanel({ controller }: ThreeDPanelProps) {
   const { state } = useEditor();
   const panelRef = useRef<HTMLDivElement>(null);
   const obj = controller.selectedObject;
-  const [expanded, setExpanded] = useState(false);
+  const [expandedLocal, setExpanded] = useState(false);
+  // Docked panels are permanent inspectors: the studio drawer is always open
+  // and the collapse chevron is hidden (see `data-dock-toggle` in index.css).
+  const { docked } = useDock();
+  const expanded = expandedLocal || docked;
   const [activeParam, setActiveParam] = useState<ThreeDParam>('depth');
   const [enabled, setEnabled] = useState(false);
   const [steps, setSteps] = useState(8);
@@ -406,7 +411,7 @@ export default function ThreeDPanel({ controller }: ThreeDPanelProps) {
   if (state.activePanel !== 'threeD') return null;
 
   return (
-    <div ref={panelRef} className="absolute bottom-full left-1/2 z-[9999] mb-2 w-[min(720px,calc(100vw-20px))] -translate-x-1/2" data-testid="threed-panel">
+    <div ref={panelRef} className="dock-reset absolute bottom-full left-1/2 z-[9999] mb-2 w-[min(720px,calc(100vw-20px))] -translate-x-1/2" data-testid="threed-panel">
       <div
         className={`overflow-hidden rounded-2xl transition-all duration-300 ${expanded ? 'mb-2 max-h-[min(72vh,650px)] overflow-y-auto opacity-100' : 'pointer-events-none max-h-0 opacity-0'}`}
         style={{ background: '#11141A', border: expanded ? '1px solid rgba(0,245,255,0.25)' : '1px solid transparent', boxShadow: expanded ? '0 -8px 30px rgba(0,0,0,0.45)' : 'none' }}
@@ -497,7 +502,8 @@ export default function ThreeDPanel({ controller }: ThreeDPanelProps) {
          </div>
         <span className="min-w-[42px] shrink-0 text-right font-mono text-[10px] text-primary">{formatValue(activeControl.value, activeControl.unit)}</span>
         <Switch checked={enabled} onCheckedChange={handleEnabledChange} disabled={!obj} aria-label="Toggle 3D extrusion effect" />
-        <button onClick={() => setExpanded((open) => !open)} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-primary transition-colors hover:bg-primary/10" aria-label={expanded ? 'Collapse 3D extrusion controls' : 'Expand 3D extrusion controls'}>
+        <button onClick={() => setExpanded((open) => !open)} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-primary transition-colors hover:bg-primary/10" data-dock-toggle="true"
+          aria-label={expanded ? 'Collapse 3D extrusion controls' : 'Expand 3D extrusion controls'}>
           {expanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
         </button>
       </div>

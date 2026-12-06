@@ -22,6 +22,7 @@ import {
 import { useEditor } from '@/store/editorStore';
 import type { BrushPreset } from '@/hooks/useFabricCanvas';
 import ColorPicker from './ColorPicker';
+import { useDock } from '@/components/layout/DockContext';
 
 interface BrushPanelProps {
   open: boolean;
@@ -39,7 +40,11 @@ const PRESETS: { id: BrushPreset; label: string; icon: LucideIcon; description: 
 export default function BrushPanel({ open, onColorChange }: BrushPanelProps) {
   const { state, dispatch } = useEditor();
   const [activeParameter, setActiveParameter] = useState<BrushParameter>('size');
-  const [expanded, setExpanded] = useState(false);
+  const [expandedLocal, setExpanded] = useState(false);
+  // Docked panels are permanent inspectors: the studio drawer is always open
+  // and the collapse chevron is hidden (see `data-dock-toggle` in index.css).
+  const { docked } = useDock();
+  const expanded = expandedLocal || docked;
   const activePreset = PRESETS.find((preset) => preset.id === state.brushPreset) ?? PRESETS[0];
   const ActivePresetIcon = activePreset.icon;
   const parameterValue = activeParameter === 'size'
@@ -64,7 +69,7 @@ export default function BrushPanel({ open, onColorChange }: BrushPanelProps) {
 
   return (
     <div
-      className="absolute bottom-full left-1/2 z-[9999] mb-2 w-[min(420px,calc(100vw-16px))] -translate-x-1/2"
+      className="dock-reset absolute bottom-full left-1/2 z-[9999] mb-2 w-[min(420px,calc(100vw-16px))] -translate-x-1/2"
       data-testid="brush-panel"
     >
       <div
@@ -215,6 +220,7 @@ export default function BrushPanel({ open, onColorChange }: BrushPanelProps) {
           type="button"
           onClick={() => setExpanded((value) => !value)}
           className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-primary transition-colors hover:bg-primary/10"
+          data-dock-toggle="true"
           aria-label={expanded ? 'Collapse Brush Studio drawer' : 'Expand Brush Studio drawer'}
           aria-expanded={expanded}
           data-testid="brush-studio-toggle"

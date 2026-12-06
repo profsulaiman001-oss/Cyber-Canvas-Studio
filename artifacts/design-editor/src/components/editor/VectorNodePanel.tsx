@@ -31,6 +31,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { useDock } from '@/components/layout/DockContext';
 
 type VectorParameter = 'point' | 'nudge' | 'addDelete' | 'smooth' | 'pen';
 
@@ -100,7 +101,11 @@ export default function VectorNodePanel({
   onReactivatePen,
 }: VectorNodePanelProps) {
   const [activeParameter, setActiveParameter] = useState<VectorParameter>('point');
-  const [expanded, setExpanded] = useState(false);
+  const [expandedLocal, setExpanded] = useState(false);
+  // Docked panels are permanent inspectors: the studio drawer is always open
+  // and the collapse chevron is hidden (see `data-dock-toggle` in index.css).
+  const { docked } = useDock();
+  const expanded = expandedLocal || docked;
   const anchorOnlyList = vectorAnchors.filter((anchor) => anchor.kind === 'anchor');
   const totalAnchors = anchorOnlyList.length;
   const selectedAnchor = selectedAnchorIdx === null ? null : anchorOnlyList[selectedAnchorIdx] ?? null;
@@ -147,7 +152,7 @@ export default function VectorNodePanel({
 
   return (
     <div
-      className="absolute bottom-full left-1/2 z-[9999] mb-2 w-[min(720px,calc(100vw-20px))] -translate-x-1/2"
+      className="dock-reset absolute bottom-full left-1/2 z-[9999] mb-2 w-[min(720px,calc(100vw-20px))] -translate-x-1/2"
       data-testid="vector-node-toolbar"
     >
       <div
@@ -438,6 +443,7 @@ export default function VectorNodePanel({
           type="button"
           onClick={() => setExpanded((open) => !open)}
           className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-primary transition-colors hover:bg-primary/10"
+          data-dock-toggle="true"
           aria-label={expanded ? 'Collapse vector node controls' : 'Expand vector node controls'}
           aria-expanded={expanded}
           data-testid="button-toggle-vector-drawer"

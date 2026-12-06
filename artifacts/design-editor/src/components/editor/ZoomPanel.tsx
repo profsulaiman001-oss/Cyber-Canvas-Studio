@@ -19,6 +19,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { useDock } from '@/components/layout/DockContext';
 
 interface ZoomPanelProps {
   controller: CanvasController;
@@ -36,7 +37,11 @@ const EXTRA_PRESETS = [
 
 export default function ZoomPanel({ controller }: ZoomPanelProps) {
   const { state, dispatch } = useEditor();
-  const [expanded, setExpanded] = useState(false);
+  const [expandedLocal, setExpanded] = useState(false);
+  // Docked panels are permanent inspectors: the studio drawer is always open
+  // and the collapse chevron is hidden (see `data-dock-toggle` in index.css).
+  const { docked } = useDock();
+  const expanded = expandedLocal || docked;
   const zoomPercent = Math.round(controller.zoom * 100);
   const isOpen = state.activePanel === 'zoom';
   const panEnabled = state.activeTool === 'pan';
@@ -54,7 +59,7 @@ export default function ZoomPanel({ controller }: ZoomPanelProps) {
 
   return (
     <div
-      className="absolute bottom-full left-1/2 z-[9999] mb-2 flex w-[min(720px,calc(100vw-20px))] -translate-x-1/2 flex-col"
+      className="dock-reset absolute bottom-full left-1/2 z-[9999] mb-2 flex w-[min(720px,calc(100vw-20px))] -translate-x-1/2 flex-col"
       data-testid="zoom-panel"
     >
       <div
@@ -219,6 +224,7 @@ export default function ZoomPanel({ controller }: ZoomPanelProps) {
           type="button"
           onClick={() => setExpanded((open) => !open)}
           className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-primary transition-colors hover:bg-primary/10"
+          data-dock-toggle="true"
           aria-label={expanded ? 'Collapse zoom controls' : 'Expand zoom controls'}
           aria-expanded={expanded}
           data-testid="zoom-expand-toggle"

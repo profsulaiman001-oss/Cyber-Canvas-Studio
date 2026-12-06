@@ -11,6 +11,7 @@ import { CanvasController } from '@/hooks/useFabricCanvas';
 import { useToast } from '@/hooks/use-toast';
 import { Capacitor } from '@capacitor/core';
 import { Download, ImageDown } from 'lucide-react';
+import { loadAppSettings } from '@/lib/appSettings';
 
 interface ExportDialogProps {
   controller: CanvasController;
@@ -21,9 +22,10 @@ export default function ExportDialog({ controller }: ExportDialogProps) {
   const { toast } = useToast();
   const isOpen = state.activePanel === 'export';
 
-  const [format, setFormat] = useState<'png' | 'jpeg'>('png');
-  const [quality, setQuality] = useState(95);
-  const [scalePreset, setScalePreset] = useState('2');
+  // Defaults come from Home → Settings (localStorage); the dialog can still override them per export.
+  const [format, setFormat] = useState<'png' | 'jpeg'>(() => loadAppSettings().exportFormat);
+  const [quality, setQuality] = useState(() => loadAppSettings().exportQuality);
+  const [scalePreset, setScalePreset] = useState<string>(() => loadAppSettings().exportScale);
   const [customScale, setCustomScale] = useState('2');
   const [isSaving, setIsSaving] = useState(false);
 

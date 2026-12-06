@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import {
   AlignCenter,
   ClipboardPaste,
+  ChevronLeft,
   Copy,
   Grid3x3,
   LayoutTemplate,
@@ -23,6 +24,8 @@ interface TopBarProps {
   onCopy: () => void;
   onPaste: () => void;
   onOpenProjects?: () => void;
+  /** Save and return to the Home screen. Button is hidden when omitted. */
+  onGoHome?: () => void;
   gridSettingsOpen: boolean;
   onGridSettingsOpenChange: (open: boolean) => void;
 }
@@ -33,6 +36,7 @@ export default function TopBar({
   onCopy,
   onPaste,
   onOpenProjects,
+  onGoHome,
   gridSettingsOpen,
   onGridSettingsOpenChange,
 }: TopBarProps) {
@@ -72,6 +76,23 @@ export default function TopBar({
       data-testid="top-bar"
     >
       <div className="flex items-center px-1 shrink-0">
+        {onGoHome && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8 shrink-0"
+                onClick={onGoHome}
+                aria-label="Back to Home"
+                data-testid="button-go-home"
+              >
+                <ChevronLeft size={20} />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Home</TooltipContent>
+          </Tooltip>
+        )}
         <Tooltip>
           <TooltipTrigger asChild>
             <Button

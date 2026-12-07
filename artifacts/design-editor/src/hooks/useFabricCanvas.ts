@@ -36,6 +36,19 @@ import { describeNodeSmoothness, smoothNode, type PathCommand } from '@/lib/vect
 import { getCardinalAngleSnap, resolveAxisSnap, type SnapAxisLock } from '@/lib/snapEngine';
 import type { CornerRadiusValues } from '@/types/canvas';
 import {
+  buildMockupFrame,
+  clearMockupImage,
+  drawMockupDropHighlight,
+  ensureDurableImageElement,
+  findMockupFrameForImage,
+  getMockupState,
+  isMockupFrame,
+  setMockupImage,
+  updateMockupImage,
+  type MockupLayoutPatch,
+} from '@/lib/mockupFrames';
+import { getMockupDef, type MockupId } from '@/data/mockupLibrary';
+import {
   blendModeToCompositeOp,
   DEFAULT_TEXTURE_BLEND,
   DEFAULT_TEXTURE_SCALE,
@@ -529,6 +542,9 @@ const EXTRA_PROPS = [
   '_adjustments',
   '_isPenAux',
   '_isAuxLayer',
+  // Mockup frames: frame state on the group, role on every child part/image.
+  '_mockup',
+  '_mockupRole',
 ];
 export const FABRIC_EDITOR_CLONE_PROPS = EXTRA_PROPS;
 function autoLayerName(obj: FabricObject, kind = obj.type): string {
@@ -1313,6 +1329,8 @@ export function useFabricCanvas(
   const panModeRef = useRef(false);
   const selectionModeRef = useRef<SelectionMode>('single');
   const multiTapRef = useRef<MultiSelectTap | null>(null);
+  /** Mockup frame currently highlighted while an image is dragged over it. */
+  const mockupDropTargetRef = useRef<Group | null>(null);
   const vectorEditObjRef = useRef<FabricObject | null>(null);
   const vectorEditActiveRef = useRef(false);
   // Set once deactivate/exit logic is defined; lets Fabric handlers registered
@@ -2057,6 +2075,54 @@ export function useFabricCanvas(
         showTransformHud(t, point.x, point.y);
       }
     });
+    /* ─── Mockup frames: uniform scaling, drag-over highlight, drop-to-fill ─── */
+    c.on('object:scaling', (e) => {
+      const t = e.target;
+      if (!t || !isMockupFrame(t)) return;
+      // Keep the frame (and the image inside it) undistorted.
+      const corner = (e as unknown as { transform?: { corner?: string } }).transform?.corner;
+      if (corner === 'mt' || corner === 'mb') t.set('scaleX', t.scaleY ?? 1);
+      else t.set('scaleY', t.scaleX ?? 1);
+    });
+    c.on('mouse:down', () => { mockupDropTargetRef.current = null; });
+    c.on('object:moving', (e) => {
+      if (isHistoryProcessingRef.current) return;
+      const t = e.target;
+      const next = t && t.type === 'image' ? findMockupFrameForImage(c, t) : null;
+      if (next !== mockupDropTargetRef.current) {
+        mockupDropTargetRef.current = next;
+        c.requestRenderAll();
+      }
+    });
+    c.on('after:render', (e: { ctx?: CanvasRenderingContext2D }) => {
+      const frame = mockupDropTargetRef.current;
+      if (frame && e.ctx) drawMockupDropHighlight(e.ctx, c, frame);
+    });
+    c.on('mouse:up', () => {
+      if (mockupDropTargetRef.current) {
+        mockupDropTargetRef.current = null;
+        c.requestRenderAll();
+      }
+    });
+    c.on('object:modified', (e) => {
+      const frame = mockupDropTargetRef.current;
+      const dragged = e.target;
+      mockupDropTargetRef.current = null;
+      if (!frame || !dragged || dragged.type !== 'image' || isHistoryProcessingRef.current) return;
+      const name = (dragged as FabricObject & { _sourceName?: string })._sourceName;
+      const source = (dragged as FabricImage).getElement() as HTMLImageElement | HTMLCanvasElement;
+      void ensureDurableImageElement(source).then((el) => {
+        if (!c.getObjects().includes(dragged) || !c.getObjects().includes(frame)) return;
+        c.discardActiveObject();
+        if (!setMockupImage(frame, el, name)) { c.requestRenderAll(); return; }
+        c.remove(dragged);
+        c.setActiveObject(frame);
+        c.requestRenderAll();
+        syncObjects();
+        scheduleHistoryCommit();
+      });
+    });
+
     c.on('object:rotating', (e) => {
       const t = e.target;
       if (!t) return;
@@ -5623,6 +5689,62 @@ export function useFabricCanvas(
     syncObjects();
   }, [pushUndo, syncObjects]);
 
+  /* ─── Mockup frames ─── */
+  const addMockupFrame = useCallback((id: MockupId) => {
+    const c = canvasRef.current; if (!c) return;
+    const def = getMockupDef(id);
+    const group = buildMockupFrame(id);
+    if (!def || !group) return;
+    const { cx, cy } = getCenter();
+    const k = Math.min(
+      (designWidth.current * 0.62) / def.width,
+      (designHeight.current * 0.62) / def.height,
+      2.5,
+    );
+    group.scale(k);
+    group.setCoords();
+    centerObjectAt(group, cx, cy);
+    tagObj(group, 'group');
+    const meta = group as FabricObject & { _name: string; _isCustomName: boolean };
+    meta._name = def.name;
+    meta._isCustomName = true;
+    c.add(group); c.setActiveObject(group); c.renderAll();
+  }, [getCenter]);
+
+  const getMockupInfo = useCallback(() => getMockupState(canvasRef.current?.getActiveObject()), []);
+
+  const placeMockupImageFromFile = useCallback(async (file: File, target?: FabricObject): Promise<boolean> => {
+    const c = canvasRef.current; if (!c) return false;
+    const frame = target ?? c.getActiveObject();
+    if (!isMockupFrame(frame)) return false;
+    const element = await loadLocalImage(file);
+    if (!c.getObjects().includes(frame)) return false;
+    const ok = setMockupImage(frame, element, file.name);
+    if (!ok) return false;
+    c.requestRenderAll();
+    syncObjects();
+    scheduleHistoryCommit();
+    return true;
+  }, [scheduleHistoryCommit, syncObjects]);
+
+  /** `commit: false` while a slider is dragging; commit once on release. */
+  const updateMockupImageLayout = useCallback((patch: MockupLayoutPatch, commit = true) => {
+    const c = canvasRef.current; if (!c) return;
+    const frame = c.getActiveObject();
+    if (!isMockupFrame(frame) || !updateMockupImage(frame, patch)) return;
+    c.requestRenderAll();
+    if (commit) { syncObjects(); scheduleHistoryCommit(); }
+  }, [scheduleHistoryCommit, syncObjects]);
+
+  const clearMockupFrameImage = useCallback(() => {
+    const c = canvasRef.current; if (!c) return;
+    const frame = c.getActiveObject();
+    if (!isMockupFrame(frame) || !clearMockupImage(frame)) return;
+    c.requestRenderAll();
+    syncObjects();
+    scheduleHistoryCommit();
+  }, [scheduleHistoryCommit, syncObjects]);
+
   const getCanvas = () => canvasRef.current;
 
   return {
@@ -5684,6 +5806,8 @@ export function useFabricCanvas(
     addVectorNodeAfter, deleteSelectedVectorNode, nudgeSelectedVectorNode,
     vectorMirroredNodes, setSelectedVectorNodeMirrored, setSelectedVectorNodePosition, setSelectedVectorNodeCurveType,
     selectedVectorNodeSmooth, setSelectedVectorNodeSmoothness, commitSelectedVectorNodeSmoothness,
+    // Mockup frames
+    addMockupFrame, getMockupInfo, placeMockupImageFromFile, updateMockupImageLayout, clearMockupFrameImage,
     // Util
     syncObjects, fitToContainer,
   };

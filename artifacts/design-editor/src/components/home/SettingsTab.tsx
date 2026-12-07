@@ -199,7 +199,7 @@ export default function SettingsTab({ settings, onUpdate, onReset, projects, onP
           <Segmented
             label="Export format"
             value={settings.exportFormat}
-            options={[{ value: 'png', label: 'PNG' }, { value: 'jpeg', label: 'JPEG' }]}
+            options={[{ value: 'png', label: 'PNG' }, { value: 'jpeg', label: 'JPEG' }, { value: 'webp', label: 'WEBP' }, { value: 'svg', label: 'SVG' }, { value: 'pdf', label: 'PDF' }]}
             onChange={(v) => onUpdate({ exportFormat: v })}
           />
         </Row>
@@ -207,23 +207,23 @@ export default function SettingsTab({ settings, onUpdate, onReset, projects, onP
           <Segmented<ExportScale>
             label="Export scale"
             value={settings.exportScale}
-            options={[{ value: '1', label: '1×' }, { value: '2', label: '2×' }, { value: '3', label: '3×' }]}
+            options={[{ value: '1', label: '1×' }, { value: '2', label: '2×' }, { value: '3', label: '3×' }, { value: '4', label: '4×' }]}
             onChange={(v) => onUpdate({ exportScale: v })}
           />
         </Row>
-        {settings.exportFormat === 'jpeg' && (
+        {(settings.exportFormat === 'jpeg' || settings.exportFormat === 'webp') && (
           <div>
             <div className="mb-2 flex items-center justify-between">
-              <p className="text-sm text-foreground">JPEG quality</p>
+              <p className="text-sm text-foreground">{settings.exportFormat === 'webp' ? 'WEBP' : 'JPEG'} quality</p>
               <span className="text-xs tabular-nums" style={{ color: HOME_COLORS.accent }}>{settings.exportQuality}%</span>
             </div>
             <Slider
               value={[settings.exportQuality]}
-              min={10}
+              min={1}
               max={100}
-              step={5}
+              step={1}
               onValueChange={([v]) => onUpdate({ exportQuality: v })}
-              aria-label="JPEG quality"
+              aria-label="Export quality"
             />
           </div>
         )}

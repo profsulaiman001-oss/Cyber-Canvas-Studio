@@ -9,6 +9,7 @@ import BottomToolbar from '@/components/editor/BottomToolbar';
 import LayersPanel from '@/components/editor/LayersPanel';
 import PropertiesPanel from '@/components/editor/PropertiesPanel';
 import AddElementSheet from '@/components/editor/AddElementSheet';
+import MockupFrameControls from '@/components/editor/MockupFrameControls';
 import ExportDialog from '@/components/editor/ExportDialog';
 import CanvasSizeDialog from '@/components/editor/CanvasSizeDialog';
 import ProjectManager from '@/components/editor/ProjectManager';
@@ -581,6 +582,8 @@ export default function DesignEditor({ onExitToHome }: DesignEditorProps = {}) {
   const hasSelection = state.selectedObjectIds.length > 0;
   const selectedType = controller.selectedObject?.type || '';
   const selectedIsText = ['i-text', 'text', 'textbox'].includes(selectedType);
+  const selectedIsMockup = controller.selectedObject?.type === 'group'
+    && !!(controller.selectedObject as unknown as { _mockup?: unknown })._mockup;
 
   const handlePenCancel = useCallback(() => {
     controller.cancelPenTool();
@@ -813,6 +816,11 @@ export default function DesignEditor({ onExitToHome }: DesignEditorProps = {}) {
     if (current.activePanel === null) dispatch({ type: 'TOGGLE_PANEL', payload: 'layers' });
     if (!current.showRulers) dispatch({ type: 'TOGGLE_RULERS' });
   }, [isDesktop, dispatch]);
+
+  // Selecting a mockup frame reveals a collapsed dock so its controls are visible.
+  useEffect(() => {
+    if (isDesktop && selectedIsMockup) setDockOpen(true);
+  }, [isDesktop, selectedIsMockup]);
 
   // Opening any panel (from a tool, menu or shortcut) reveals a collapsed dock.
   useEffect(() => {
@@ -1243,6 +1251,13 @@ export default function DesignEditor({ onExitToHome }: DesignEditorProps = {}) {
           )}
 
           <ZoomPanel controller={controller} />
+
+          {/* Mockup frame controls — only for a selected mockup frame and no other tray open */}
+          {selectedIsMockup && !brushActive && !penActive && !vectorEditActive
+            && (state.activePanel === null
+              || (isDesktop && (state.activePanel === 'layers' || state.activePanel === 'properties'))) && (
+            <MockupFrameControls controller={controller} />
+          )}
 
           {/* Opacity quick-strip — single-value capsule matching the 3D quick-strip */}
           {state.activePanel === 'opacity-tool' && hasSelection && !brushActive && !penActive && !vectorEditActive && (

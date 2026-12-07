@@ -3,10 +3,8 @@ import {
   Crop,
   GitBranch,
   Hand,
-  ImagePlus,
   MousePointer2,
   Paintbrush,
-  PenTool,
   Pipette,
   Plus,
   Type,
@@ -22,11 +20,9 @@ interface DesktopToolPaletteProps {
   brushActive: boolean;
   panActive: boolean;
   eyedropperActive: boolean;
-  onPenStart: () => void;
   onPenCancel: () => void;
   onEyedropper: () => void;
   onCrop: () => void;
-  onImportImages: () => void;
   hasSelection: boolean;
   selectedIsText: boolean;
   /** Opens (or toggles) a dock panel exactly like the mobile toolbar does. */
@@ -46,6 +42,9 @@ interface PaletteTool {
 
 const ACCENT = '#00F5FF';
 
+/** Dock tabs that are not repeated on the desktop left rail (available elsewhere). */
+const DESKTOP_RAIL_HIDDEN_TABS: DockTabId[] = ['text', 'vectors', 'canvasBg', 'alignment', 'adjust'];
+
 /**
  * Left two-column (grid-cols-2) tool palette for the desktop studio layout.
  *
@@ -57,11 +56,9 @@ export default function DesktopToolPalette({
   brushActive,
   panActive,
   eyedropperActive,
-  onPenStart,
   onPenCancel,
   onEyedropper,
   onCrop,
-  onImportImages,
   hasSelection,
   selectedIsText,
   onSelectPanel,
@@ -111,8 +108,6 @@ export default function DesktopToolPalette({
           dispatch({ type: 'TOGGLE_PANEL', payload: 'zoom' });
         }),
       },
-    ],
-    [
       {
         id: 'add',
         label: 'Add Shape',
@@ -120,6 +115,8 @@ export default function DesktopToolPalette({
         active: state.activePanel === 'add',
         onClick: run(() => dispatch({ type: 'TOGGLE_PANEL', payload: 'add' })),
       },
+    ],
+    [
       {
         id: 'vectors',
         label: 'Vector Shapes',
@@ -128,24 +125,12 @@ export default function DesktopToolPalette({
         onClick: run(() => dispatch({ type: 'TOGGLE_PANEL', payload: 'vectors' })),
       },
       {
-        id: 'pen',
-        label: 'Pen',
-        icon: <PenTool size={18} />,
-        active: penActive,
-        onClick: () => {
-          if (penActive) onPenCancel();
-          else onPenStart();
-        },
-      },
-      {
         id: 'text',
         label: 'Text',
         icon: <Type size={18} />,
         active: state.activePanel === 'text',
         onClick: run(() => dispatch({ type: 'TOGGLE_PANEL', payload: 'text' })),
       },
-    ],
-    [
       {
         id: 'brush',
         label: 'Brush',
@@ -161,6 +146,8 @@ export default function DesktopToolPalette({
         active: eyedropperActive,
         onClick: onEyedropper,
       },
+    ],
+    [
       {
         id: 'crop',
         label: 'Crop',
@@ -168,18 +155,11 @@ export default function DesktopToolPalette({
         active: false,
         onClick: onCrop,
       },
-      {
-        id: 'photos',
-        label: 'Import Images',
-        icon: <ImagePlus size={18} />,
-        active: false,
-        onClick: onImportImages,
-      },
-    ],
     // Inspector panels that used to live on the right dock rail. Text and
     // Vectors already have tools above, so they are not repeated here.
     // Canvas Background and Canvas Size live in the top Image menu on desktop.
-    DOCK_TABS.filter((tab) => tab.id !== 'text' && tab.id !== 'vectors' && tab.id !== 'canvasBg').map((tab) => ({
+    // Align & Position lives on the horizontal toolbar, and Adjust in the Image menu.
+    ...DOCK_TABS.filter((tab) => !DESKTOP_RAIL_HIDDEN_TABS.includes(tab.id)).map((tab) => ({
       id: `panel-${tab.id}`,
       label: tab.label,
       icon: tab.icon,
@@ -187,6 +167,7 @@ export default function DesktopToolPalette({
       disabled: (!!tab.needsSelection && !hasSelection) || (!!tab.needsText && !selectedIsText),
       onClick: () => onSelectPanel(tab.id),
     })),
+    ],
   ];
 
   return (

@@ -8,6 +8,7 @@ import {
 import { useEditor, ActivePanel } from '@/store/editorStore';
 import SelectionQuickStrip from '@/components/editor/SelectionQuickStrip';
 import { usePersistentScrollLeft } from '@/hooks/usePersistentScrollLeft';
+import PerspectiveIcon from '@/components/icons/PerspectiveIcon';
 
 const SELECT_LONG_PRESS_MS = 450;
 
@@ -255,6 +256,14 @@ export default function BottomToolbar({
       label: 'Transform',
       action: () => dispatch({ type: 'TOGGLE_PANEL', payload: 'transform' }),
       disabled: !hasSelection,
+    },
+    {
+      id: 'perspective',
+      icon: <PerspectiveIcon size={22} />,
+      label: 'Perspective',
+      action: () => dispatch({ type: 'TOGGLE_PANEL', payload: 'perspective' }),
+      disabled: !hasSelection,
+      accent: '#00F5FF',
     },
     {
       id: 'nudge',

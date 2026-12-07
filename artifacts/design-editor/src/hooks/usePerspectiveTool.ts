@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { FabricObject } from 'fabric';
 import { useEditor } from '@/store/editorStore';
+import { useToast } from '@/hooks/use-toast';
 import type { CanvasController } from '@/hooks/useFabricCanvas';
 import {
   PerspectiveSession,
@@ -11,7 +13,7 @@ import type { PerspectiveAdjust, PerspectiveMode } from '@/lib/perspectiveMath';
 /** Tools that take over the canvas pointer; Pan / Zoom / Select may coexist with the cage. */
 const INTERRUPTING_TOOLS = ['pen', 'brush', '3d'];
 
-export type PerspectiveAvailability = 'ready' | 'no-selection' | 'unsupported';
+export type PerspectiveAvailability = 'ready' | 'no-selection' | 'unsupported' | 'failed';
 
 export interface PerspectiveTool {
   availability: PerspectiveAvailability;
@@ -24,6 +26,11 @@ export interface PerspectiveTool {
   reset: () => void;
   apply: () => Promise<void>;
   cancel: () => void;
+  /**
+   * Emergency exit used by the error boundary and every guard: tears the
+   * session down, restores the original object, closes the panel.
+   */
+  fail: (message?: string) => void;
 }
 
 /**
@@ -32,93 +39,170 @@ export interface PerspectiveTool {
  * the mobile tray. The cage exists only while the Perspective panel is open,
  * one eligible object is selected, no blocking dialog is open and no
  * pointer-owning tool (pen / brush / 3D) is active.
+ *
+ * Safety rules (these are what keep the editor from ever going black):
+ *  - the heavy snapshot is taken one frame AFTER the panel has painted, never
+ *    inside React's commit phase;
+ *  - every session call is wrapped: an exception ends the session, restores the
+ *    original object and closes the panel instead of unmounting the editor;
+ *  - a failed start is remembered per object so it can never retry in a loop.
  */
 export function usePerspectiveTool(controller: CanvasController, suspended: boolean): PerspectiveTool {
   const { state, dispatch } = useEditor();
+  const { toast } = useToast();
   const [ui, setUi] = useState<PerspectiveUiState | null>(null);
+  const [failedTarget, setFailedTarget] = useState<FabricObject | null>(null);
   const sessionRef = useRef<PerspectiveSession | null>(null);
   const controllerRef = useRef(controller);
   controllerRef.current = controller;
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
 
   const panelOpen = state.activePanel === 'perspective';
   const interrupted = INTERRUPTING_TOOLS.includes(state.activeTool);
   const selected = controller.selectedObject;
   const eligible = isPerspectiveEligible(selected);
-  const wantActive = panelOpen && !suspended && !interrupted && eligible;
+  const failed = !!selected && failedTarget === selected;
+  const wantActive = panelOpen && !suspended && !interrupted && eligible && !failed;
+
+  const notify = useCallback((description: string) => {
+    try {
+      toastRef.current({ title: 'Perspective', description, variant: 'destructive' });
+    } catch { /* a toast must never be able to throw */ }
+  }, []);
+
+  const destroySession = useCallback(() => {
+    const s = sessionRef.current;
+    sessionRef.current = null;
+    if (s) {
+      try { s.destroy(); } catch (error) { console.error('[perspective] destroy failed', error); }
+    }
+    setUi(null);
+  }, []);
+
+  const fail = useCallback((message?: string) => {
+    destroySession();
+    dispatch({ type: 'CLOSE_PANEL' });
+    if (message) notify(message);
+  }, [destroySession, dispatch, notify]);
 
   // A pen / brush / 3D tool starting closes the panel (tool switch = exit).
   useEffect(() => {
     if (panelOpen && interrupted) dispatch({ type: 'CLOSE_PANEL' });
   }, [panelOpen, interrupted, dispatch]);
 
+  // Re-opening the tool always gets a fresh attempt.
+  useEffect(() => {
+    if (!panelOpen) setFailedTarget(null);
+  }, [panelOpen]);
+
   useEffect(() => {
     const existing = sessionRef.current;
     if (!wantActive || !selected) {
-      if (existing) {
-        sessionRef.current = null;
-        existing.destroy();
-        setUi(null);
-      }
+      if (existing) destroySession();
       return;
     }
     if (existing && existing.target === selected) return;
-    if (existing) {
-      sessionRef.current = null;
-      existing.destroy();
-    }
-    const canvas = controllerRef.current.getCanvas();
-    if (!canvas) return;
-    const session = PerspectiveSession.start(canvas, selected, {
-      onChange: (next) => { if (sessionRef.current === session) setUi(next); },
-      onEnd: (reason) => {
-        if (sessionRef.current === session) {
-          sessionRef.current = null;
-          setUi(null);
-        }
-        if (reason === 'applied') {
-          // Done: close the panel so the fresh image is not re-caged at once.
-          dispatch({ type: 'CLOSE_PANEL' });
-        }
-      },
-      commit: () => {
-        controllerRef.current.pushUndoNow();
-        controllerRef.current.syncObjects();
-      },
+    if (existing) destroySession();
+
+    let cancelled = false;
+    const target = selected;
+    const frame = requestAnimationFrame(() => {
+      if (cancelled) return;
+      const canvas = controllerRef.current.getCanvas();
+      if (!canvas || !canvas.getObjects().includes(target)) return;
+
+      let session: PerspectiveSession | null = null;
+      try {
+        session = PerspectiveSession.start(canvas, target, {
+          onChange: (next) => {
+            if (session && sessionRef.current === session) setUi(next);
+          },
+          onEnd: (reason) => {
+            if (session && sessionRef.current === session) {
+              sessionRef.current = null;
+              setUi(null);
+              if (reason === 'applied') {
+                // Done: close the panel so the fresh image is not re-caged at once.
+                dispatch({ type: 'CLOSE_PANEL' });
+              } else if (reason === 'error') {
+                dispatch({ type: 'CLOSE_PANEL' });
+                notify('Something went wrong while previewing the warp. Your object was left unchanged.');
+              }
+            }
+          },
+          commit: () => {
+            controllerRef.current.pushUndoNow();
+            controllerRef.current.syncObjects();
+          },
+        });
+      } catch (error) {
+        console.error('[perspective] could not start', error);
+        session = null;
+      }
+
+      if (!session) {
+        setFailedTarget(target);
+        notify('This object could not be captured for Perspective. Try a different layer.');
+        return;
+      }
+      sessionRef.current = session;
+      setUi(session.getState());
     });
-    sessionRef.current = session;
-    if (session) setUi(session.getState());
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wantActive, selected]);
+
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(frame);
+    };
+  }, [wantActive, selected, destroySession, dispatch, notify]);
 
   // Component unmount (editor closed / tab switch): never leave a cage behind.
   useEffect(() => () => {
     const s = sessionRef.current;
     sessionRef.current = null;
-    s?.destroy();
+    try { s?.destroy(); } catch { /* already torn down */ }
   }, []);
 
-  const withSession = useCallback(<T,>(fn: (s: PerspectiveSession) => T): T | undefined => {
+  /** Runs a session call; any exception becomes a clean exit, never a crash. */
+  const guarded = useCallback(<T,>(fn: (s: PerspectiveSession) => T): T | undefined => {
     const s = sessionRef.current;
-    return s ? fn(s) : undefined;
-  }, []);
+    if (!s) return undefined;
+    try {
+      return fn(s);
+    } catch (error) {
+      console.error('[perspective] session call failed', error);
+      fail('Perspective hit a problem and was closed. Your object was left unchanged.');
+      return undefined;
+    }
+  }, [fail]);
 
   const availability: PerspectiveAvailability = !selected
     ? 'no-selection'
-    : eligible ? 'ready' : 'unsupported';
+    : !eligible ? 'unsupported' : failed ? 'failed' : 'ready';
 
   return {
     availability,
     ui: wantActive ? ui : null,
-    setMode: (m) => withSession((s) => s.setMode(m)),
-    setAdjust: (p) => withSession((s) => s.setAdjust(p)),
-    settle: () => withSession((s) => s.settle()),
-    setGrid: (on) => withSession((s) => s.setGrid(on)),
-    setGridDivisions: (n) => withSession((s) => s.setGridDivisions(n)),
-    reset: () => withSession((s) => s.reset()),
-    apply: async () => { await sessionRef.current?.apply(); },
+    setMode: (m) => { guarded((s) => s.setMode(m)); },
+    setAdjust: (p) => { guarded((s) => s.setAdjust(p)); },
+    settle: () => { guarded((s) => s.settle()); },
+    setGrid: (on) => { guarded((s) => s.setGrid(on)); },
+    setGridDivisions: (n) => { guarded((s) => s.setGridDivisions(n)); },
+    reset: () => { guarded((s) => s.reset()); },
+    apply: async () => {
+      const s = sessionRef.current;
+      if (!s) return;
+      try {
+        await s.apply();
+      } catch (error) {
+        console.error('[perspective] apply threw', error);
+        fail('Apply failed. Your object was left unchanged.');
+      }
+    },
     cancel: () => {
-      withSession((s) => s.cancel());
+      guarded((s) => s.cancel());
       dispatch({ type: 'CLOSE_PANEL' });
     },
+    fail,
   };
 }

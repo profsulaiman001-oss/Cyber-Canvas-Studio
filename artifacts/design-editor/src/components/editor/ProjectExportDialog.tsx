@@ -20,7 +20,7 @@ interface ProjectExportDialogProps {
    * Optional live-canvas renderer, used when the project is the one currently
    * open so unsaved edits are included. Receives (format, quality 0–1, multiplier).
    */
-  renderActive?: (format: 'png' | 'jpeg', quality: number, multiplier: number) => string;
+  renderActive?: (format: 'png' | 'jpeg' | 'webp', quality: number, multiplier: number) => string;
 }
 
 function safeName(name: string): string {
@@ -29,7 +29,7 @@ function safeName(name: string): string {
 
 export default function ProjectExportDialog({ project, onClose, renderActive }: ProjectExportDialogProps) {
   const { toast } = useToast();
-  const [format, setFormat] = useState<'png' | 'jpeg'>('png');
+  const [format, setFormat] = useState<'png' | 'jpeg' | 'webp'>('png');
   const [quality, setQuality] = useState(95);
   const [scale, setScale] = useState('2');
   const [busy, setBusy] = useState(false);
@@ -38,7 +38,7 @@ export default function ProjectExportDialog({ project, onClose, renderActive }: 
   useEffect(() => {
     if (!project) return;
     const settings = loadAppSettings();
-    setFormat(settings.exportFormat);
+    setFormat(settings.exportFormat === 'jpeg' || settings.exportFormat === 'webp' ? settings.exportFormat : 'png');
     setQuality(settings.exportQuality);
     setScale(settings.exportScale);
   }, [project]);
@@ -54,7 +54,7 @@ export default function ProjectExportDialog({ project, onClose, renderActive }: 
         ? renderActive(format, quality / 100, multiplier)
         : await renderProjectToDataUrl(project, format, quality / 100, multiplier);
       if (!dataUrl) throw new Error('The project could not be rendered');
-      const ext = format === 'jpeg' ? 'jpg' : 'png';
+      const ext = format === 'jpeg' ? 'jpg' : format;
       const result = await saveExportedImage(dataUrl, `${safeName(project.name)}_design.${ext}`);
       toast(
         result === 'gallery'
@@ -86,15 +86,16 @@ export default function ProjectExportDialog({ project, onClose, renderActive }: 
             <ToggleGroup
               type="single"
               value={format}
-              onValueChange={(val) => val && setFormat(val as 'png' | 'jpeg')}
+              onValueChange={(val) => val && setFormat(val as 'png' | 'jpeg' | 'webp')}
               className="justify-start gap-2"
             >
               <ToggleGroupItem value="png" className="h-8 text-xs px-4">PNG</ToggleGroupItem>
               <ToggleGroupItem value="jpeg" className="h-8 text-xs px-4">JPEG</ToggleGroupItem>
+              <ToggleGroupItem value="webp" className="h-8 text-xs px-4">WEBP</ToggleGroupItem>
             </ToggleGroup>
           </div>
 
-          {format === 'jpeg' && (
+          {(format === 'jpeg' || format === 'webp') && (
             <div className="space-y-1.5">
               <div className="flex justify-between items-center">
                 <Label className="text-xs text-muted-foreground">Quality</Label>

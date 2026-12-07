@@ -205,7 +205,9 @@ export default function PerspectivePanel({ tool }: PerspectivePanelProps) {
             ? 'This selection cannot be distorted. Select a single image, shape, text or group.'
             : tool.availability === 'no-selection'
               ? 'Select an image, shape, text or group on the canvas to place the 4-corner cage.'
-              : 'Preparing the high-resolution snapshot…'}
+              : tool.availability === 'failed'
+                ? 'This object could not be captured for Perspective. Select a different layer, or close this panel and try again.'
+                : 'Preparing the high-resolution snapshot…'}
         </Message>
       </DockableTray>
     );
@@ -234,6 +236,9 @@ export default function PerspectivePanel({ tool }: PerspectivePanelProps) {
           <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 border-t border-white/10 pt-3">
             <ActionRow tool={tool} />
           </div>
+          {tool.ui.error && (
+            <p className="text-[11px] font-medium text-[#ff9b9b]" role="alert" data-testid="perspective-error">{tool.ui.error}</p>
+          )}
           <p className="text-[10px] text-muted-foreground">
             Snapshot {tool.ui.sourceSize.width}×{tool.ui.sourceSize.height}px · Apply renders at full resolution.
           </p>
@@ -257,6 +262,9 @@ export default function PerspectivePanel({ tool }: PerspectivePanelProps) {
       >
         <div className="max-h-[min(52vh,460px)] space-y-3 overflow-y-auto px-4 pb-4 pt-3">
           <p className="text-[10px] leading-snug text-muted-foreground">{modeHint} Sliders adjust from the current shape.</p>
+          {tool.ui.error && (
+            <p className="text-[11px] font-medium text-[#ff9b9b]" role="alert" data-testid="perspective-error">{tool.ui.error}</p>
+          )}
           {SLIDERS.map((def) => <SliderRow key={def.key} tool={tool} def={def} />)}
           <GridControls tool={tool} />
           <div className="flex justify-end">

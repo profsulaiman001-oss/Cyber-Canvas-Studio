@@ -41,14 +41,16 @@ import {
 
 const ACCENT = '#00F5FF';
 const SURFACE = '#0d1117';
-const MAX_RASTER_SIDE = 4096;
-const MAX_RASTER_PIXELS = 12_000_000;
-const PREVIEW_LO = 768;
-const PREVIEW_HI = 2048;
+// Kept deliberately modest: a 12 MP snapshot plus preview copies can exhaust a phone
+// WebView's canvas memory (context loss = black, frozen canvas).
+const MAX_RASTER_SIDE = 3072;
+const MAX_RASTER_PIXELS = 6_000_000;
+const PREVIEW_LO = 640;
+const PREVIEW_HI = 1536;
 const COORD_LIMIT = 10_000;
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
-export type PerspectiveEndReason = 'applied' | 'cancelled' | 'lost';
+export type PerspectiveEndReason = 'applied' | 'cancelled' | 'lost' | 'error';
 
 export interface PerspectiveUiState {
   mode: PerspectiveMode;
@@ -57,6 +59,8 @@ export interface PerspectiveUiState {
   gridDivisions: number;
   dirty: boolean;
   busy: boolean;
+  /** Non-fatal problem to show in the panel (e.g. Apply failed). */
+  error: string | null;
   /** Pixel size of the high-resolution snapshot (for the panel readout). */
   sourceSize: { width: number; height: number };
 }
@@ -150,6 +154,8 @@ export class PerspectiveSession {
   private alive = true;
   private applying = false;
   private busy = false;
+  private failing = false;
+  private lastError: string | null = null;
 
   private mode: PerspectiveMode = 'free';
   private adjust: PerspectiveAdjust = { ...ZERO_ADJUST };
@@ -314,7 +320,15 @@ export class PerspectiveSession {
     const quad = rectToQuad(centre.x - wUnits / 2, centre.y - hUnits / 2, wUnits, hUnits);
 
     const session = new PerspectiveSession(canvas, target, deps, raster, quad, mult);
-    session.install();
+    try {
+      session.install();
+    } catch (error) {
+      // Never leave the render hook / overlay behind when setup fails half-way.
+      console.error('[perspective] install failed', error);
+      session.alive = false;
+      try { session.uninstall(true); } catch { /* best effort */ }
+      throw error;
+    }
     return session;
   }
 
@@ -424,8 +438,21 @@ export class PerspectiveSession {
       this.uninstall(false);
       this.deps.onEnd('lost');
     };
+    // A tap that just misses a handle would otherwise clear the selection and
+    // silently throw the edit away: keep the object selected while editing.
+    const onCleared = () => {
+      if (!this.alive || this.applying || this.busy) return;
+      if (!this.canvas.getObjects().includes(this.target)) return;
+      if (this.canvas.getActiveObject() === this.target) return;
+      try {
+        this.canvas.setActiveObject(this.target);
+        this.canvas.requestRenderAll();
+      } catch { /* selection restore is best effort */ }
+    };
     canvas.on('after:render', onAfterRender);
     canvas.on('object:removed', onRemoved);
+    canvas.on('selection:cleared', onCleared);
+    this.cleanups.push(() => canvas.off('selection:cleared', onCleared));
     this.cleanups.push(() => canvas.off('after:render', onAfterRender));
     this.cleanups.push(() => canvas.off('object:removed', onRemoved));
   }
@@ -440,6 +467,7 @@ export class PerspectiveSession {
       gridDivisions: this.gridDivisions,
       dirty: this.isDirty(),
       busy: this.busy,
+      error: this.lastError,
       sourceSize: { width: this.source.width, height: this.source.height },
     };
   }
@@ -536,7 +564,7 @@ export class PerspectiveSession {
         this.source.width,
         this.source.height,
         quadPx,
-        meshDivisions(quadPx, 32, 72),
+        meshDivisions(quadPx, 24, 48),
         0.6,
       );
       if (!ok) throw new Error('Degenerate corner layout');
@@ -589,6 +617,7 @@ export class PerspectiveSession {
       this.applying = false;
       if (this.alive) {
         this.busy = false;
+        this.lastError = 'Apply failed. Try a smaller distortion or reduce the object size.';
         this.emit();
       }
       return false;
@@ -608,6 +637,7 @@ export class PerspectiveSession {
 
   private markLive() {
     this.live = true;
+    this.lastError = null;
     if (this.settleTimer) clearTimeout(this.settleTimer);
     this.settleTimer = setTimeout(() => {
       this.settleTimer = null;
@@ -646,6 +676,21 @@ export class PerspectiveSession {
   /* ───────────────────────── live preview (render hook) ───────────────────────── */
 
   private renderPreview(ctx: CanvasRenderingContext2D) {
+    try {
+      this.renderPreviewUnsafe(ctx);
+    } catch (error) {
+      // A throw inside Fabric's render loop would stop every later frame and
+      // leave a dead canvas. Draw the untouched original and end the session.
+      console.error('[perspective] preview render failed', error);
+      try { this.origRender.call(this.target as AnyObj, ctx); } catch { /* ignore */ }
+      if (!this.failing) {
+        this.failing = true;
+        setTimeout(() => this.cancel('error'), 0);
+      }
+    }
+  }
+
+  private renderPreviewUnsafe(ctx: CanvasRenderingContext2D) {
     const t = this.target as AnyObj;
     // Fabric temporarily re-parents an object to a scratch canvas when it
     // renders *itself* (layer thumbnails, per-layer export). Those must see the
@@ -662,6 +707,7 @@ export class PerspectiveSession {
     const b = quadBounds(quad);
 
     ctx.save();
+    try {
     ctx.globalAlpha *= this.saved.opacity;
     if (this.saved.blend && this.saved.blend !== 'source-over') {
       ctx.globalCompositeOperation = this.saved.blend as GlobalCompositeOperation;
@@ -671,7 +717,7 @@ export class PerspectiveSession {
     const seam = 0.7 / scale;
 
     if (this.live) {
-      const n = meshDivisions(quad, 10, 22);
+      const n = meshDivisions(quad, 8, 16);
       drawProjectiveMesh(ctx, source, source.width, source.height, quad, n, seam);
     } else {
       // Idle: cache the settled mesh so panning / unrelated redraws are one blit.
@@ -680,7 +726,7 @@ export class PerspectiveSession {
       const ch = Math.ceil(b.height * scale) + padPx * 2;
       const cacheable = cw <= MAX_RASTER_SIDE && ch <= MAX_RASTER_SIDE && cw * ch <= MAX_RASTER_PIXELS;
       if (!cacheable) {
-        drawProjectiveMesh(ctx, source, source.width, source.height, quad, meshDivisions(quad, 20, 48), seam);
+        drawProjectiveMesh(ctx, source, source.width, source.height, quad, meshDivisions(quad, 16, 32), seam);
       } else {
         const key = [
           scale.toFixed(4),
@@ -694,7 +740,7 @@ export class PerspectiveSession {
           if (cctx) {
             cctx.clearRect(0, 0, cw, ch);
             cctx.setTransform(scale, 0, 0, scale, (-b.left) * scale + padPx, (-b.top) * scale + padPx);
-            drawProjectiveMesh(cctx, source, source.width, source.height, quad, meshDivisions(quad, 20, 48), seam);
+            drawProjectiveMesh(cctx, source, source.width, source.height, quad, meshDivisions(quad, 16, 32), seam);
           }
           this.cache = cache;
           this.cacheKey = key;
@@ -708,7 +754,9 @@ export class PerspectiveSession {
         );
       }
     }
-    ctx.restore();
+    } finally {
+      ctx.restore();
+    }
   }
 
   /* ───────────────────────────── cage overlay ───────────────────────────── */

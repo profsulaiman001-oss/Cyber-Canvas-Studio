@@ -22,6 +22,8 @@ import NudgePanel from '@/components/editor/NudgePanel';
 import AdjustPanel from '@/components/editor/AdjustPanel';
 import ZoomPanel from '@/components/editor/ZoomPanel';
 import TransformPanel from '@/components/editor/TransformPanel';
+import PerspectivePanel from '@/components/editor/PerspectivePanel';
+import { usePerspectiveTool } from '@/hooks/usePerspectiveTool';
 import StrokePanel from '@/components/editor/StrokePanel';
 import ShadowsPanel from '@/components/editor/ShadowsPanel';
 import ThreeDPanel from '@/components/editor/ThreeDPanel';
@@ -580,6 +582,8 @@ export default function DesignEditor({ onExitToHome }: DesignEditorProps = {}) {
   const brushActive  = state.activeTool === 'brush';
   const panActive    = state.activeTool === 'pan';
   const hasSelection = state.selectedObjectIds.length > 0;
+  // Perspective cage lifecycle: lives here so it survives mobile <-> desktop layout swaps.
+  const perspectiveTool = usePerspectiveTool(controller, blockingModalOpen);
   const selectedType = controller.selectedObject?.type || '';
   const selectedIsText = ['i-text', 'text', 'textbox'].includes(selectedType);
   const selectedIsMockup = controller.selectedObject?.type === 'group'
@@ -1215,6 +1219,7 @@ export default function DesignEditor({ onExitToHome }: DesignEditorProps = {}) {
           <TypographyPanel controller={controller} />
           <AdjustPanel controller={controller} />
           <TransformPanel controller={controller} />
+          <PerspectivePanel tool={perspectiveTool} />
           <BrushPanel open={brushActive} onColorChange={handleBrushColorChange} />
 
           {/* The general alignment/nudge sheet is hidden while editing vector nodes. */}

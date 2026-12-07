@@ -22,6 +22,7 @@ import {
   Type,
 } from 'lucide-react';
 import { useEditor, type ActivePanel } from '@/store/editorStore';
+import PerspectiveIcon from '@/components/icons/PerspectiveIcon';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
 export type DockTabId = Exclude<ActivePanel, null>;
@@ -48,6 +49,7 @@ export const DOCK_TABS: DockTab[] = [
   { id: 'stroke', label: 'Stroke', icon: <PenLine size={17} />, needsSelection: true },
   { id: 'adjust', label: 'Adjust', icon: <SlidersVertical size={17} />, needsSelection: true },
   { id: 'transform', label: 'Transform', icon: <Maximize2 size={17} />, needsSelection: true },
+  { id: 'perspective', label: 'Perspective', icon: <PerspectiveIcon size={17} />, needsSelection: true },
   { id: 'alignment', label: 'Align & Position', icon: <AlignCenter size={17} /> },
   { id: 'nudge', label: 'Nudge', icon: <Move size={17} />, needsSelection: true },
   { id: 'shapeModifiers', label: 'Shape Modifiers', icon: <Layers2 size={17} /> },

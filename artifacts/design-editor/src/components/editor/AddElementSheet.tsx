@@ -7,6 +7,14 @@ import { useDock } from '@/components/layout/DockContext';
 import { ResponsiveDrawerWrapper } from './ResponsiveDrawerWrapper';
 import { addVectorElement } from '@/lib/addVectorElement';
 import {
+  MOCKUP_CATEGORIES,
+  MOCKUP_LIBRARY,
+  getMockupsByCategory,
+  searchMockups,
+  type MockupDef,
+  type MockupId,
+} from '@/data/mockupLibrary';
+import {
   DEFAULT_STROKE_WIDTH,
   DEFAULT_VIEWBOX,
   VECTOR_CATEGORIES,
@@ -23,7 +31,7 @@ interface AddElementSheetProps {
   controller: CanvasController;
 }
 
-type CategoryFilter = VectorCategoryId | 'all';
+type CategoryFilter = VectorCategoryId | 'all' | 'mockups';
 
 const SURFACE = '#0d1117';
 const ACCENT = VECTOR_DEFAULT_COLOR;
@@ -91,6 +99,73 @@ const ElementCard = memo(function ElementCard({
   );
 });
 
+/** SVG thumbnail rendered from the same parts that build the canvas frame. */
+function MockupThumb({ def }: { def: MockupDef }) {
+  const gradients = def.parts
+    .map((p, i) => (p.gradient ? { id: `${def.id}-g${i}`, stops: p.gradient } : null))
+    .filter((g): g is { id: string; stops: [string, string] } => g !== null);
+  return (
+    <svg
+      viewBox={`0 0 ${def.width} ${def.height}`}
+      preserveAspectRatio="xMidYMid meet"
+      className="h-12 w-full flex-shrink-0"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <defs>
+        {gradients.map((g) => (
+          <linearGradient key={g.id} id={g.id} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor={g.stops[0]} />
+            <stop offset="1" stopColor={g.stops[1]} />
+          </linearGradient>
+        ))}
+      </defs>
+      {def.parts.map((p, i) => {
+        const fill = p.gradient ? `url(#${def.id}-g${i})` : (p.fill ?? 'none');
+        const common = {
+          fill: fill === 'transparent' ? 'none' : fill,
+          stroke: p.stroke,
+          strokeWidth: p.stroke ? (p.strokeWidth ?? 1) : undefined,
+          strokeDasharray: p.dash ? p.dash.join(' ') : undefined,
+          opacity: p.opacity,
+        };
+        if (p.kind === 'ellipse') {
+          return <ellipse key={i} cx={p.x + p.w / 2} cy={p.y + p.h / 2} rx={p.w / 2} ry={p.h / 2} {...common} />;
+        }
+        if (p.kind === 'path') return <path key={i} d={p.d} {...common} />;
+        return <rect key={i} x={p.x} y={p.y} width={p.w} height={p.h} rx={p.rx} {...common} />;
+      })}
+    </svg>
+  );
+}
+
+const MockupCard = memo(function MockupCard({
+  def,
+  onAdd,
+}: {
+  def: MockupDef;
+  onAdd: (id: MockupId) => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={() => onAdd(def.id)}
+      aria-label={`Add ${def.name} mockup`}
+      data-testid={`add-mockup-${def.id}`}
+      className="flex flex-col items-center gap-1.5 rounded-xl border p-2 transition-colors active:scale-95 active:bg-[rgba(0,242,254,0.12)] hover:border-[rgba(0,242,254,0.5)]"
+      style={{
+        background: 'rgba(0,242,254,0.03)',
+        borderColor: 'rgba(255,255,255,0.08)',
+        touchAction: 'manipulation',
+        WebkitTapHighlightColor: 'transparent',
+      }}
+    >
+      <MockupThumb def={def} />
+      <span className="w-full truncate text-center text-[10px] leading-tight text-muted-foreground">{def.name}</span>
+    </button>
+  );
+});
+
 function SectionLabel({ children }: { children: React.ReactNode }) {
   return (
     <p className="mb-2 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
@@ -131,16 +206,25 @@ export default function AddElementSheet({ controller }: AddElementSheetProps) {
   // Scope: the active group, unless the person widened the search to every group.
   const scope: CategoryFilter = searchAll ? 'all' : category;
 
-  const results = useMemo(
-    () => (searching ? searchVectorLibrary(trimmed, scope) : getAssetsByCategory(category)),
-    [searching, trimmed, scope, category],
-  );
+  const vectorCategory: VectorCategoryId | 'all' = category === 'mockups' ? 'all' : category;
+
+  const results = useMemo(() => {
+    if (category === 'mockups') return [];
+    return searching ? searchVectorLibrary(trimmed, scope as VectorCategoryId | 'all') : getAssetsByCategory(vectorCategory);
+  }, [searching, trimmed, scope, category, vectorCategory]);
+
+  // Mockups appear in "All" and in their own pill; vector-category pills hide them.
+  const mockupResults = useMemo(() => {
+    const visible = category === 'mockups' || category === 'all' || searchAll;
+    if (!visible) return [];
+    return searching ? searchMockups(trimmed) : MOCKUP_LIBRARY;
+  }, [category, searchAll, searching, trimmed]);
 
   // How many extra matches exist in other groups (drives the "search all" hint).
   const outsideMatches = useMemo(() => {
-    if (!searching || scope === 'all') return 0;
-    return searchVectorLibrary(trimmed, 'all').length - results.length;
-  }, [searching, scope, trimmed, results.length]);
+    if (!searching || scope === 'all' || category === 'mockups') return 0;
+    return searchVectorLibrary(trimmed, 'all').length + searchMockups(trimmed).length - results.length;
+  }, [searching, scope, category, trimmed, results.length]);
 
   const grouped = useMemo(() => {
     if (searching || category !== 'all') return null;
@@ -149,6 +233,14 @@ export default function AddElementSheet({ controller }: AddElementSheetProps) {
       assets: getAssetsByCategory(c.id),
     }));
   }, [searching, category]);
+
+  const handleAddMockup = useCallback(
+    (id: MockupId) => {
+      controllerRef.current.addMockupFrame(id);
+      if (!inDock) dispatch({ type: 'CLOSE_PANEL' });
+    },
+    [dispatch, inDock],
+  );
 
   const handleAdd = useCallback(
     (asset: VectorAsset) => {
@@ -188,7 +280,9 @@ export default function AddElementSheet({ controller }: AddElementSheetProps) {
   const pills: Array<{ id: CategoryFilter; label: string }> = [
     { id: 'all', label: 'All' },
     ...VECTOR_CATEGORIES,
+    { id: 'mockups', label: 'Mockups' },
   ];
+  const mockupGridClass = inDock ? 'grid grid-cols-3 gap-2' : 'grid grid-cols-3 gap-2 sm:grid-cols-4';
 
   const sheetStyle: React.CSSProperties = inDock
     ? { background: SURFACE, border: 'none' }
@@ -233,7 +327,7 @@ export default function AddElementSheet({ controller }: AddElementSheetProps) {
                 placeholder={
                   category === 'all'
                     ? 'Search elements…'
-                    : `Search in ${getCategoryLabel(category)}…`
+                    : `Search in ${category === 'mockups' ? 'Mockups' : getCategoryLabel(category)}…`
                 }
                 aria-label="Search elements"
                 data-testid="vector-search-input"
@@ -307,7 +401,8 @@ export default function AddElementSheet({ controller }: AddElementSheetProps) {
           }}
           data-testid="vector-results"
         >
-          {grouped ? (
+          {/* Vector elements (hidden in the Mockups pill) */}
+          {category !== 'mockups' && (grouped ? (
             <div className="space-y-5">
               {grouped.map(({ category: c, assets }) => (
                 <section key={c.id}>
@@ -335,7 +430,40 @@ export default function AddElementSheet({ controller }: AddElementSheetProps) {
                 ))}
               </div>
             </section>
-          ) : (
+          ) : null)}
+
+          {/* Mockup frames */}
+          {mockupResults.length > 0 && (
+            <div className={`space-y-5 ${category === 'mockups' ? '' : 'mt-5'}`} data-testid="mockup-results">
+              {searching ? (
+                <section>
+                  <SectionLabel>Mockups ({mockupResults.length})</SectionLabel>
+                  <div className={mockupGridClass}>
+                    {mockupResults.map((def) => (
+                      <MockupCard key={def.id} def={def} onAdd={handleAddMockup} />
+                    ))}
+                  </div>
+                </section>
+              ) : (
+                MOCKUP_CATEGORIES.map((mc) => {
+                  const defs = getMockupsByCategory(mc.id);
+                  if (defs.length === 0) return null;
+                  return (
+                    <section key={mc.id}>
+                      <SectionLabel>{category === 'all' ? `Mockups · ${mc.label}` : mc.label}</SectionLabel>
+                      <div className={mockupGridClass}>
+                        {defs.map((def) => (
+                          <MockupCard key={def.id} def={def} onAdd={handleAddMockup} />
+                        ))}
+                      </div>
+                    </section>
+                  );
+                })
+              )}
+            </div>
+          )}
+
+          {searching && results.length === 0 && mockupResults.length === 0 && (
             <div className="py-10 text-center text-xs text-muted-foreground" data-testid="vector-empty">
               No elements match “{trimmed}”.
             </div>

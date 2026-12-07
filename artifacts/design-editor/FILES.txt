@@ -1,0 +1,11 @@
+CREATED:
+  src/lib/pdfExport.ts
+  src/lib/saveExportedFile.ts
+MODIFIED:
+  src/components/editor/ExportDialog.tsx
+  src/components/editor/ProjectExportDialog.tsx
+  src/components/home/SettingsTab.tsx
+  src/hooks/useFabricCanvas.ts
+  src/lib/appSettings.ts
+  src/lib/renderProjectImage.ts
+  src/lib/saveExportedImage.ts

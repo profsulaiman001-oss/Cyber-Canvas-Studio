@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import {
   Crop,
+  Eraser,
   GitBranch,
   Hand,
   MousePointer2,
@@ -154,6 +155,13 @@ export default function DesktopToolPalette({
         icon: <Crop size={18} />,
         active: false,
         onClick: onCrop,
+      },
+      {
+        id: 'color-eraser',
+        label: 'Color Eraser / Replacer',
+        icon: <Eraser size={18} />,
+        active: state.activePanel === 'colorEraser',
+        onClick: () => onSelectPanel('colorEraser'),
       },
     // Inspector panels that used to live on the right dock rail. Text and
     // Vectors already have tools above, so they are not repeated here.

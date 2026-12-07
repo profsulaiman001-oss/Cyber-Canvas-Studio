@@ -3,7 +3,7 @@ import {
   MousePointer2, Plus, Layers, SlidersHorizontal,
   PenTool, X, Paintbrush, Palette, Spline, Type, Layers2, SlidersVertical, Move,
   PenLine, Layers3, Box, GitBranch, Hand, ZoomIn, Image, Crop, ImagePlus, CaseSensitive,
-  Droplet, SquareRoundCorner, Maximize2, Grip,
+  Droplet, SquareRoundCorner, Maximize2, Grip, Eraser,
 } from 'lucide-react';
 import { useEditor, ActivePanel } from '@/store/editorStore';
 import SelectionQuickStrip from '@/components/editor/SelectionQuickStrip';
@@ -249,6 +249,13 @@ export default function BottomToolbar({
         dispatch({ type: 'SET_TOOL', payload: 'brush' });
         dispatch({ type: 'CLOSE_PANEL' });
       },
+    },
+    {
+      id: 'colorEraser',
+      icon: <Eraser size={22} />,
+      label: 'Color Eraser',
+      action: () => dispatch({ type: 'TOGGLE_PANEL', payload: 'colorEraser' }),
+      accent: '#00F5FF',
     },
     {
       id: 'transform',

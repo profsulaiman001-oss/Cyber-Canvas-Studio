@@ -23,6 +23,7 @@ import AdjustPanel from '@/components/editor/AdjustPanel';
 import ZoomPanel from '@/components/editor/ZoomPanel';
 import TransformPanel from '@/components/editor/TransformPanel';
 import PerspectivePanel from '@/components/editor/PerspectivePanel';
+import PerspectiveErrorBoundary from '@/components/editor/PerspectiveErrorBoundary';
 import { usePerspectiveTool } from '@/hooks/usePerspectiveTool';
 import ColorEraserPanel from '@/components/editor/ColorEraserPanel';
 import { useColorEraserTool } from '@/hooks/useColorEraserTool';
@@ -1223,7 +1224,13 @@ export default function DesignEditor({ onExitToHome }: DesignEditorProps = {}) {
           <TypographyPanel controller={controller} />
           <AdjustPanel controller={controller} />
           <TransformPanel controller={controller} />
-          <PerspectivePanel tool={perspectiveTool} />
+          <PerspectiveErrorBoundary
+            key={state.activePanel === 'perspective' ? 'perspective-open' : 'perspective-closed'}
+            onError={() => perspectiveTool.fail('Perspective hit a problem and was closed. Your design is unchanged.')}
+            onDismiss={() => dispatch({ type: 'CLOSE_PANEL' })}
+          >
+            <PerspectivePanel tool={perspectiveTool} />
+          </PerspectiveErrorBoundary>
           <ColorEraserPanel tool={colorEraserTool} />
           <BrushPanel open={brushActive} onColorChange={handleBrushColorChange} />
 

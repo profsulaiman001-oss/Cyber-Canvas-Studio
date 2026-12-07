@@ -4712,40 +4712,74 @@ export function useFabricCanvas(
   }, [options]);
 
   /* ─── Export (Fixed: Enforces Explicit Snapshot Clipping Parameters) ─── */
-  const exportCanvas = useCallback((format: 'png' | 'jpeg', quality: number, multiplier: number): string => {
-    const c = canvasRef.current; if (!c) return '';
+  /**
+   * Runs `render` against the live canvas with the viewport locked to the
+   * artboard, selection cleared and (optionally) the background removed, then
+   * restores the editor view exactly as it was.
+   */
+  const withExportFrame = useCallback(<T,>(transparent: boolean, render: (c: Canvas) => T): T | null => {
+    const c = canvasRef.current; if (!c) return null;
 
     const activeObj = c.getActiveObject();
     const savedVpTransform = c.viewportTransform;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const savedBackground = (c as any).backgroundColor;
 
-    // Clear selection UI artifacts from export raster render
+    // Clear selection UI artifacts from the export render
     c.discardActiveObject();
 
     // Lock workspace viewport rendering origin directly to physical vector artboard boundaries
     c.setViewportTransform([1, 0, 0, 1, 0, 0]);
     c.setDimensions({ width: designWidth.current, height: designHeight.current });
-    // Flush object/image caches before raster export. This is important for
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    if (transparent) (c as any).backgroundColor = '';
+    // Flush object/image caches before export. This is important for
     // WebView and Electron, where a queued render can otherwise lag one
     // opacity-slider frame behind the exported bitmap.
     c.renderAll();
 
-    const dataUrl = c.toDataURL({ 
-      format, 
-      quality, 
+    try {
+      return render(c);
+    } finally {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      if (transparent) (c as any).backgroundColor = savedBackground;
+      // Seamlessly restore view matrix to UI working states
+      if (savedVpTransform) c.setViewportTransform(savedVpTransform);
+      if (activeObj) c.setActiveObject(activeObj);
+      fitToContainer();
+    }
+  }, [fitToContainer]);
+
+  const exportCanvas = useCallback((
+    format: 'png' | 'jpeg' | 'webp',
+    quality: number,
+    multiplier: number,
+    options?: { transparent?: boolean },
+  ): string => {
+    // Only alpha-capable formats can keep a transparent background.
+    const transparent = Boolean(options?.transparent) && format !== 'jpeg';
+    return withExportFrame(transparent, (c) => c.toDataURL({
+      format,
+      quality,
       multiplier,
       left: 0,
       top: 0,
       width: designWidth.current,
-      height: designHeight.current
-    });
+      height: designHeight.current,
+    })) ?? '';
+  }, [withExportFrame]);
 
-    // Seamlessly restore view matrix to UI working states
-    if (savedVpTransform) c.setViewportTransform(savedVpTransform);
-    if (activeObj) c.setActiveObject(activeObj);
-
-    fitToContainer();
-    return dataUrl;
-  }, [fitToContainer]);
+  /** Clean vector export of the whole artboard (no raster flattening of paths/shapes). */
+  const exportSVG = useCallback((options?: { transparent?: boolean }): string => {
+    const width = designWidth.current;
+    const height = designHeight.current;
+    return withExportFrame(Boolean(options?.transparent), (c) => c.toSVG({
+      width: `${width}px`,
+      height: `${height}px`,
+      viewBox: { x: 0, y: 0, width, height },
+      suppressPreamble: false,
+    })) ?? '';
+  }, [withExportFrame]);
 
   /* ─── Project persistence ─── */
   const getJSON = useCallback((): object => {
@@ -5608,7 +5642,7 @@ export function useFabricCanvas(
     activateEyedropper, deactivateEyedropper, sampleEyedropperAt, finishEyedropper,
     // Undo/redo/export
     pushUndoNow, commitChange,
-    undo, redo, exportCanvas, getJSON, loadFromJSON,
+    undo, redo, exportCanvas, exportSVG, getJSON, loadFromJSON,
     // Per-document history transfer (document tabs)
     captureHistory, restoreHistory,
     // Canvas ops

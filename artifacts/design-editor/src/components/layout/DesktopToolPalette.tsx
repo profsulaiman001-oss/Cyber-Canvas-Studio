@@ -1,7 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import {
   Crop,
-  Frame,
   GitBranch,
   Hand,
   ImagePlus,
@@ -176,17 +175,10 @@ export default function DesktopToolPalette({
         active: false,
         onClick: onImportImages,
       },
-      {
-        id: 'bgsize',
-        label: 'Background Size',
-        icon: <Frame size={18} />,
-        active: state.activePanel === 'canvasSize',
-        onClick: run(() => dispatch({ type: 'TOGGLE_PANEL', payload: 'canvasSize' })),
-      },
     ],
     // Inspector panels that used to live on the right dock rail. Text and
     // Vectors already have tools above, so they are not repeated here.
-    // Canvas Background lives in the top Image menu on desktop.
+    // Canvas Background and Canvas Size live in the top Image menu on desktop.
     DOCK_TABS.filter((tab) => tab.id !== 'text' && tab.id !== 'vectors' && tab.id !== 'canvasBg').map((tab) => ({
       id: `panel-${tab.id}`,
       label: tab.label,

@@ -6,7 +6,7 @@ export type ActivePanel =
   | 'canvasSize' | 'alignment' | 'canvasBg' | 'colorStudio'
   | 'text' | 'typography' | 'shapeModifiers' | 'adjust' | 'nudge'
   | 'stroke' | 'shadows' | 'threeD' | 'grid'
-  | 'transform' | 'perspective'
+  | 'transform' | 'perspective' | 'colorEraser'
   | 'vectors' | 'zoom'
   | 'opacity-tool' | 'radius-tool' | 'texture-tool'
   | null;

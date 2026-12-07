@@ -10,8 +10,9 @@ export const APP_SETTINGS_KEY = 'spiexel_app_settings';
 export const MIN_CANVAS_PX = 16;
 export const MAX_CANVAS_PX = 8000;
 
-export type ExportFormat = 'png' | 'jpeg';
-export type ExportScale = '1' | '2' | '3';
+export type ExportFormat = 'png' | 'jpeg' | 'webp' | 'svg' | 'pdf';
+export type ExportScale = '1' | '2' | '3' | '4';
+export const EXPORT_FORMATS: readonly ExportFormat[] = ['png', 'jpeg', 'webp', 'svg', 'pdf'];
 
 export interface AppSettings {
   /** Size (px) pre-filled in the Create launchpad and used for new blank designs. */
@@ -23,7 +24,7 @@ export interface AppSettings {
   gridSize: number;
   /** Export dialog defaults. */
   exportFormat: ExportFormat;
-  exportQuality: number; // 10–100, JPEG only
+  exportQuality: number; // 1–100, JPEG / WEBP (and PDF page image)
   exportScale: ExportScale;
 }
 
@@ -60,9 +61,9 @@ function sanitizeSettings(raw: unknown): AppSettings {
     gridEnabled: bool(raw.gridEnabled, d.gridEnabled),
     snapToGrid: bool(raw.snapToGrid, d.snapToGrid),
     gridSize: Math.min(200, Math.max(2, Math.round(num(raw.gridSize, d.gridSize)))),
-    exportFormat: raw.exportFormat === 'jpeg' ? 'jpeg' : 'png',
-    exportQuality: Math.min(100, Math.max(10, Math.round(num(raw.exportQuality, d.exportQuality)))),
-    exportScale: raw.exportScale === '1' || raw.exportScale === '3' ? raw.exportScale : '2',
+    exportFormat: EXPORT_FORMATS.includes(raw.exportFormat as ExportFormat) ? (raw.exportFormat as ExportFormat) : 'png',
+    exportQuality: Math.min(100, Math.max(1, Math.round(num(raw.exportQuality, d.exportQuality)))),
+    exportScale: raw.exportScale === '1' || raw.exportScale === '3' || raw.exportScale === '4' ? raw.exportScale : '2',
   };
 }
 

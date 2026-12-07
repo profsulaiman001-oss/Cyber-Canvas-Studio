@@ -1,7 +1,15 @@
 import { Capacitor } from '@capacitor/core';
+import { saveExportedFile } from './saveExportedFile';
 
 /** Saves an exported image: Gallery on Android (Capacitor), a download elsewhere. */
 export async function saveExportedImage(dataUrl: string, filename: string): Promise<'gallery' | 'download'> {
+  // WEBP isn't reliably accepted by Media.savePhoto, so it goes through the share sheet on Android.
+  if (Capacitor.isNativePlatform() && /\.webp$/i.test(filename)) {
+    const { dataUrlToBytes } = await import('./pdfExport');
+    await saveExportedFile(dataUrlToBytes(dataUrl), filename, 'image/webp');
+    return 'download';
+  }
+
   if (Capacitor.isNativePlatform()) {
     const [{ Media }, { Filesystem }] = await Promise.all([
       import('@capacitor-community/media'),

@@ -8,7 +8,7 @@ import type { Project } from '@/hooks/useProjects';
  */
 export async function renderProjectToDataUrl(
   project: Pick<Project, 'canvasJSON' | 'canvasWidth' | 'canvasHeight'>,
-  format: 'png' | 'jpeg',
+  format: 'png' | 'jpeg' | 'webp',
   quality: number,
   multiplier: number,
 ): Promise<string> {

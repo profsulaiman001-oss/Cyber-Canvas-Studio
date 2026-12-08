@@ -1,3 +1,4 @@
+import { CutoutPanel } from '@/components/editor/CutoutPanel';
 import { useRef, useState, useEffect, useCallback, useMemo } from 'react';
 import { useFabricCanvas } from '@/hooks/useFabricCanvas';
 import { getActiveProjectId, loadProjectById, useProjects } from '@/hooks/useProjects';
@@ -1268,6 +1269,7 @@ export default function DesignEditor({ onExitToHome }: DesignEditorProps = {}) {
             <PerspectivePanel tool={perspectiveTool} />
           </PerspectiveErrorBoundary>
           <ColorEraserPanel tool={colorEraserTool} />
+          <CutoutPanel controller={controller} />
           <BackgroundRemoverPanel tool={backgroundRemoverTool} />
           <BrushPanel open={brushActive} onColorChange={handleBrushColorChange} />
 

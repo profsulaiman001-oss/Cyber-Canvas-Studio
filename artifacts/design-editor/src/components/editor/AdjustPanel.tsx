@@ -27,14 +27,17 @@ import AdjustStudioModal, {
 } from './AdjustStudioModal';
 import { useDock } from '@/components/layout/DockContext';
 import DockableTray from '@/components/layout/DockableTray';
+import FilterGallery from './FilterGallery';
 
 interface AdjustPanelProps {
   controller: CanvasController;
 }
 
 export default function AdjustPanel({ controller }: AdjustPanelProps) {
-  const { state } = useEditor();
-  const isOpen = state.activePanel === 'adjust';
+  const { state, dispatch } = useEditor();
+  const galleryPanel = state.activePanel === 'filterGallery';
+  const isOpen = state.activePanel === 'adjust' || galleryPanel;
+  const [mobileTab, setMobileTab] = useState<'adjust' | 'gallery'>('adjust');
   const selectedObject = controller.selectedObject;
   const [expandedLocal, setExpanded] = useState(false);
   // Docked panels are permanent inspectors: the studio drawer is always open
@@ -94,11 +97,34 @@ export default function AdjustPanel({ controller }: AdjustPanelProps) {
 
   if (!isOpen) return null;
 
+  // Desktop picks the view by panel id (Image menu); mobile uses the segmented switch.
+  const showGallery = galleryPanel || (!docked && mobileTab === 'gallery');
+  const segmented = !docked && (
+    <div className="mx-auto mb-2 grid w-64 grid-cols-2 gap-1 rounded-xl border border-[#00F5FF]/30 bg-[#0d1117] p-1">
+      {(['adjust', 'gallery'] as const).map((tab) => {
+        const on = (tab === 'gallery') === showGallery;
+        return (
+          <button key={tab} type="button" aria-pressed={on}
+            onClick={() => {
+              setMobileTab(tab);
+              if (galleryPanel && tab === 'adjust') dispatch({ type: 'TOGGLE_PANEL', payload: 'adjust' });
+              if (tab === 'adjust') setAdjustments(readColorAdjustments(getSelectedRoots()[0] ?? null));
+            }}
+            className={`h-7 rounded-lg text-[11px] font-medium ${on ? 'bg-[#00F5FF]/15 text-[#00F5FF]' : 'text-slate-400'}`}>
+            {tab === 'adjust' ? 'Adjust' : 'Filter Gallery'}
+          </button>
+        );
+      })}
+    </div>
+  );
+
   return (
     <DockableTray
       floatingClassName="absolute bottom-full left-1/2 z-[9999] mb-2 w-[min(720px,calc(100vw-20px))] -translate-x-1/2"
       data-testid="adjust-panel"
     >
+      {segmented}
+      {showGallery ? <FilterGallery controller={controller} /> : (<>
       <AdjustStudioModal
         expanded={expanded}
         hasSelection={hasSelection}
@@ -196,6 +222,7 @@ export default function AdjustPanel({ controller }: AdjustPanelProps) {
       {!hasSelection && (
         <p className="mt-1 text-center text-[10px] text-muted-foreground">Select a canvas object to adjust its colors</p>
       )}
+      </>)}
     </DockableTray>
   );
 }

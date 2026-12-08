@@ -232,6 +232,7 @@ export default function DesktopMenuBar({
             <MenubarSeparator />
             <Entry label="Adjustments…" disabled={!hasSelection} onSelect={openPanel('adjust')} />
             <Entry label="Filter Gallery…" disabled={!hasSelection} onSelect={openPanel('filterGallery')} />
+            <Entry label="Duotone…" disabled={!hasSelection} onSelect={openPanel('duotone')} />
             <Entry label="Style & Fill…" disabled={!hasSelection} onSelect={openPanel('properties')} />
             <Entry label="Texture…" disabled={!hasSelection} onSelect={openPanel('texture-tool')} />
           </MenubarContent>

@@ -60,6 +60,7 @@ export const DOCK_TABS: DockTab[] = [
 const EXTRA_TITLES: Partial<Record<DockTabId, string>> = {
   add: 'Add Element',
   filterGallery: 'Filter Gallery',
+  duotone: 'Duotone & Gradient Map',
   zoom: 'Zoom',
   colorEraser: 'Color Eraser & Replacer',
   eraser: 'Eraser Brush',

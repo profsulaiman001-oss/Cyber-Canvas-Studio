@@ -6,6 +6,7 @@ import {
   Hand,
   MousePointer2,
   Paintbrush,
+  Scissors,
   Pipette,
   Plus,
   Type,
@@ -138,6 +139,20 @@ export default function DesktopToolPalette({
         icon: <Paintbrush size={18} />,
         active: brushActive,
         onClick: run(() => dispatch({ type: 'SET_TOOL', payload: brushActive ? 'select' : 'brush' })),
+      },
+      {
+        id: 'eraser',
+        label: 'Eraser',
+        icon: <Eraser size={18} />,
+        active: state.activePanel === 'eraser',
+        onClick: () => onSelectPanel('eraser'),
+      },
+      {
+        id: 'slice',
+        label: 'Slice',
+        icon: <Scissors size={18} />,
+        active: state.activePanel === 'slice',
+        onClick: () => onSelectPanel('slice'),
       },
       {
         id: 'eyedropper',

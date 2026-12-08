@@ -27,6 +27,8 @@ import PerspectiveErrorBoundary from '@/components/editor/PerspectiveErrorBounda
 import { usePerspectiveTool } from '@/hooks/usePerspectiveTool';
 import ColorEraserPanel from '@/components/editor/ColorEraserPanel';
 import { useColorEraserTool } from '@/hooks/useColorEraserTool';
+import BackgroundRemoverPanel from '@/components/editor/BackgroundRemoverPanel';
+import { useBackgroundRemoverTool } from '@/hooks/useBackgroundRemoverTool';
 import StrokePanel from '@/components/editor/StrokePanel';
 import ShadowsPanel from '@/components/editor/ShadowsPanel';
 import ThreeDPanel from '@/components/editor/ThreeDPanel';
@@ -589,6 +591,7 @@ export default function DesignEditor({ onExitToHome }: DesignEditorProps = {}) {
   const perspectiveTool = usePerspectiveTool(controller, blockingModalOpen);
   // Color Eraser / Replacer session: editor-level so it survives mobile <-> desktop layout swaps.
   const colorEraserTool = useColorEraserTool(controller, blockingModalOpen);
+  const backgroundRemoverTool = useBackgroundRemoverTool(controller, blockingModalOpen);
   const selectedType = controller.selectedObject?.type || '';
   const selectedIsText = ['i-text', 'text', 'textbox'].includes(selectedType);
   const selectedIsMockup = controller.selectedObject?.type === 'group'
@@ -851,6 +854,22 @@ export default function DesignEditor({ onExitToHome }: DesignEditorProps = {}) {
     if (panel === 'threeD') dispatch({ type: 'SET_TOOL', payload: '3d' });
     dispatch({ type: 'TOGGLE_PANEL', payload: panel });
   }, [dispatch, dockOpen, handlePenCancel, penActive, state.activePanel]);
+
+  // Opens (never toggles shut) the Background Remover from the mobile Photo hub
+  // or the desktop Image menu, leaving any canvas-owning tool first.
+  const openBackgroundRemover = useCallback(() => {
+    if (penActive) handlePenCancel();
+    if (brushActive) handleBrushDone();
+    if (vectorEditActive) handleVectorEditEnd();
+    setDockOpen(true);
+    dispatch({ type: 'SET_TOOL', payload: 'select' });
+    if (state.activePanel !== 'backgroundRemover') {
+      dispatch({ type: 'TOGGLE_PANEL', payload: 'backgroundRemover' });
+    }
+  }, [
+    brushActive, dispatch, handleBrushDone, handlePenCancel, handleVectorEditEnd,
+    penActive, state.activePanel, vectorEditActive,
+  ]);
 
   const dockContextValue = useMemo(
     () => ({ docked: isDesktop && dockHost !== null, container: dockHost }),
@@ -1232,6 +1251,7 @@ export default function DesignEditor({ onExitToHome }: DesignEditorProps = {}) {
             <PerspectivePanel tool={perspectiveTool} />
           </PerspectiveErrorBoundary>
           <ColorEraserPanel tool={colorEraserTool} />
+          <BackgroundRemoverPanel tool={backgroundRemoverTool} />
           <BrushPanel open={brushActive} onColorChange={handleBrushColorChange} />
 
           {/* The general alignment/nudge sheet is hidden while editing vector nodes. */}
@@ -1379,6 +1399,7 @@ export default function DesignEditor({ onExitToHome }: DesignEditorProps = {}) {
           onVectorEditEnd={handleVectorEditEnd}
           onImportImages={handleImportImages}
           onFillWithImage={handleFillWithImage}
+          onRemoveBackground={openBackgroundRemover}
           onCropImage={handleCropImage}
         />
     </div>
@@ -1427,6 +1448,7 @@ export default function DesignEditor({ onExitToHome }: DesignEditorProps = {}) {
             onExportSelection={exportSelection}
             onCropImage={handleCropImage}
             onFillWithImage={handleFillWithImage}
+            onRemoveBackground={openBackgroundRemover}
             onShowShortcuts={openShortcutsDialog}
             gridSettingsOpen={state.activePanel === 'grid'}
             onGridSettingsOpenChange={handleGridSettingsOpenChange}

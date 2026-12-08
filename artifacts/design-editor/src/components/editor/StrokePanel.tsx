@@ -18,6 +18,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { useDock } from '@/components/layout/DockContext';
+import DockableTray from '@/components/layout/DockableTray';
 
 interface StrokePanelProps { controller: CanvasController }
 
@@ -320,9 +321,9 @@ export default function StrokePanel({ controller }: StrokePanelProps) {
   if (!isOpen || !obj) return null;
 
   return (
-    <div
+    <DockableTray
       ref={panelRef}
-      className="dock-reset absolute bottom-full left-1/2 z-[9999] mb-2 w-[min(720px,calc(100vw-20px))] -translate-x-1/2"
+      floatingClassName="absolute bottom-full left-1/2 z-[9999] mb-2 w-[min(720px,calc(100vw-20px))] -translate-x-1/2"
       data-testid="stroke-panel"
     >
       <div
@@ -332,7 +333,8 @@ export default function StrokePanel({ controller }: StrokePanelProps) {
             : 'pointer-events-none max-h-0 opacity-0'
         }`}
         style={{
-          background: '#0d1117',
+          // Docked: same card surface as 3D / Shadow / Texture.
+          background: docked ? '#11141A' : '#0d1117',
           border: expanded ? '1px solid rgba(0,245,255,0.25)' : '1px solid transparent',
           boxShadow: expanded
             ? '0 -8px 30px rgba(0,0,0,0.45)'
@@ -383,7 +385,7 @@ export default function StrokePanel({ controller }: StrokePanelProps) {
                     <span className="font-mono text-[10px] text-muted-foreground">{color.toUpperCase()}</span>
                   </span>
                 </button>
-                <div className={`overflow-hidden transition-all duration-300 ${colorOpen && enabled ? 'mt-2 max-h-72 opacity-100' : 'max-h-0 opacity-0'}`}>
+                <div className={`overflow-hidden transition-all duration-300 ${colorOpen && enabled ? `mt-2 opacity-100 ${docked ? 'max-h-[600px]' : 'max-h-72'}` : 'max-h-0 opacity-0'}`}>
                   <ColorPicker
                     value={color}
                     onChange={(value) => {
@@ -532,6 +534,6 @@ export default function StrokePanel({ controller }: StrokePanelProps) {
       >
         {renderCompactControls()}
       </div>
-    </div>
+    </DockableTray>
   );
 }

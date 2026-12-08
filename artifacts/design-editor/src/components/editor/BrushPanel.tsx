@@ -23,6 +23,7 @@ import { useEditor } from '@/store/editorStore';
 import type { BrushPreset } from '@/hooks/useFabricCanvas';
 import ColorPicker from './ColorPicker';
 import { useDock } from '@/components/layout/DockContext';
+import DockableTray from '@/components/layout/DockableTray';
 
 interface BrushPanelProps {
   open: boolean;
@@ -36,6 +37,28 @@ const PRESETS: { id: BrushPreset; label: string; icon: LucideIcon; description: 
   { id: 'glow', label: 'Neon', icon: Sparkles, description: 'A bright stroke with a soft neon bloom.' },
   { id: 'airbrush', label: 'Airbrush', icon: Wind, description: 'A soft, feathered spray effect.' },
 ];
+
+function DockSlider({ label, value, min, unit, onChange }: {
+  label: string; value: number; min: number; unit: string; onChange: (value: number) => void;
+}) {
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between">
+        <span className="text-[11px] text-muted-foreground">{label}</span>
+        <span className="font-mono text-[11px] text-primary">{value}{unit}</span>
+      </div>
+      <Slider
+        min={min}
+        max={100}
+        step={1}
+        value={[value]}
+        onValueChange={([next]) => onChange(next)}
+        className="w-full"
+        aria-label={`Brush ${label.toLowerCase()}`}
+      />
+    </div>
+  );
+}
 
 export default function BrushPanel({ open, onColorChange }: BrushPanelProps) {
   const { state, dispatch } = useEditor();
@@ -68,8 +91,8 @@ export default function BrushPanel({ open, onColorChange }: BrushPanelProps) {
   };
 
   return (
-    <div
-      className="dock-reset absolute bottom-full left-1/2 z-[9999] mb-2 w-[min(420px,calc(100vw-16px))] -translate-x-1/2"
+    <DockableTray
+      floatingClassName="absolute bottom-full left-1/2 z-[9999] mb-2 w-[min(420px,calc(100vw-16px))] -translate-x-1/2"
       data-testid="brush-panel"
     >
       <div
@@ -85,7 +108,7 @@ export default function BrushPanel({ open, onColorChange }: BrushPanelProps) {
         data-testid="brush-studio-drawer"
       >
         <div className="space-y-3 px-4 pb-4 pt-3">
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
             <div className="flex items-center gap-2">
               <Paintbrush size={14} className="text-primary" />
               <span className="text-xs font-semibold text-primary">Brush Studio</span>
@@ -95,6 +118,50 @@ export default function BrushPanel({ open, onColorChange }: BrushPanelProps) {
             </div>
             <span className="text-[10px] text-muted-foreground">{activePreset.description}</span>
           </div>
+          {/* Dock inspector only: the mobile drawer keeps these on the compact strip. */}
+          {docked && (
+            <>
+              <div className="grid grid-cols-3 gap-2" role="group" aria-label="Brush type">
+                {PRESETS.map(({ id, label, icon: Icon }) => {
+                  const active = id === state.brushPreset;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => dispatch({ type: 'SET_BRUSH_PRESET', payload: id })}
+                      aria-pressed={active}
+                      className={`flex flex-col items-center gap-1 rounded-lg border px-2 py-2 text-[10px] font-medium transition-colors ${
+                        active
+                          ? 'border-primary/50 bg-primary/10 text-primary'
+                          : 'border-white/10 bg-white/[0.035] text-muted-foreground hover:border-primary/40 hover:bg-primary/10'
+                      }`}
+                      data-testid={`brush-preset-${id}`}
+                    >
+                      <Icon size={15} aria-hidden="true" />
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+              <DockSlider
+                label="Size"
+                value={state.brushSize}
+                min={1}
+                unit="px"
+                onChange={(payload) => dispatch({ type: 'SET_BRUSH_SIZE', payload })}
+              />
+              <DockSlider
+                label={parameterLabel}
+                value={state.brushPreset === 'glow' ? state.neonIntensity : state.brushOpacity}
+                min={0}
+                unit="%"
+                onChange={(payload) => dispatch({
+                  type: state.brushPreset === 'glow' ? 'SET_NEON_INTENSITY' : 'SET_BRUSH_OPACITY',
+                  payload,
+                })}
+              />
+            </>
+          )}
           <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
             <div className="mb-2 flex items-center justify-between">
               <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Brush color</span>
@@ -228,6 +295,6 @@ export default function BrushPanel({ open, onColorChange }: BrushPanelProps) {
           {expanded ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
         </button>
       </div>
-    </div>
+    </DockableTray>
   );
 }

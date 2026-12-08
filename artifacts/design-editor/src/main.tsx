@@ -1,4 +1,5 @@
 import '@/lib/filterGallery'; // registers the filter before any project loads
+import '@/lib/duotoneFilter'; // registers the Duotone filter before any project loads
 import { createRoot } from "react-dom/client";
 import App from "./App";
 import "./index.css";

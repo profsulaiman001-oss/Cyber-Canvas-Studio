@@ -41,6 +41,7 @@ interface DesktopMenuBarProps {
   onExportSelection: () => void;
   onCropImage: () => void;
   onFillWithImage: () => void;
+  onRemoveBackground: () => void;
   onShowShortcuts: () => void;
   gridSettingsOpen: boolean;
   onGridSettingsOpenChange: (open: boolean) => void;
@@ -113,6 +114,7 @@ export default function DesktopMenuBar({
   onExportSelection,
   onCropImage,
   onFillWithImage,
+  onRemoveBackground,
   onShowShortcuts,
   gridSettingsOpen,
   onGridSettingsOpenChange,
@@ -222,6 +224,7 @@ export default function DesktopMenuBar({
             <MenubarSeparator />
             <Entry label="Crop…" onSelect={onCropImage} />
             <Entry label="Fill Shape with Image…" disabled={!hasSelection || selectedIsImage} onSelect={onFillWithImage} />
+            <Entry label="Background Remover…" onSelect={onRemoveBackground} />
             <MenubarSeparator />
             <Entry label="Rotate 90°" disabled={!hasSelection} onSelect={controller.rotate90} />
             <Entry label="Flip Horizontal" disabled={!hasSelection} onSelect={controller.flipHorizontal} />

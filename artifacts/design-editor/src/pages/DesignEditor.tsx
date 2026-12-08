@@ -825,9 +825,26 @@ export default function DesignEditor({ onExitToHome }: DesignEditorProps = {}) {
     const current = editorStateRef.current;
     // First time the desktop layout appears: open the Layers dock tab and turn
     // the rulers on. Both are ordinary store toggles the user can change.
-    if (current.activePanel === null) dispatch({ type: 'TOGGLE_PANEL', payload: 'layers' });
+    if (current.activePanel === null && current.activeTool !== 'brush') dispatch({ type: 'TOGGLE_PANEL', payload: 'layers' });
     if (!current.showRulers) dispatch({ type: 'TOGGLE_RULERS' });
   }, [isDesktop, dispatch]);
+
+  // The dock shows one inspector at a time. Starting the Brush closes the open
+  // panel (so Brush is not stacked under Layers etc.); opening a panel while
+  // painting leaves the Brush, as the mobile bottom toolbar does.
+  const dockBrushRef = useRef({ brush: false, panel: state.activePanel });
+  useEffect(() => {
+    const previous = dockBrushRef.current;
+    const brush = isDesktop && brushActive;
+    dockBrushRef.current = { brush, panel: state.activePanel };
+    if (!brush) return;
+    if (!previous.brush) {
+      setDockOpen(true);
+      if (state.activePanel !== null) dispatch({ type: 'CLOSE_PANEL' });
+    } else if (state.activePanel !== null && state.activePanel !== previous.panel) {
+      handleBrushDone();
+    }
+  }, [isDesktop, brushActive, state.activePanel, dispatch, handleBrushDone]);
 
   // Selecting a mockup frame reveals a collapsed dock so its controls are visible.
   useEffect(() => {

@@ -4,7 +4,7 @@ import type { BrushPreset } from '@/hooks/useFabricCanvas';
 export type ActivePanel =
   | 'layers' | 'properties' | 'add' | 'export' | 'project'
   | 'canvasSize' | 'alignment' | 'canvasBg' | 'colorStudio'
-  | 'text' | 'typography' | 'shapeModifiers' | 'adjust' | 'filterGallery' | 'nudge'
+  | 'text' | 'typography' | 'shapeModifiers' | 'adjust' | 'filterGallery' | 'duotone' | 'nudge'
   | 'stroke' | 'shadows' | 'threeD' | 'grid'
   | 'transform' | 'perspective' | 'colorEraser' | 'eraser' | 'slice'
   | 'backgroundRemover'

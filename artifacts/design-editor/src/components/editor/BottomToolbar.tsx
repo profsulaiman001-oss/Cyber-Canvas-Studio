@@ -1,14 +1,15 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   MousePointer2, Plus, Layers, SlidersHorizontal,
   PenTool, X, Paintbrush, Palette, Spline, Type, Layers2, SlidersVertical, Move,
-  PenLine, Layers3, Box, GitBranch, Hand, ZoomIn, Image, Crop, ImagePlus, CaseSensitive,
+  PenLine, Layers3, Box, GitBranch, Hand, ZoomIn, Crop, ImagePlus, CaseSensitive,
   Droplet, SquareRoundCorner, Maximize2, Grip, Eraser,
 } from 'lucide-react';
 import { useEditor, ActivePanel } from '@/store/editorStore';
 import SelectionQuickStrip from '@/components/editor/SelectionQuickStrip';
 import { usePersistentScrollLeft } from '@/hooks/usePersistentScrollLeft';
 import PerspectiveIcon from '@/components/icons/PerspectiveIcon';
+import PhotoHub from '@/components/editor/PhotoHub';
 
 const SELECT_LONG_PRESS_MS = 450;
 
@@ -30,6 +31,7 @@ interface BottomToolbarProps {
   onVectorEditEnd?: () => void;
   onImportImages?: () => void;
   onFillWithImage?: () => void;
+  onRemoveBackground?: () => void;
   onCropImage?: () => void;
   isRect?: boolean;
 }
@@ -45,6 +47,7 @@ export default function BottomToolbar({
   onVectorEditStart, onVectorEditEnd,
   onImportImages,
   onFillWithImage,
+  onRemoveBackground,
   onCropImage,
   isRect = false,
 }: BottomToolbarProps) {
@@ -56,6 +59,11 @@ export default function BottomToolbar({
   // it (before paint, then re-applied while layout settles) on every remount.
   const { ref: scrollRowRef, remember: rememberScroll } =
     usePersistentScrollLeft<HTMLDivElement>(TOOLBAR_SCROLL_KEY);
+
+  // Unified Photo hub (Import Image / Fill Shape / Background Remover).
+  const [photoAnchor, setPhotoAnchor] = useState<HTMLButtonElement | null>(null);
+  const [photoHubOpen, setPhotoHubOpen] = useState(false);
+  const closePhotoHub = useCallback(() => setPhotoHubOpen(false), []);
 
   // Select button: tap (when already active) or long-press opens the
   // Single / Multi selection popover.
@@ -135,7 +143,7 @@ export default function BottomToolbar({
   }
 
   /* ── Normal Toolbar ── */
-  type ToolId = ActivePanel | 'select' | 'pan-tool' | 'zoom-tool' | 'photos' | 'fill-image' | 'brush' | 'crop' | 'vector-points';
+  type ToolId = ActivePanel | 'select' | 'pan-tool' | 'zoom-tool' | 'photo' | 'brush' | 'crop' | 'vector-points';
 
   const tools: {
     id: ToolId;
@@ -225,17 +233,12 @@ export default function BottomToolbar({
         }]
       : []),
     {
-      id: 'photos',
+      id: 'photo',
       icon: <ImagePlus size={22} />,
-      label: 'Photos',
-      action: () => onImportImages?.(),
-    },
-    {
-      id: 'fill-image',
-      icon: <Image size={22} />,
-      label: 'Fill Img',
-      action: () => onFillWithImage?.(),
-      disabled: !hasSelection || selectedIsImage,
+      label: 'Photo',
+      action: () => setPhotoHubOpen((open) => !open),
+      accent: '#00F5FF',
+      buttonProps: { 'aria-haspopup': 'menu', 'aria-expanded': photoHubOpen },
     },
     {
       id: 'brush',
@@ -386,6 +389,8 @@ export default function BottomToolbar({
                 ? state.activePanel === 'zoom'
                 : tool.id === 'brush'
                 ? brushActive
+                : tool.id === 'photo'
+                ? photoHubOpen || state.activePanel === 'backgroundRemover'
                 : state.activePanel === tool.id;
 
             const activeColor = tool.accent ?? '#00F5FF';
@@ -393,7 +398,7 @@ export default function BottomToolbar({
             return (
               <button
                 key={tool.id}
-                ref={tool.id === 'select' ? setSelectAnchor : undefined}
+                ref={tool.id === 'select' ? setSelectAnchor : tool.id === 'photo' ? setPhotoAnchor : undefined}
                 {...tool.buttonProps}
                 onClick={tool.disabled ? undefined : () => {
                   // Snapshot the row's scroll before any panel / tool transition.
@@ -434,6 +439,16 @@ export default function BottomToolbar({
         </div>
       </div>
       <SelectionQuickStrip anchorEl={selectAnchor} placement="top" />
+      <PhotoHub
+        anchorEl={photoAnchor}
+        open={photoHubOpen}
+        onClose={closePhotoHub}
+        hasShapeTarget={hasSelection && !selectedIsImage}
+        hasImageTarget={selectedIsImage}
+        onImportImages={onImportImages}
+        onFillWithImage={onFillWithImage}
+        onRemoveBackground={onRemoveBackground}
+      />
     </div>
   );
 }

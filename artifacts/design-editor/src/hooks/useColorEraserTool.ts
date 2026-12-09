@@ -25,6 +25,7 @@ export interface ColorEraserSettings {
   contiguous: boolean;
   replacement: string;
   shading: number;
+  opacity: number;
 }
 
 export const DEFAULT_COLOR_ERASER_SETTINGS: ColorEraserSettings = {
@@ -34,6 +35,7 @@ export const DEFAULT_COLOR_ERASER_SETTINGS: ColorEraserSettings = {
   contiguous: false,
   replacement: '#00F5FF',
   shading: 70,
+  opacity: 100,
 };
 
 export interface ColorEraserUiState {

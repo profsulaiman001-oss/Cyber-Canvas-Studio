@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { FabricImage, util, Point, type FabricObject } from 'fabric';
 import {
-  Check, ChevronDown, ChevronUp, Circle, Compass, Contrast, Eye, Feather, Layers, Move, MoveDiagonal, Scissors, X,
+  Check, ChevronDown, ChevronUp, Circle, Compass, Contrast, Eye, Feather, Layers, Move, MoveDiagonal, RotateCcw, Scissors, SlidersHorizontal, X,
   type LucideIcon,
 } from 'lucide-react';
 import { Slider } from '@/components/ui/slider';
@@ -33,11 +33,11 @@ const PRESETS: Record<string, () => Node[]> = {
 /* Live slice parameters + the dropdown / slider metadata that drives the quick-strip. */
 type Vals = {
   feather: number; curve: number; angle: number; position: number; gap: number;
-  size: number; hardness: number; opacity: number;
+  size: number; hardness: number; opacity: number; softness: number; tolerance: number;
 };
 type Param = keyof Vals;
 const SLICE_DEFAULTS = { feather: 0, curve: 100, angle: 0, position: 0, gap: 8 };
-const DEFAULTS: Vals = { ...SLICE_DEFAULTS, size: 40, hardness: 80, opacity: 100 };
+const DEFAULTS: Vals = { ...SLICE_DEFAULTS, size: 40, hardness: 80, opacity: 100, softness: 0, tolerance: 100 };
 const PARAMS: Record<Param, { label: string; min: number; max: number; unit: string; icon: LucideIcon }> = {
   feather: { label: 'Feather', min: 0, max: 40, unit: 'px', icon: Feather },
   curve: { label: 'Curve Amount', min: 0, max: 200, unit: '%', icon: MoveDiagonal },
@@ -47,9 +47,11 @@ const PARAMS: Record<Param, { label: string; min: number; max: number; unit: str
   size: { label: 'Brush Size', min: 4, max: 150, unit: 'px', icon: Circle },
   hardness: { label: 'Hardness', min: 0, max: 100, unit: '%', icon: Contrast },
   opacity: { label: 'Opacity', min: 1, max: 100, unit: '%', icon: Eye },
+  softness: { label: 'Softness / Feather', min: 0, max: 40, unit: 'px', icon: Feather },
+  tolerance: { label: 'Tolerance', min: 1, max: 100, unit: '%', icon: SlidersHorizontal },
 };
 const SLICE_PARAMS: Param[] = ['feather', 'curve', 'angle', 'position', 'gap'];
-const ERASER_PARAMS: Param[] = ['size', 'hardness', 'opacity'];
+const ERASER_PARAMS: Param[] = ['size', 'hardness', 'tolerance', 'softness', 'opacity'];
 const MODES: { id: Mode; label: string }[] = [{ id: 'in', label: 'Mask In' }, { id: 'out', label: 'Mask Out' }, { id: 'split', label: 'Split' }];
 
 /* The user edits `base` (handles are dragged in the *displayed* space); angle / position /
@@ -129,6 +131,7 @@ export function CutoutPanel({ controller }: { controller: ReturnType<typeof useF
   const [expandedLocal, setExpanded] = useState(false);
   const [ready, setReady] = useState(false);
   const [round, setRound] = useState(0);
+  const [erased, setErased] = useState(false);
   const live = useRef({ mode, v, restore });
   live.current = { mode, v, restore };
   const api = useRef<{ preset(k: string): void; reset(): void; apply(): void; draw(): void } | null>(null);
@@ -145,6 +148,7 @@ export function CutoutPanel({ controller }: { controller: ReturnType<typeof useF
   }, [tool]);
 
   useEffect(() => api.current?.draw(), [mode, v]);
+  useEffect(() => { setErased(false); }, [tool, selected, round]);
 
   useEffect(() => {
     const fc = controller.getCanvas();
@@ -234,22 +238,49 @@ export function CutoutPanel({ controller }: { controller: ReturnType<typeof useF
         if (tool === 'eraser') {
           const { v, restore } = live.current;
           const m = total(), size = v.size / Math.hypot(m[0], m[1]);
-          const soft = size * (1 - v.hardness / 100) / 2;
+          const soft = size * (1 - v.hardness / 100) / 2 + v.softness / Math.hypot(m[0], m[1]);
           const base = make(W, H); base.getContext('2d')!.drawImage(mask, 0, 0);
+          // Tolerance < 100: only pixels close to the colour under the first touch are affected.
+          let matte: HTMLCanvasElement | null = null;
+          if (v.tolerance < 100) {
+            const sx = Math.min(W - 1, Math.max(0, Math.floor(start[0]))), sy = Math.min(H - 1, Math.max(0, Math.floor(start[1])));
+            const px = src.getContext('2d')!.getImageData(0, 0, W, H).data;
+            const k = (sy * W + sx) * 4, limit = (v.tolerance / 100) * 441.7;
+            matte = make(W, H);
+            const mctx = matte.getContext('2d')!, md = mctx.createImageData(W, H);
+            for (let q = 0; q < W * H; q++) {
+              const o = q * 4;
+              const dr = px[o] - px[k], dg = px[o + 1] - px[k + 1], db = px[o + 2] - px[k + 2];
+              md.data[o + 3] = Math.sqrt(dr * dr + dg * dg + db * db) <= limit ? 255 : 0;
+            }
+            mctx.putImageData(md, 0, 0);
+          }
+          const stroke = make(W, H), sc = stroke.getContext('2d')!;
           const pts = [start];
           drag = (q) => {
             pts.push(q);
+            sc.save();
+            sc.clearRect(0, 0, W, H);
+            sc.filter = `blur(${soft / 2}px)`;
+            sc.strokeStyle = '#000';
+            sc.lineCap = sc.lineJoin = 'round';
+            sc.lineWidth = Math.max(1, size - soft);
+            sc.beginPath(); sc.moveTo(...pts[0]);
+            pts.forEach((p) => sc.lineTo(...p));
+            sc.stroke(); sc.restore();
+            if (matte) {
+              sc.globalCompositeOperation = 'destination-in';
+              sc.drawImage(matte, 0, 0);
+              sc.globalCompositeOperation = 'source-over';
+            }
             mc.save();
             mc.clearRect(0, 0, W, H); mc.drawImage(base, 0, 0);
             mc.globalCompositeOperation = restore ? 'source-over' : 'destination-out';
             mc.globalAlpha = v.opacity / 100;
-            mc.filter = `blur(${soft / 2}px)`;
-            mc.lineCap = mc.lineJoin = 'round';
-            mc.lineWidth = Math.max(1, size - soft);
-            mc.beginPath(); mc.moveTo(...pts[0]);
-            pts.forEach((p) => mc.lineTo(...p));
-            mc.stroke(); mc.restore();
+            mc.drawImage(stroke, 0, 0);
+            mc.restore();
             dirty = true;
+            setErased(true);
           };
           drag(start); draw();
           return;
@@ -324,7 +355,7 @@ export function CutoutPanel({ controller }: { controller: ReturnType<typeof useF
       api.current = {
         draw, apply,
         preset: (k) => { base = PRESETS[k](); draw(); },
-        reset: () => { base = PRESETS.Arch(); fill(); dirty = false; draw(); },
+        reset: () => { base = PRESETS.Arch(); fill(); dirty = false; setErased(false); draw(); },
       };
       fc.on('after:render', draw);
       fc.requestRenderAll();
@@ -340,6 +371,8 @@ export function CutoutPanel({ controller }: { controller: ReturnType<typeof useF
   const setVal = (k: Param, n: number) => setV((cur) => ({ ...cur, [k]: n }));
   const gapOff = (k: Param) => k === 'gap' && mode !== 'split';
   const sliderOff = !ready || (tool === 'slice' && gapOff(activeParam));
+  const canApply = ready && (tool === 'slice' || erased);
+  const canReset = ready && (tool === 'slice' || erased);
   const cancel = () => { setRound(round + 1); dispatch({ type: 'CLOSE_PANEL' }); };
   const reset = () => {
     api.current?.reset();
@@ -401,9 +434,9 @@ export function CutoutPanel({ controller }: { controller: ReturnType<typeof useF
           <div className="space-y-3 border-t border-border pt-3">{params.map(sliderRow)}</div>
 
           <div className="flex justify-end gap-2 border-t border-border pt-3">
-            <button className={chip()} disabled={!ready} onClick={reset}>Reset</button>
+            <button className={`${chip()} inline-flex items-center gap-1`} disabled={!canReset} onClick={reset} data-testid="eraser-reset"><RotateCcw size={12} />Reset</button>
             <button className={chip()} onClick={cancel}>Cancel</button>
-            <button className={chip(true)} disabled={!ready} onClick={() => api.current?.apply()}>Apply</button>
+            <button className={chip(true)} disabled={!canApply} onClick={() => api.current?.apply()} data-testid="eraser-apply">Apply</button>
           </div>
         </div>
       </div>
@@ -416,7 +449,7 @@ export function CutoutPanel({ controller }: { controller: ReturnType<typeof useF
             <DropdownMenuTrigger asChild>
               <button
                 className="flex h-8 w-12 max-w-[48px] shrink-0 items-center justify-center gap-0.5 rounded-lg border border-white/10 bg-white/[0.04] px-1.5 text-primary hover:bg-primary/10"
-                aria-label={`Slice parameter: ${PARAMS[activeParam].label}`} title={PARAMS[activeParam].label}>
+                aria-label={`${tool === 'slice' ? 'Slice' : 'Eraser'} parameter: ${PARAMS[activeParam].label}`} title={PARAMS[activeParam].label}>
                 <ActiveIcon size={14} />
                 <ChevronDown size={11} className="shrink-0" />
               </button>
@@ -442,21 +475,37 @@ export function CutoutPanel({ controller }: { controller: ReturnType<typeof useF
               onValueChange={([n]) => setVal(activeParam, n)} disabled={sliderOff} className="w-full" />
           </div>
           <span className="min-w-[42px] shrink-0 text-right font-mono text-[10px] text-primary">{fmt(activeParam)}</span>
+          {tool === 'eraser' && (
+            <div className="flex shrink-0 items-center gap-1" data-dock-toggle="true">
+              <div className="flex rounded-lg bg-white/[0.05] p-0.5" role="radiogroup" aria-label="Brush mode">
+                {[false, true].map((r) => (
+                  <button key={String(r)} role="radio" aria-checked={restore === r} onClick={() => setRestore(r)}
+                    className="h-7 rounded-md px-1.5 text-[10px] font-semibold transition-colors"
+                    style={{ color: restore === r ? '#0d1117' : 'rgba(255,255,255,0.7)', background: restore === r ? '#00F5FF' : 'transparent' }}>
+                    {r ? 'Restore' : 'Erase'}
+                  </button>))}
+              </div>
+              <button className="flex h-8 w-7 shrink-0 items-center justify-center rounded-lg border border-white/10 text-slate-300 hover:bg-white/5"
+                onClick={cancel} aria-label="Cancel"><X size={14} /></button>
+              <button className="flex h-8 w-7 shrink-0 items-center justify-center rounded-lg border border-[#00F5FF] bg-[#00F5FF]/15 text-[#00F5FF] disabled:opacity-40"
+                disabled={!canApply} onClick={() => api.current?.apply()} aria-label="Apply"><Check size={14} /></button>
+            </div>
+          )}
           <button onClick={() => setExpanded((open) => !open)} data-dock-toggle="true"
             className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-primary transition-colors hover:bg-primary/10"
-            aria-label={expanded ? 'Collapse slice controls' : 'Expand slice controls'}>
+            aria-label={expanded ? `Collapse ${tool} controls` : `Expand ${tool} controls`}>
             {expanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
           </button>
         </div>
 
         {/* Quick mode + Apply / Cancel (hidden in the dock, where the open drawer has them) */}
-        <div className="mt-2 flex items-center gap-1.5" data-dock-toggle="true">
+        {tool === 'slice' && <div className="mt-2 flex items-center gap-1.5" data-dock-toggle="true">
           <div className="flex min-w-0 flex-1 gap-1.5">{modeButtons}</div>
           <button className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/10 text-slate-300 hover:bg-white/5"
             onClick={cancel} aria-label="Cancel"><X size={15} /></button>
           <button className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#00F5FF] bg-[#00F5FF]/15 text-[#00F5FF] disabled:opacity-40"
-            disabled={!ready} onClick={() => api.current?.apply()} aria-label="Apply"><Check size={15} /></button>
-        </div>
+            disabled={!canApply} onClick={() => api.current?.apply()} aria-label="Apply"><Check size={15} /></button>
+        </div>}
       </div>
     </DockableTray>
   );

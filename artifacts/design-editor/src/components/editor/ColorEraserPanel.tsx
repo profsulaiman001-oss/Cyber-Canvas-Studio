@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, ChevronDown, ChevronUp, Contrast, Eraser, Feather, Pipette, RotateCcw, Replace, SlidersHorizontal, X, type LucideIcon } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, Contrast, Eraser, Eye, Feather, Pipette, RotateCcw, Replace, SlidersHorizontal, X, type LucideIcon } from 'lucide-react';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -26,11 +26,12 @@ const ACCENT = '#00F5FF';
 const SWATCHES = ['#ff3b30', '#ff9500', '#ffcc00', '#34c759', '#00F5FF', '#0a84ff', '#7B2FFF', '#ff2d92', '#ffffff', '#000000'];
 const FLOATING = 'absolute bottom-full left-1/2 z-[9999] mb-2 w-[min(680px,calc(100vw-24px))] -translate-x-1/2';
 
-type EraserParam = 'tolerance' | 'softness' | 'shading';
+type EraserParam = 'tolerance' | 'softness' | 'opacity' | 'shading';
 
 const PARAMS: { id: EraserParam; label: string; icon: LucideIcon }[] = [
   { id: 'tolerance', label: 'Tolerance', icon: SlidersHorizontal },
   { id: 'softness', label: 'Softness / Feather', icon: Feather },
+  { id: 'opacity', label: 'Opacity', icon: Eye },
   { id: 'shading', label: 'Shade Preservation', icon: Contrast },
 ];
 
@@ -240,6 +241,7 @@ function Controls({ tool }: { tool: ColorEraserTool }) {
     <div className="min-w-0 space-y-3">
       <SliderRow label="Tolerance" value={settings.tolerance} onChange={(v) => tool.update({ tolerance: v })} />
       <SliderRow label="Softness / Feather" value={settings.softness} onChange={(v) => tool.update({ softness: v })} />
+      <SliderRow label="Opacity" value={settings.opacity} onChange={(v) => tool.update({ opacity: v })} />
       <ScopeToggle tool={tool} />
       {settings.mode === 'replace' && (
         <>
@@ -381,6 +383,16 @@ export default function ColorEraserPanel({ tool }: ColorEraserPanelProps) {
         </div>
         <span className="w-8 shrink-0 text-right font-mono text-[10px] tabular-nums text-primary">{Math.round(value)}%</span>
         <ModeSelector tool={tool} iconOnly />
+        <button
+          type="button"
+          onClick={tool.close}
+          aria-label="Cancel and close color eraser"
+          title="Cancel"
+          data-testid="color-eraser-cancel"
+          className="flex h-8 w-7 shrink-0 items-center justify-center rounded-lg border border-white/10 text-slate-300 hover:bg-white/5"
+        >
+          <X size={14} />
+        </button>
         <ApplyButton tool={tool} iconOnly />
         <button
           type="button"

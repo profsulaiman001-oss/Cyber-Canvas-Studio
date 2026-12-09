@@ -141,7 +141,7 @@ const defaultBg: CanvasBgConfig = {
   gradientType: 'linear',
   gradientStops: [
     { offset: 0, color: '#00F5FF' },
-    { offset: 1, color: '#7B2FFF' },
+    { offset: 1, color: '#0066FF' },
   ],
   gradientAngle: 0,
   gradientOrigin: { x: 0.5, y: 0.5 },

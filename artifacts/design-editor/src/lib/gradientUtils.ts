@@ -23,7 +23,7 @@ const SMOOTH_STEP = 1 / 48;
 
 export const DEFAULT_GRADIENT_STOPS: GradientStop[] = [
   { offset: 0, color: '#00F5FF' },
-  { offset: 1, color: '#7B2FFF' },
+  { offset: 1, color: '#0066FF' },
 ];
 
 /* ─── Sanitising / ordering ─── */

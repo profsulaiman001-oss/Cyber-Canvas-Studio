@@ -1,8 +1,36 @@
-import '@/lib/filterGallery'; // registers the filter before any project loads
-import '@/lib/duotoneFilter'; // registers the Duotone filter before any project loads
 import { createRoot } from "react-dom/client";
-import App from "./App";
+import StartupSplash from "@/components/StartupSplash";
 import "./index.css";
+
+// ---------------------------------------------------------------------------
+// Animated "S" startup splash
+// ---------------------------------------------------------------------------
+// The splash is mounted in its own root *before* the heavy editor bundle
+// (fabric, paper, ...) is loaded, so it paints immediately on PWA, Android and
+// Electron. App is loaded via dynamic import; once it has rendered and painted
+// the splash fades out and its host element is removed from the DOM.
+// ---------------------------------------------------------------------------
+let splashHost = document.getElementById("splash-root");
+if (!splashHost) {
+  splashHost = document.createElement("div");
+  splashHost.id = "splash-root";
+  document.body.appendChild(splashHost);
+}
+const host = splashHost;
+const splashRoot = createRoot(host);
+
+function renderSplash(ready: boolean) {
+  splashRoot.render(
+    <StartupSplash
+      ready={ready}
+      onDone={() => {
+        splashRoot.unmount();
+        host.remove();
+      }}
+    />,
+  );
+}
+renderSplash(false);
 
 // ---------------------------------------------------------------------------
 // Capgo Over-The-Air live update — app-ready signal
@@ -28,4 +56,16 @@ async function signalAppReady() {
 // Fire-and-forget — must not delay the initial render.
 signalAppReady();
 
-createRoot(document.getElementById("root")!).render(<App />);
+async function boot() {
+  await import('@/lib/filterGallery'); // registers the filter before any project loads
+  await import('@/lib/duotoneFilter'); // registers the Duotone filter before any project loads
+  const { default: App } = await import("./App");
+  createRoot(document.getElementById("root")!).render(<App />);
+  // Two frames: let the first App commit paint before revealing it.
+  requestAnimationFrame(() => requestAnimationFrame(() => renderSplash(true)));
+}
+
+boot().catch((err) => {
+  console.error("Spiexel failed to start", err);
+  renderSplash(true);
+});

@@ -974,9 +974,9 @@ export default function ColorStudioPanel({
               className="w-full rounded-xl py-3 text-sm font-semibold transition-all disabled:opacity-40 disabled:cursor-not-allowed"
               style={{
                 background: obj
-                  ? 'linear-gradient(135deg, rgba(0,245,255,0.95), rgba(123,47,255,0.95))'
+                  ? 'linear-gradient(135deg, #00F5FF 0%, #0066FF 100%)'
                   : 'rgba(255,255,255,0.08)',
-                color: obj ? '#061016' : '#9ca3af',
+                color: obj ? '#061018' : '#9ca3af',
                 border: `1px solid ${obj ? 'rgba(0,245,255,0.75)' : 'rgba(255,255,255,0.1)'}`,
                 boxShadow: obj ? '0 0 18px rgba(0,245,255,0.2)' : 'none',
               }}

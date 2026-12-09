@@ -89,7 +89,7 @@ export default function PropertiesPanel({ controller, onCrop }: PropertiesPanelP
   const [fill, setFill] = useState('#00F5FF');
   const [fillMode, setFillMode] = useState<'solid' | 'linear' | 'radial'>('solid');
   const [gradStop1, setGradStop1] = useState('#00F5FF');
-  const [gradStop2, setGradStop2] = useState('#7B2FFF');
+  const [gradStop2, setGradStop2] = useState('#0066FF');
 
   /* rx stores the *visual* corner radius (in canvas pixels after scale) */
   const [rx, setRx] = useState(0);

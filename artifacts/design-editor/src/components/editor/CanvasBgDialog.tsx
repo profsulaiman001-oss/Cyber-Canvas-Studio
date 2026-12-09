@@ -455,8 +455,8 @@ export default function CanvasBgDialog({
             onClick={applyCurrent}
             className="w-full rounded-xl py-3 text-sm font-semibold"
             style={{
-              background: 'linear-gradient(135deg, rgba(0,245,255,0.95), rgba(123,47,255,0.95))',
-              color: '#061016',
+              background: 'linear-gradient(135deg, #00F5FF 0%, #0066FF 100%)',
+              color: '#061018',
               border: '1px solid rgba(0,245,255,0.75)',
               boxShadow: '0 0 18px rgba(0,245,255,0.2)',
             }}

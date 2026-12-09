@@ -18,6 +18,8 @@ export interface ColorOpParams {
   replacement: string;
   /** 0–100 how much of the original light/dark variation is kept (replace mode). */
   shading: number;
+  /** 1–100 strength of the effect (100 = full). Optional so older callers keep working. */
+  opacity?: number;
 }
 
 /** Largest bitmap (pixels) the tool will edit; protects low-memory Android WebViews. */
@@ -154,10 +156,11 @@ export function applyColorOp(
   out.set(src);
   const mask = buildMask(src, width, height, seedX, seedY, params);
   const total = width * height;
+  const strength = Math.max(0, Math.min(100, params.opacity ?? 100)) / 100;
 
   if (params.mode === 'erase') {
     for (let p = 0; p < total; p++) {
-      const w = mask[p];
+      const w = mask[p] * strength;
       if (!w) continue;
       const i = p * 4 + 3;
       out[i] = Math.round(src[i] * (1 - w / 255));
@@ -170,7 +173,7 @@ export function applyColorOp(
   const targetLuma = luma(src[si], src[si + 1], src[si + 2]);
   const s = Math.max(0, Math.min(100, params.shading)) / 100;
   for (let p = 0; p < total; p++) {
-    const w = mask[p];
+    const w = mask[p] * strength;
     if (!w) continue;
     const i = p * 4;
     let nr = rr;

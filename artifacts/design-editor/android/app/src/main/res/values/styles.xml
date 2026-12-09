@@ -1,22 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <!-- Base application theme. -->
+    <!-- Base application theme (dark: no white window behind the WebView). -->
     <style name="AppTheme" parent="Theme.AppCompat.Light.DarkActionBar">
-        <!-- Customize your theme here. -->
         <item name="colorPrimary">@color/colorPrimary</item>
         <item name="colorPrimaryDark">@color/colorPrimaryDark</item>
         <item name="colorAccent">@color/colorAccent</item>
+        <item name="android:windowBackground">@color/spiexel_background</item>
+        <item name="android:statusBarColor">@color/spiexel_background</item>
+        <item name="android:navigationBarColor">@color/spiexel_background</item>
     </style>
 
     <style name="AppTheme.NoActionBar" parent="Theme.AppCompat.DayNight.NoActionBar">
         <item name="windowActionBar">false</item>
         <item name="windowNoTitle">true</item>
         <item name="android:background">@null</item>
+        <item name="android:windowBackground">@color/spiexel_background</item>
+        <item name="android:colorBackground">@color/spiexel_background</item>
+        <item name="android:statusBarColor">@color/spiexel_background</item>
+        <item name="android:navigationBarColor">@color/spiexel_background</item>
     </style>
 
-
+    <!-- Launch theme: dark native splash. The animated "S" is drawn by the web
+         layer (StartupSplash) on the same #0d1117 backdrop. -->
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/spiexel_background</item>
+        <item name="windowSplashScreenAnimatedIcon">@android:color/transparent</item>
+        <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
         <item name="android:background">@drawable/splash</item>
     </style>
 </resources>

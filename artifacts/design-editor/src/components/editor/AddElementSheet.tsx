@@ -6,6 +6,13 @@ import { CanvasController } from '@/hooks/useFabricCanvas';
 import { useDock } from '@/components/layout/DockContext';
 import { ResponsiveDrawerWrapper } from './ResponsiveDrawerWrapper';
 import { addVectorElement } from '@/lib/addVectorElement';
+import { add3DIcon } from '@/lib/add3DIcon';
+import {
+  THREE_D_CATEGORY_LABEL,
+  getThreeDIconDataUrl,
+  searchThreeDIcons,
+  type ThreeDIconDef,
+} from '@/data/threeDIconLibrary';
 import {
   MOCKUP_CATEGORIES,
   MOCKUP_LIBRARY,
@@ -31,7 +38,10 @@ interface AddElementSheetProps {
   controller: CanvasController;
 }
 
-type CategoryFilter = VectorCategoryId | 'all' | 'mockups';
+type CategoryFilter = VectorCategoryId | 'all' | 'mockups' | '3d';
+
+const categoryLabel = (c: CategoryFilter): string =>
+  c === 'mockups' ? 'Mockups' : c === '3d' ? THREE_D_CATEGORY_LABEL : c === 'all' ? 'All' : getCategoryLabel(c);
 
 const SURFACE = '#0d1117';
 const ACCENT = VECTOR_DEFAULT_COLOR;
@@ -94,6 +104,45 @@ const ElementCard = memo(function ElementCard({
       </svg>
       <span className="w-full truncate text-center text-[10px] leading-tight text-muted-foreground">
         {asset.name}
+      </span>
+    </button>
+  );
+});
+
+const ThreeDIconCard = memo(function ThreeDIconCard({
+  icon,
+  onAdd,
+}: {
+  icon: ThreeDIconDef;
+  onAdd: (id: string) => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={() => onAdd(icon.id)}
+      aria-label={`Add ${icon.name} 3D icon`}
+      data-testid={`add-3d-icon-${icon.id}`}
+      className="flex flex-col items-center gap-1.5 rounded-xl border p-2 transition-colors active:scale-95 active:bg-[rgba(0,242,254,0.12)] hover:border-[rgba(0,242,254,0.5)]"
+      style={{
+        background: 'rgba(0,242,254,0.03)',
+        borderColor: 'rgba(255,255,255,0.08)',
+        touchAction: 'manipulation',
+        contentVisibility: 'auto',
+        containIntrinsicSize: 'auto 84px',
+        WebkitTapHighlightColor: 'transparent',
+      }}
+    >
+      {/* Inline SVG data URL: generated locally, zero network requests. */}
+      <img
+        src={getThreeDIconDataUrl(icon.id)}
+        alt=""
+        draggable={false}
+        decoding="async"
+        className="h-12 w-12 flex-shrink-0 select-none object-contain"
+        aria-hidden="true"
+      />
+      <span className="w-full truncate text-center text-[10px] leading-tight text-muted-foreground">
+        {icon.name}
       </span>
     </button>
   );
@@ -206,12 +255,23 @@ export default function AddElementSheet({ controller }: AddElementSheetProps) {
   // Scope: the active group, unless the person widened the search to every group.
   const scope: CategoryFilter = searchAll ? 'all' : category;
 
-  const vectorCategory: VectorCategoryId | 'all' = category === 'mockups' ? 'all' : category;
+  const vectorCategory: VectorCategoryId | 'all' = category === 'mockups' || category === '3d' ? 'all' : category;
+
+  // Vector elements are hidden in the Mockups and 3D Icons pills unless the
+  // person widens a search to every group.
+  const vectorVisible = category !== 'mockups' && (category !== '3d' || searchAll);
 
   const results = useMemo(() => {
-    if (category === 'mockups') return [];
+    if (!vectorVisible) return [];
     return searching ? searchVectorLibrary(trimmed, scope as VectorCategoryId | 'all') : getAssetsByCategory(vectorCategory);
-  }, [searching, trimmed, scope, category, vectorCategory]);
+  }, [searching, trimmed, scope, vectorVisible, vectorCategory]);
+
+  // 3D icons appear in "All" and in their own pill; other category pills hide them.
+  const threeDResults = useMemo(() => {
+    const visible = category === '3d' || category === 'all' || searchAll;
+    if (!visible) return [];
+    return searching ? searchThreeDIcons(trimmed) : searchThreeDIcons('');
+  }, [category, searchAll, searching, trimmed]);
 
   // Mockups appear in "All" and in their own pill; vector-category pills hide them.
   const mockupResults = useMemo(() => {
@@ -223,8 +283,11 @@ export default function AddElementSheet({ controller }: AddElementSheetProps) {
   // How many extra matches exist in other groups (drives the "search all" hint).
   const outsideMatches = useMemo(() => {
     if (!searching || scope === 'all' || category === 'mockups') return 0;
-    return searchVectorLibrary(trimmed, 'all').length + searchMockups(trimmed).length - results.length;
-  }, [searching, scope, category, trimmed, results.length]);
+    const total =
+      searchVectorLibrary(trimmed, 'all').length + searchMockups(trimmed).length + searchThreeDIcons(trimmed).length;
+    const inScope = category === '3d' ? threeDResults.length : results.length + threeDResults.length;
+    return total - inScope;
+  }, [searching, scope, category, trimmed, results.length, threeDResults.length]);
 
   const grouped = useMemo(() => {
     if (searching || category !== 'all') return null;
@@ -237,6 +300,14 @@ export default function AddElementSheet({ controller }: AddElementSheetProps) {
   const handleAddMockup = useCallback(
     (id: MockupId) => {
       controllerRef.current.addMockupFrame(id);
+      if (!inDock) dispatch({ type: 'CLOSE_PANEL' });
+    },
+    [dispatch, inDock],
+  );
+
+  const handleAdd3DIcon = useCallback(
+    (id: string) => {
+      void add3DIcon(controllerRef.current, id);
       if (!inDock) dispatch({ type: 'CLOSE_PANEL' });
     },
     [dispatch, inDock],
@@ -279,10 +350,26 @@ export default function AddElementSheet({ controller }: AddElementSheetProps) {
 
   const pills: Array<{ id: CategoryFilter; label: string }> = [
     { id: 'all', label: 'All' },
-    ...VECTOR_CATEGORIES,
+    ...VECTOR_CATEGORIES.flatMap((c) =>
+      c.id === 'icons' ? [c, { id: '3d' as const, label: THREE_D_CATEGORY_LABEL }] : [c],
+    ),
     { id: 'mockups', label: 'Mockups' },
   ];
   const mockupGridClass = inDock ? 'grid grid-cols-3 gap-2' : 'grid grid-cols-3 gap-2 sm:grid-cols-4';
+
+  const threeDSection = threeDResults.length > 0 && (
+    <section data-testid="threed-results">
+      <SectionLabel>
+        {searching ? `${THREE_D_CATEGORY_LABEL} (${threeDResults.length})` : THREE_D_CATEGORY_LABEL}
+      </SectionLabel>
+      <div className={mockupGridClass}>
+        {threeDResults.map((icon) => (
+          <ThreeDIconCard key={icon.id} icon={icon} onAdd={handleAdd3DIcon} />
+        ))}
+      </div>
+    </section>
+  );
+  const hasVectorBlock = vectorVisible && (grouped !== null || results.length > 0);
 
   const sheetStyle: React.CSSProperties = inDock
     ? { background: SURFACE, border: 'none' }
@@ -327,7 +414,7 @@ export default function AddElementSheet({ controller }: AddElementSheetProps) {
                 placeholder={
                   category === 'all'
                     ? 'Search elements…'
-                    : `Search in ${category === 'mockups' ? 'Mockups' : getCategoryLabel(category)}…`
+                    : `Search in ${categoryLabel(category)}…`
                 }
                 aria-label="Search elements"
                 data-testid="vector-search-input"
@@ -401,18 +488,22 @@ export default function AddElementSheet({ controller }: AddElementSheetProps) {
           }}
           data-testid="vector-results"
         >
-          {/* Vector elements (hidden in the Mockups pill) */}
-          {category !== 'mockups' && (grouped ? (
+          {/* Vector elements (hidden in the Mockups and 3D Icons pills) */}
+          {vectorVisible && (grouped ? (
             <div className="space-y-5">
               {grouped.map(({ category: c, assets }) => (
-                <section key={c.id}>
-                  <SectionLabel>{c.label}</SectionLabel>
-                  <div className={gridClass}>
-                    {assets.map((asset) => (
-                      <ElementCard key={asset.id} asset={asset} onAdd={handleAdd} />
-                    ))}
-                  </div>
-                </section>
+                <div key={c.id} className="space-y-5">
+                  <section>
+                    <SectionLabel>{c.label}</SectionLabel>
+                    <div className={gridClass}>
+                      {assets.map((asset) => (
+                        <ElementCard key={asset.id} asset={asset} onAdd={handleAdd} />
+                      ))}
+                    </div>
+                  </section>
+                  {/* 3D Icons sit right after UI Icons in the "All" view. */}
+                  {c.id === 'icons' && threeDSection}
+                </div>
               ))}
             </div>
           ) : results.length > 0 ? (
@@ -431,6 +522,11 @@ export default function AddElementSheet({ controller }: AddElementSheetProps) {
               </div>
             </section>
           ) : null)}
+
+          {/* 3D icons (own pill, search hits, and "All" when not already grouped above) */}
+          {!grouped && threeDSection && (
+            <div className={hasVectorBlock ? 'mt-5' : ''}>{threeDSection}</div>
+          )}
 
           {/* Mockup frames */}
           {mockupResults.length > 0 && (
@@ -463,7 +559,7 @@ export default function AddElementSheet({ controller }: AddElementSheetProps) {
             </div>
           )}
 
-          {searching && results.length === 0 && mockupResults.length === 0 && (
+          {searching && results.length === 0 && mockupResults.length === 0 && threeDResults.length === 0 && (
             <div className="py-10 text-center text-xs text-muted-foreground" data-testid="vector-empty">
               No elements match “{trimmed}”.
             </div>

@@ -44,9 +44,9 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       injectRegister: 'auto',
-      includeAssets: ['favicon.svg', 'icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'manifest.json'],
+      includeAssets: ['favicon.svg', 'icon.png', 'spiexel-s-mark.webp', 'pwa-192x192.png', 'pwa-512x512.png', 'manifest.json'],
       workbox: {
-        globPatterns: ['**/*.{js,css,html,ico,svg,png,jpg,jpeg,woff,woff2,ttf,otf}'],
+        globPatterns: ['**/*.{js,css,html,ico,svg,png,webp,jpg,jpeg,woff,woff2,ttf,otf}'],
         navigateFallback: 'index.html',
         cleanupOutdatedCaches: true,
         runtimeCaching: [
@@ -59,7 +59,7 @@ export default defineConfig({
             },
           },
           {
-            urlPattern: /\.(?:png|jpg|jpeg|svg|ico)$/i,
+            urlPattern: /\.(?:png|webp|jpg|jpeg|svg|ico)$/i,
             handler: 'CacheFirst',
             options: {
               cacheName: 'images-cache',
@@ -72,8 +72,8 @@ export default defineConfig({
         name: 'Spiexel - Shape Your Vision',
         short_name: 'Spiexel',
         description: 'Offline graphic design editor for shaping your vision.',
-        theme_color: '#00F5FF',
-        background_color: '#0B0C10',
+        theme_color: '#0d1117',
+        background_color: '#0d1117',
         display: 'standalone',
         orientation: 'portrait',
         start_url: '/',

@@ -46,6 +46,7 @@ import { useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts';
 import { useIsDesktop } from '@/hooks/useIsDesktop';
 import { useDocumentTabs } from '@/hooks/useDocumentTabs';
 import { useSpxProject } from '@/hooks/useSpxProject';
+import type { DesignOpener } from '@/hooks/useIncomingFiles';
 import { spxFileAccept } from '@/utils/spxPlatform';
 import DocumentTabBar from '@/components/layout/DocumentTabBar';
 import { useViewportMetrics } from '@/hooks/useViewportMetrics';
@@ -118,9 +119,11 @@ interface DesignEditorProps {
    * (no Home button, no hardware-back handling).
    */
   onExitToHome?: () => void;
+  /** Receives a function that opens a design once the editor is ready (null on unmount). */
+  onOpenerChange?: (opener: DesignOpener | null) => void;
 }
 
-export default function DesignEditor({ onExitToHome }: DesignEditorProps = {}) {
+export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEditorProps = {}) {
   const canvasRef    = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const { state, dispatch } = useEditor();
@@ -153,6 +156,8 @@ export default function DesignEditor({ onExitToHome }: DesignEditorProps = {}) {
   const controllerRef = useRef<ReturnType<typeof useFabricCanvas> | null>(null);
   const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const resumeAttemptedRef = useRef(false);
+  /** True once the saved project is back on the canvas (or there was none). */
+  const [resumed, setResumed] = useState(false);
   const pendingProjectActionRef = useRef<(() => Promise<void>) | null>(null);
   const [exitDialogOpen, setExitDialogOpen] = useState(false);
   const [exitBusy, setExitBusy] = useState(false);
@@ -468,7 +473,7 @@ export default function DesignEditor({ onExitToHome }: DesignEditorProps = {}) {
 
   /* ── Portable .spx projects ── */
   const importSpxRef = useRef<HTMLInputElement>(null);
-  const { exportSpx, importSpx, reportImportError } = useSpxProject({
+  const { exportSpx, importSpx, openPreparedDesign, reportImportError } = useSpxProject({
     controller,
     isDesktop,
     currentProjectIdRef,
@@ -542,12 +547,26 @@ export default function DesignEditor({ onExitToHome }: DesignEditorProps = {}) {
       dispatch({ type: 'SET_DIRTY', payload: false });
     })().catch(() => {
       // A missing or corrupt saved project must not block a fresh editor.
-    });
+    }).finally(() => setResumed(true));
     return () => {
       cancelled = true;
       if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
     };
   }, []);
+
+  /* ── Files opened from the OS while the editor is on screen ── */
+  const openIncomingRef = useRef<DesignOpener>(async () => false);
+  openIncomingRef.current = (design) => {
+    closeCrop();
+    setShortcutsOpen(false);
+    setExitDialogOpen(false);
+    return openPreparedDesign(design);
+  };
+  useEffect(() => {
+    if (!resumed || !onOpenerChange) return;
+    onOpenerChange((design) => openIncomingRef.current(design));
+    return () => onOpenerChange(null);
+  }, [resumed, onOpenerChange]);
 
   /* ── Directional Nudge ── */
   const handleNudgeElement = useCallback((direction: 'up' | 'down' | 'left' | 'right', amount: number) => {

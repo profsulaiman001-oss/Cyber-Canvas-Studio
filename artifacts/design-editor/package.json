@@ -30,6 +30,16 @@
       "build/icon.ico",
       "build/icon.png"
     ],
+    "fileAssociations": [
+      {
+        "ext": "spx",
+        "name": "Spiexel Project",
+        "description": "Spiexel Project",
+        "mimeType": "application/x-spiexel",
+        "icon": "build/icon.ico",
+        "role": "Editor"
+      }
+    ],
     "win": {
       "icon": "build/icon.ico",
       "target": [

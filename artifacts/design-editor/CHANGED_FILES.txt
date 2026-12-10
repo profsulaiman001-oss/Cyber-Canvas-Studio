@@ -1,0 +1,17 @@
+Paths are relative to artifacts/design-editor/ in the GitHub repo.
+
+CREATED:
+  android/app/src/main/java/com/spiexel/app/IncomingFilePlugin.java
+  src/hooks/useIncomingFiles.ts
+  src/lib/incomingFiles.ts
+  src/lib/incomingProject.ts
+MODIFIED:
+  android/app/src/main/AndroidManifest.xml
+  android/app/src/main/java/com/spiexel/app/MainActivity.java
+  electron-main.js
+  electron-preload.cjs
+  package.json
+  src/App.tsx
+  src/pages/DesignEditor.tsx
+  src/hooks/useSpxProject.ts
+  src/utils/spxPlatform.ts

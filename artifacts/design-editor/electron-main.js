@@ -31,7 +31,47 @@ function ensureProjectsDir() {
   return dir;
 }
 
+/* ── Opening .spx files from the OS (double-click, "Open with", command line) ── */
+let mainWindow = null;
+/** Paths waiting for the renderer. Only the main process ever adds to this. */
+const pendingFiles = [];
+
+function spxArguments(argv, cwd) {
+  return argv
+    .slice(1)
+    .filter((arg) => !arg.startsWith('-') && /\.spx$/i.test(arg))
+    .map((arg) => path.resolve(cwd, arg));
+}
+
+function focusWindow() {
+  if (!mainWindow) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+function queueFiles(paths) {
+  if (!paths.length) return;
+  pendingFiles.push(...paths);
+  // The renderer also asks on start-up, so a message sent too early is harmless.
+  mainWindow?.webContents.send('spx:pending');
+}
+
+async function readProjectFile(file) {
+  const fileName = path.basename(file);
+  try {
+    const stats = await fs.promises.stat(file);
+    if (!stats.isFile()) throw new Error('not a file');
+    if (stats.size > MAX_SPX_BYTES) return { fileName, error: 'That file is too large to open.' };
+    return { fileName, data: await fs.promises.readFile(file) };
+  } catch {
+    return { fileName, error: `Could not read ${fileName}.` };
+  }
+}
+
 function registerProjectHandlers() {
+  ipcMain.handle('spx:take-pending', () => Promise.all(pendingFiles.splice(0).map(readProjectFile)));
+
   ipcMain.handle('spx:save', async (_event, requestedName, bytes) => {
     if (!(bytes instanceof Uint8Array)) throw new Error('Invalid project data');
     const dir = ensureProjectsDir();
@@ -93,23 +133,51 @@ function createWindow() {
     },
   });
 
+  mainWindow = win;
+  win.on('closed', () => {
+    if (mainWindow === win) mainWindow = null;
+  });
+
   win.once('ready-to-show', () => win.show());
 
   const indexPath = path.join(__dirname, 'dist', 'index.html');
   win.loadFile(indexPath);
 }
 
-app.whenReady().then(() => {
-  // Groups the taskbar button under the Spiexel icon on Windows.
-  app.setAppUserModelId('com.spiexel.app');
-  registerProjectHandlers();
-  createWindow();
+// macOS delivers files through this event, possibly before the app is ready.
+app.on('open-file', (event, file) => {
+  event.preventDefault();
+  if (!/\.spx$/i.test(file)) return;
+  queueFiles([file]);
+  if (app.isReady() && !mainWindow) createWindow();
+  else focusWindow();
+});
 
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+// One window only: a second double-click hands its file to the running app.
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', (_event, argv, workingDirectory) => {
+    queueFiles(spxArguments(argv, workingDirectory));
+    if (app.isReady() && !mainWindow) createWindow();
+    else focusWindow();
   });
-});
 
-app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit();
-});
+  // Windows / Linux pass a double-clicked file as a command-line argument.
+  queueFiles(spxArguments(process.argv, process.cwd()));
+
+  app.whenReady().then(() => {
+    // Groups the taskbar button under the Spiexel icon on Windows.
+    app.setAppUserModelId('com.spiexel.app');
+    registerProjectHandlers();
+    createWindow();
+
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    });
+  });
+
+  app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin') app.quit();
+  });
+}

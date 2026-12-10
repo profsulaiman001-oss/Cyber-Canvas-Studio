@@ -1,9 +1,10 @@
 import { useCallback, useRef, useState } from 'react';
+import { useIncomingFiles } from '@/hooks/useIncomingFiles';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { Toaster } from '@/components/ui/toaster';
 import DesignEditor from '@/pages/DesignEditor';
 import HomeScreen, { type HomeTab, type OpenProjectOptions } from '@/pages/HomeScreen';
-import { EditorProvider, useEditor } from '@/store/editorStore';
+import { EditorProvider, useEditor, type CanvasBgConfig } from '@/store/editorStore';
 import { setActiveProjectId, type Project } from '@/hooks/useProjects';
 import { loadAppSettings } from '@/lib/appSettings';
 
@@ -22,7 +23,11 @@ function AppShell() {
   stateRef.current = state;
   const sessionDefaultsApplied = useRef(false);
 
-  const openProject = useCallback((project: Project, { isNew }: OpenProjectOptions) => {
+  const openProject = useCallback((
+    project: Project,
+    { isNew }: OpenProjectOptions,
+    bgOverride?: Partial<CanvasBgConfig> | null,
+  ) => {
     // Seed the editor store *before* the editor mounts so the canvas is created
     // at the right size and no state leaks over from the previously open design.
     const current = stateRef.current;
@@ -37,9 +42,11 @@ function AppShell() {
     dispatch({ type: 'SET_DIRTY', payload: false });
     dispatch({
       type: 'SET_CANVAS_BG',
-      payload: typeof background === 'string' && background
-        ? { ...current.canvasBg, type: 'solid', color: background }
-        : { ...current.canvasBg, type: 'solid', color: '#ffffff' },
+      payload: bgOverride
+        ? { ...current.canvasBg, ...bgOverride }
+        : typeof background === 'string' && background
+          ? { ...current.canvasBg, type: 'solid', color: background }
+          : { ...current.canvasBg, type: 'solid', color: '#ffffff' },
     });
 
     // Grid / snap defaults from Settings: for every new design, and once per
@@ -53,7 +60,7 @@ function AppShell() {
     }
 
     // DesignEditor restores this project from storage when it mounts.
-    void setActiveProjectId(project.id).finally(() => setView('editor'));
+    return setActiveProjectId(project.id).finally(() => setView('editor'));
   }, [dispatch]);
 
   const exitToHome = useCallback(() => {
@@ -61,12 +68,15 @@ function AppShell() {
     setView('home');
   }, []);
 
+  // "Open with Spiexel": .spx projects and shared photos.
+  const onOpenerChange = useIncomingFiles(view, openProject);
+
   return (
     <>
       {view === 'home' ? (
         <HomeScreen tab={homeTab} onTabChange={setHomeTab} onOpenProject={openProject} />
       ) : (
-        <DesignEditor onExitToHome={exitToHome} />
+        <DesignEditor onExitToHome={exitToHome} onOpenerChange={onOpenerChange} />
       )}
       <Toaster />
     </>

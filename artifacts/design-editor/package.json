@@ -25,6 +25,7 @@
     "files": [
       "dist/**/*",
       "electron-main.js",
+      "electron-preload.cjs",
       "public/icon.png",
       "build/icon.ico",
       "build/icon.png"
@@ -122,6 +123,7 @@
     "@capacitor/share": "8.0.1",
     "@capgo/capacitor-updater": "^8.51.2",
     "fabric": "^7.3.1",
+    "jszip": "^3.10.1",
     "localforage": "^1.10.0",
     "paper": "^0.12.18"
   }

@@ -23,6 +23,66 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
+            <!-- .spx by file name, when the sender supplies a type -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:host="*" />
+                <data android:mimeType="*/*" />
+                <data android:pathPattern=".*\\.spx" />
+                <data android:pathPattern=".*\\..*\\.spx" />
+                <data android:pathPattern=".*\\..*\\..*\\.spx" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.spx" />
+                <data android:pathPattern=".*\\.SPX" />
+                <data android:pathSuffix=".spx" />
+            </intent-filter>
+
+            <!-- .spx by file name, when the sender supplies no type -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:host="*" />
+                <data android:pathPattern=".*\\.spx" />
+                <data android:pathPattern=".*\\..*\\.spx" />
+                <data android:pathPattern=".*\\..*\\..*\\.spx" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.spx" />
+                <data android:pathPattern=".*\\.SPX" />
+                <data android:pathSuffix=".spx" />
+            </intent-filter>
+
+            <!-- .spx from providers that hide the file name (Downloads, Drive, chat apps).
+                 The app checks the contents and rejects anything that is not a project. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:host="*" />
+                <data android:mimeType="application/x-spiexel" />
+                <data android:mimeType="application/vnd.spiexel.project" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="audio/x-speex" />
+            </intent-filter>
+
+            <!-- Photos: Share, Edit and "Open with" -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.EDIT" />
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+
         </activity>
 
         <provider

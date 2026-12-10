@@ -37,6 +37,8 @@ interface DesktopMenuBarProps {
   onGoHome?: () => void;
   onSaveProject: () => void | Promise<void>;
   onImportImages: () => void;
+  onImportSpx: () => void;
+  onExportSpx: () => void;
   onQuickExport: () => void;
   onExportSelection: () => void;
   onCropImage: () => void;
@@ -110,6 +112,8 @@ export default function DesktopMenuBar({
   onGoHome,
   onSaveProject,
   onImportImages,
+  onImportSpx,
+  onExportSpx,
   onQuickExport,
   onExportSelection,
   onCropImage,
@@ -186,6 +190,9 @@ export default function DesktopMenuBar({
             <Entry label="New Project" shortcut="Ctrl+N" onSelect={() => void onNewProject()} />
             <Entry label="Open Projects…" shortcut="Ctrl+O" onSelect={onOpenProjects} />
             <Entry label="Save" shortcut="Ctrl+S" onSelect={() => void onSaveProject()} />
+            <MenubarSeparator />
+            <Entry label="Import Project (.spx)..." onSelect={onImportSpx} />
+            <Entry label="Export Project (.spx)" onSelect={onExportSpx} />
             <MenubarSeparator />
             <Entry label="Import Images…" onSelect={onImportImages} />
             <MenubarSeparator />

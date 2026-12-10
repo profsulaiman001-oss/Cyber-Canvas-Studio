@@ -5,8 +5,9 @@ import { createProject, deleteProjectById, setActiveProjectId } from '@/hooks/us
 import { useEditor, type CanvasBgConfig } from '@/store/editorStore';
 import { useToast } from '@/hooks/use-toast';
 import { ToastAction, type ToastActionElement } from '@/components/ui/toast';
-import { FONTS_STORE_KEY, injectFontFace, type StoredFont } from '@/components/editor/FontUploader';
-import { buildSpx, readSpx, renameFontFamilies, safeFontName, sanitizeSpxName, type SpxFont } from '@/utils/spxProject';
+import { FONTS_STORE_KEY, type StoredFont } from '@/components/editor/FontUploader';
+import { prepareSpxDesign, type PreparedDesign } from '@/lib/incomingProject';
+import { buildSpx, sanitizeSpxName } from '@/utils/spxProject';
 import { saveSpxFile } from '@/utils/spxPlatform';
 
 interface UseSpxProjectParams {
@@ -20,66 +21,6 @@ interface UseSpxProjectParams {
   resetTools: () => void;
   /** Desktop document tabs: open a stored project in its own tab. */
   openInTab: (id: string, canvasBg: CanvasBgConfig | null) => Promise<boolean>;
-}
-
-function sameBytes(a: ArrayBuffer, b: ArrayBuffer): boolean {
-  if (a.byteLength !== b.byteLength) return false;
-  const x = new Uint8Array(a);
-  const y = new Uint8Array(b);
-  return x.every((value, i) => value === y[i]);
-}
-
-/**
- * Persist and register the fonts shipped inside a project. A different local
- * font with the same name is left alone; the imported one gets a numbered name.
- */
-async function installFonts(fonts: SpxFont[]) {
-  const stored = (await localforage.getItem<StoredFont[]>(FONTS_STORE_KEY)) || [];
-  const renames = new Map<string, string>();
-  const installed: string[] = [];
-  for (const font of fonts) {
-    const base = safeFontName(font.name);
-    let name = base;
-    let existing = stored.find((f) => f.name === name);
-    for (let n = 2; existing && !sameBytes(existing.data, font.data); n += 1) {
-      name = `${base} ${n}`;
-      existing = stored.find((f) => f.name === name);
-    }
-    try {
-      const face = new FontFace(name, font.data);
-      await face.load();
-      document.fonts.add(face);
-      injectFontFace(name, font.data, font.ext || 'ttf');
-    } catch {
-      continue; // a broken font falls back to the default face
-    }
-    if (!existing) stored.push({ name, data: font.data, ext: font.ext });
-    if (name !== font.name) renames.set(font.name, name);
-    installed.push(name);
-  }
-  if (installed.length) await localforage.setItem(FONTS_STORE_KEY, stored);
-  return { renames, installed };
-}
-
-function smallThumbnail(dataUrl: string): Promise<string> {
-  return new Promise((resolve) => {
-    if (!dataUrl) return resolve('');
-    const img = new Image();
-    img.onerror = () => resolve('');
-    img.onload = () => {
-      const scale = Math.min(1, 200 / Math.max(img.width, img.height));
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, Math.round(img.width * scale));
-      canvas.height = Math.max(1, Math.round(img.height * scale));
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return resolve('');
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      resolve(canvas.toDataURL('image/jpeg', 0.7));
-    };
-    img.src = dataUrl;
-  });
 }
 
 /**
@@ -168,25 +109,23 @@ export function useSpxProject(params: UseSpxProjectParams) {
     }
   }, [fail, toast]);
 
-  const importSpx = useCallback(async (bytes: ArrayBuffer | Uint8Array) => {
+  /**
+   * Store a prepared design as a new project and open it, keeping the current one.
+   * Resolves false, having done nothing, when the editor is busy. Throws on failure.
+   */
+  const openPreparedDesign = useCallback(async (design: PreparedDesign): Promise<boolean> => {
     const {
       controller, isDesktop, currentProjectIdRef, setCurrentProjectId,
       saveCurrentProject, cancelAutoSave, resetTools, openInTab,
     } = paramsRef.current;
-    if (!controller.getCanvas() || busyRef.current) return;
+    if (!controller.getCanvas() || busyRef.current) return false;
     busyRef.current = true;
     try {
-      // 1. Validate everything before touching the editor or storage.
-      const spx = await readSpx(bytes);
-      const { renames, installed } = await installFonts(spx.fonts);
-      installed.forEach((name) => dispatch({ type: 'ADD_CUSTOM_FONT', payload: name }));
-      const canvasData = renameFontFamilies(spx.canvasData, renames) as Record<string, unknown>;
-      const config = spx.background as CanvasBgConfig | null;
-      const canvasBg = config && Array.isArray(config.gradientStops)
-        ? { ...stateRef.current.canvasBg, ...config }
-        : null;
+      design.fonts.forEach((name) => dispatch({ type: 'ADD_CUSTOM_FONT', payload: name }));
+      const { canvasJSON } = design;
+      const canvasBg = design.canvasBg ? { ...stateRef.current.canvasBg, ...design.canvasBg } : null;
 
-      // 2. Keep the design that is open right now.
+      // 1. Keep the design that is open right now.
       resetTools();
       const canvas = controller.getCanvas()!;
       canvas.discardActiveObject();
@@ -196,27 +135,27 @@ export function useSpxProject(params: UseSpxProjectParams) {
       cancelAutoSave();
       const previousId = currentProjectIdRef.current;
 
-      // 3. Register the import as a new project.
+      // 2. Register it as a new project.
       const record = await createProject({
-        name: spx.name,
-        canvasJSON: canvasData,
-        thumbnail: await smallThumbnail(spx.previewDataUrl),
-        canvasWidth: spx.width,
-        canvasHeight: spx.height,
+        name: design.name,
+        canvasJSON,
+        thumbnail: design.thumbnail,
+        canvasWidth: design.width,
+        canvasHeight: design.height,
       });
 
-      // 4. Open it (loading a document starts with an empty Undo/Redo history).
+      // 3. Open it (loading a document starts with an empty Undo/Redo history).
       try {
         if (isDesktop) {
           if (!(await openInTab(record.id, canvasBg))) throw new Error('The editor is busy. Please try again.');
         } else {
           currentProjectIdRef.current = null; // no auto-save while the canvas is swapping
-          await controller.loadFromJSON(canvasData);
-          controller.setCanvasSize(spx.width, spx.height);
+          await controller.loadFromJSON(canvasJSON);
+          controller.setCanvasSize(design.width, design.height);
           currentProjectIdRef.current = record.id;
           setCurrentProjectId(record.id);
-          dispatch({ type: 'SET_CANVAS_SIZE', payload: { width: spx.width, height: spx.height } });
-          dispatch({ type: 'SET_PROJECT_NAME', payload: spx.name });
+          dispatch({ type: 'SET_CANVAS_SIZE', payload: { width: design.width, height: design.height } });
+          dispatch({ type: 'SET_PROJECT_NAME', payload: design.name });
           if (canvasBg) dispatch({ type: 'SET_CANVAS_BG', payload: canvasBg });
           dispatch({ type: 'SET_GUIDES', payload: { h: [], v: [] } });
           dispatch({ type: 'SET_SELECTED', payload: [] });
@@ -230,13 +169,24 @@ export function useSpxProject(params: UseSpxProjectParams) {
         await setActiveProjectId(previousId).catch(() => undefined);
         throw error;
       }
-      toast({ title: 'Project imported', description: `"${spx.name}" is ready to edit.` });
-    } catch (error) {
-      fail('Import failed', error);
+      return true;
     } finally {
       busyRef.current = false;
     }
-  }, [dispatch, fail, toast]);
+  }, [dispatch]);
 
-  return { exportSpx, importSpx, reportImportError: (error: unknown) => fail('Import failed', error) };
+  const importSpx = useCallback(async (bytes: ArrayBuffer | Uint8Array) => {
+    if (!paramsRef.current.controller.getCanvas() || busyRef.current) return;
+    try {
+      // Validate everything before touching the editor or storage.
+      const design = await prepareSpxDesign(bytes);
+      if (await openPreparedDesign(design)) {
+        toast({ title: 'Project imported', description: `"${design.name}" is ready to edit.` });
+      }
+    } catch (error) {
+      fail('Import failed', error);
+    }
+  }, [fail, openPreparedDesign, toast]);
+
+  return { exportSpx, importSpx, openPreparedDesign, reportImportError: (error: unknown) => fail('Import failed', error) };
 }

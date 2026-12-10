@@ -11,6 +11,9 @@ export const SPX_FOLDER = 'Spiexel';
 export interface SpiexelDesktopBridge {
   saveProject: (fileName: string, bytes: Uint8Array) => Promise<{ path: string; fileName: string }>;
   openProject: () => Promise<{ fileName: string; data: Uint8Array } | null>;
+  /** Optional: absent in desktop builds made before OS file opening. */
+  takePendingFiles?: () => Promise<{ fileName: string; data?: Uint8Array; error?: string }[]>;
+  onPendingFiles?: (callback: () => void) => () => void;
 }
 
 declare global {

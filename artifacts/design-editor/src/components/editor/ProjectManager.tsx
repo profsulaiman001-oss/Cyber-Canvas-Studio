@@ -23,6 +23,7 @@ import {
   Search,
   Share2,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
@@ -54,6 +55,9 @@ interface ProjectManagerProps {
   currentProjectId: string | null;
   onProjectSaved: (id: string | null) => void;
   onRequestNavigation?: (action: () => Promise<void>) => void;
+  /** Mobile only: .spx entries in the hamburger (≡) drawer. Hidden when omitted. */
+  onImportSpx?: () => void;
+  onExportSpx?: () => void;
 }
 
 function formatDate(ts: number): string {
@@ -83,6 +87,8 @@ export default function ProjectManager({
   currentProjectId,
   onProjectSaved,
   onRequestNavigation,
+  onImportSpx,
+  onExportSpx,
 }: ProjectManagerProps) {
   const { state, dispatch } = useEditor();
   const isOpen = state.activePanel === 'project';
@@ -355,6 +361,29 @@ export default function ProjectManager({
             {saving ? 'Saving...' : 'Save'}
           </Button>
         </div>
+
+        {onImportSpx && onExportSpx && (
+          <div className="px-4 pb-3 flex flex-col gap-1.5">
+            <Button
+              size="sm"
+              variant="outline"
+              className="w-full justify-start gap-2 h-9 text-xs border-cyan-400/30 text-[#00F5FF]"
+              onClick={onImportSpx}
+              data-testid="button-import-spx"
+            >
+              <Upload size={13} /> Import Project (.spx)
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              className="w-full justify-start gap-2 h-9 text-xs border-cyan-400/30 text-[#00F5FF]"
+              onClick={onExportSpx}
+              data-testid="button-export-spx"
+            >
+              <Download size={13} /> Export Project (.spx)
+            </Button>
+          </div>
+        )}
 
         <div className="flex-1 min-h-0 overflow-y-auto">
           <div

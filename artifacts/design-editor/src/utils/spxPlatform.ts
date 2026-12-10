@@ -1,0 +1,98 @@
+/**
+ * Platform file I/O for `.spx` projects.
+ *  - Electron: IPC → Documents/Spiexel/
+ *  - Android (Capacitor): Filesystem → Documents/Spiexel/
+ *  - Browser / PWA: Blob download
+ */
+import { Capacitor } from '@capacitor/core';
+
+export const SPX_FOLDER = 'Spiexel';
+
+export interface SpiexelDesktopBridge {
+  saveProject: (fileName: string, bytes: Uint8Array) => Promise<{ path: string; fileName: string }>;
+  openProject: () => Promise<{ fileName: string; data: Uint8Array } | null>;
+}
+
+declare global {
+  interface Window {
+    spiexelDesktop?: SpiexelDesktopBridge;
+  }
+}
+
+export interface SpxSaveResult {
+  /** Toast text describing where the file went. */
+  message: string;
+  /** Present on Android: opens the native share sheet for the saved file. */
+  share?: () => Promise<void>;
+}
+
+/** `accept` for the fallback <input type="file">. Android greys out unknown extensions. */
+export function spxFileAccept(isDesktopLayout: boolean): string {
+  const android = Capacitor.isNativePlatform() || /android/i.test(navigator.userAgent);
+  return isDesktopLayout && !android ? '.spx,.zip,application/octet-stream,application/zip' : '*/*';
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(binary);
+}
+
+/** Written in pieces so large projects don't exhaust the WebView bridge. */
+const CHUNK = 512 * 1024;
+
+async function saveToAndroid(bytes: Uint8Array, baseName: string): Promise<SpxSaveResult> {
+  const { Filesystem, Directory } = await import('@capacitor/filesystem');
+  const directory = Directory.Documents;
+
+  // Never overwrite: pick "name.spx", "name (2).spx", …
+  let fileName = `${baseName}.spx`;
+  for (let n = 2; n < 1000; n += 1) {
+    try {
+      await Filesystem.stat({ path: `${SPX_FOLDER}/${fileName}`, directory });
+    } catch {
+      break; // does not exist
+    }
+    fileName = `${baseName} (${n}).spx`;
+  }
+
+  const path = `${SPX_FOLDER}/${fileName}`;
+  await Filesystem.writeFile({
+    path,
+    directory,
+    recursive: true,
+    data: bytesToBase64(bytes.subarray(0, CHUNK)),
+  });
+  for (let offset = CHUNK; offset < bytes.length; offset += CHUNK) {
+    await Filesystem.appendFile({ path, directory, data: bytesToBase64(bytes.subarray(offset, offset + CHUNK)) });
+  }
+  const { uri } = await Filesystem.getUri({ path, directory });
+
+  return {
+    message: `Saved to Documents/${path}`,
+    share: async () => {
+      const { Share } = await import('@capacitor/share');
+      await Share.share({ title: fileName, files: [uri], dialogTitle: 'Share Spiexel project' });
+    },
+  };
+}
+
+export async function saveSpxFile(bytes: Uint8Array, baseName: string): Promise<SpxSaveResult> {
+  if (window.spiexelDesktop) {
+    const saved = await window.spiexelDesktop.saveProject(`${baseName}.spx`, bytes);
+    return { message: `Saved to Documents/${SPX_FOLDER}/${saved.fileName}` };
+  }
+  if (Capacitor.isNativePlatform()) return saveToAndroid(bytes, baseName);
+
+  const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/octet-stream' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `${baseName}.spx`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  return { message: `Downloaded ${baseName}.spx` };
+}

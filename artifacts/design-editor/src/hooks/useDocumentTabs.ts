@@ -344,6 +344,38 @@ export function useDocumentTabs({
     });
   }), [applyDocument, captureActive, seed, withBusy]);
 
+  /**
+   * Open an already-persisted project (e.g. an imported .spx) in its own tab.
+   * At the tab limit it takes over the active tab; that design stays in Recents.
+   * Resolves false if another tab action is still running.
+   */
+  const openDocument = useCallback(async (id: string, canvasBg: CanvasBgConfig | null): Promise<boolean> => {
+    let opened = false;
+    await withBusy(async () => {
+      await seed();
+      const from = activeIdRef.current;
+      if (!from) return;
+      const captured = await captureActive();
+      if (!captured) return;
+      const full = tabsRef.current.length >= MAX_DOCUMENT_TABS;
+      if (full && captured.dirty) throw new Error('Save the open design first, then import again.');
+      const target = await loadStoredRuntime(id);
+      if (!target) return;
+      if (canvasBg) target.canvasBg = canvasBg;
+
+      await applyDocument(id, target);
+      runtimeRef.current.set(from, captured);
+      if (full) runtimeRef.current.delete(from);
+      const entry = { id, name: target.name, ordinal: nextOrdinal(tabsRef.current), dirty: false };
+      setTabs((current) => (full
+        ? current.map((t) => (t.id === from ? entry : t))
+        : [...current, entry]));
+      await setActiveProjectId(id);
+      opened = true;
+    });
+    return opened;
+  }, [applyDocument, captureActive, loadStoredRuntime, seed, withBusy]);
+
   const closeTab = useCallback((id: string) => withBusy(async () => {
     await seed();
     const list = tabsRef.current;
@@ -420,6 +452,7 @@ export function useDocumentTabs({
     switchTo,
     newTab,
     closeTab,
+    openDocument,
     enabled,
   };
 }

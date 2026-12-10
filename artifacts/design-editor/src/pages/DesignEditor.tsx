@@ -45,6 +45,8 @@ import ContextMenu, { type ContextMenuActions } from '@/components/editor/Contex
 import { useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts';
 import { useIsDesktop } from '@/hooks/useIsDesktop';
 import { useDocumentTabs } from '@/hooks/useDocumentTabs';
+import { useSpxProject } from '@/hooks/useSpxProject';
+import { spxFileAccept } from '@/utils/spxPlatform';
 import DocumentTabBar from '@/components/layout/DocumentTabBar';
 import { useViewportMetrics } from '@/hooks/useViewportMetrics';
 import { useOverlayAnchor } from '@/hooks/useOverlayAnchor';
@@ -463,6 +465,42 @@ export default function DesignEditor({ onExitToHome }: DesignEditorProps = {}) {
     if (isDesktop) return documentTabs.newTab();
     return createNewProject();
   }, [createNewProject, documentTabs.newTab, isDesktop]);
+
+  /* ── Portable .spx projects ── */
+  const importSpxRef = useRef<HTMLInputElement>(null);
+  const { exportSpx, importSpx, reportImportError } = useSpxProject({
+    controller,
+    isDesktop,
+    currentProjectIdRef,
+    setCurrentProjectId,
+    saveCurrentProject,
+    cancelAutoSave: () => {
+      if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
+      autoSaveTimerRef.current = null;
+    },
+    resetTools: () => {
+      const active = controllerRef.current ?? controller;
+      if (state.activeTool === 'pen') active.cancelPenTool();
+      if (active.isBrushActive) active.deactivateBrush();
+      if (active.isVectorEditActive) {
+        active.deactivateVectorEdit();
+        active.setSelectedVectorAnchorIdx(null);
+      }
+      dispatch({ type: 'DISMISS_OVERLAYS' });
+    },
+    openInTab: documentTabs.openDocument,
+  });
+
+  const handleImportSpx = useCallback(() => {
+    // Electron: native dialog starting in Documents/Spiexel. Elsewhere: <input type="file">.
+    if (window.spiexelDesktop) {
+      window.spiexelDesktop.openProject()
+        .then((file) => (file ? importSpx(file.data) : undefined))
+        .catch(reportImportError);
+      return;
+    }
+    importSpxRef.current?.click();
+  }, [importSpx, reportImportError]);
 
   // Android hardware back: close the open surface first, then return Home.
   const backStateRef = useRef({ cropOpen, shortcutsOpen, exitDialogOpen, activePanel: state.activePanel });
@@ -1463,6 +1501,8 @@ export default function DesignEditor({ onExitToHome }: DesignEditorProps = {}) {
             onGoHome={onExitToHome ? () => { void handleExitToHome(); } : undefined}
             onSaveProject={saveCurrentProject}
             onImportImages={handleImportImages}
+            onImportSpx={handleImportSpx}
+            onExportSpx={() => { void exportSpx(); }}
             onQuickExport={handleQuickExport}
             onExportSelection={exportSelection}
             onCropImage={handleCropImage}
@@ -1576,6 +1616,19 @@ export default function DesignEditor({ onExitToHome }: DesignEditorProps = {}) {
 
       {/* Hidden file inputs */}
       <input
+        ref={importSpxRef}
+        type="file"
+        accept={spxFileAccept(isDesktop)}
+        className="hidden"
+        data-testid="input-import-spx"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          // Contents are validated by readSpx, whatever the picker calls the file.
+          if (file) file.arrayBuffer().then(importSpx).catch(reportImportError);
+        }}
+      />
+      <input
         ref={importImagesRef}
         type="file" accept="image/*" multiple className="hidden"
         onChange={(e) => { if (e.target.files?.length) { handleImportImageFiles(e.target.files); e.target.value = ''; } }}
@@ -1641,6 +1694,8 @@ export default function DesignEditor({ onExitToHome }: DesignEditorProps = {}) {
           setCurrentProjectId(id);
         }}
         onRequestNavigation={requestProjectNavigation}
+        onImportSpx={isDesktop ? undefined : handleImportSpx}
+        onExportSpx={isDesktop ? undefined : () => { void exportSpx(); }}
       />
       <KeyboardShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
       <ContextMenu

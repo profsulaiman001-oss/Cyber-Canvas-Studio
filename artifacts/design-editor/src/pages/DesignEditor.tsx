@@ -965,6 +965,14 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
     dispatch({ type: 'TOGGLE_PANEL', payload: panel });
   }, [dispatch, dockOpen, handlePenCancel, penActive, state.activePanel]);
 
+  // Docked Vector Node panel → "Stroke" / "Fill": commit the node edit (selection
+  // returns to the path) and open the matching style panel, never toggling it shut.
+  const handleVectorOpenStyle = useCallback((panel: 'stroke' | 'properties') => {
+    handleVectorEditEnd();
+    if (state.activePanel !== panel) openDockPanel(panel);
+    else setDockOpen(true);
+  }, [handleVectorEditEnd, openDockPanel, state.activePanel]);
+
   // Opens (never toggles shut) the Background Remover from the mobile Photo hub
   // or the desktop Image menu, leaving any canvas-owning tool first.
   const openBackgroundRemover = useCallback(() => {
@@ -1377,25 +1385,27 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
           )}
 
           {/* Vector Node Panel — replaces nudge/zoom trays when in vector edit mode */}
+          {/* The panel root is a DockableTray, so it positions itself (floating on
+              mobile, in-flow inside the right dock) like the 3D tray: no wrapper. */}
           {vectorEditActive && (
-            <div className="absolute bottom-full left-0 right-0 z-50 dock-reset">
-              <VectorNodePanel
-                vectorAnchors={controller.vectorAnchors}
-                selectedAnchorIdx={controller.selectedVectorAnchorIdx}
-                onSelectAnchor={controller.setSelectedVectorAnchorIdx}
-                onAddNode={controller.addVectorNodeAfter}
-                onDeleteNode={controller.deleteSelectedVectorNode}
-                onNudgeNode={controller.nudgeSelectedVectorNode}
-                onSetNodePosition={controller.setSelectedVectorNodePosition}
-                onSetCurveType={controller.setSelectedVectorNodeCurveType}
-                smoothInfo={controller.selectedVectorNodeSmooth}
-                onSmoothChange={controller.setSelectedVectorNodeSmoothness}
-                onSmoothCommit={controller.commitSelectedVectorNodeSmoothness}
-                mirroredNodes={controller.vectorMirroredNodes}
-                onSetNodeMirrored={controller.setSelectedVectorNodeMirrored}
-                onReactivatePen={handleReactivatePen}
-              />
-            </div>
+            <VectorNodePanel
+              vectorAnchors={controller.vectorAnchors}
+              selectedAnchorIdx={controller.selectedVectorAnchorIdx}
+              onSelectAnchor={controller.setSelectedVectorAnchorIdx}
+              onAddNode={controller.addVectorNodeAfter}
+              onDeleteNode={controller.deleteSelectedVectorNode}
+              onNudgeNode={controller.nudgeSelectedVectorNode}
+              onSetNodePosition={controller.setSelectedVectorNodePosition}
+              onSetCurveType={controller.setSelectedVectorNodeCurveType}
+              smoothInfo={controller.selectedVectorNodeSmooth}
+              onSmoothChange={controller.setSelectedVectorNodeSmoothness}
+              onSmoothCommit={controller.commitSelectedVectorNodeSmoothness}
+              mirroredNodes={controller.vectorMirroredNodes}
+              onSetNodeMirrored={controller.setSelectedVectorNodeMirrored}
+              onReactivatePen={handleReactivatePen}
+              onFinish={handleVectorEditEnd}
+              onOpenStyle={handleVectorOpenStyle}
+            />
           )}
 
           <ZoomPanel controller={controller} />

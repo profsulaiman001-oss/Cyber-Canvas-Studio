@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { FabricImage, util, Point, type FabricObject } from 'fabric';
 import {
-  Check, ChevronDown, ChevronUp, Circle, Compass, Contrast, Eye, Feather, Layers, Move, MoveDiagonal, RotateCcw, Scissors, SlidersHorizontal, X,
+  ChevronDown, ChevronUp, Circle, Compass, Contrast, Eye, Feather, Layers, Move, MoveDiagonal, RotateCcw, Scissors, SlidersHorizontal,
   type LucideIcon,
 } from 'lucide-react';
 import { Slider } from '@/components/ui/slider';
@@ -475,22 +475,13 @@ export function CutoutPanel({ controller }: { controller: ReturnType<typeof useF
               onValueChange={([n]) => setVal(activeParam, n)} disabled={sliderOff} className="w-full" />
           </div>
           <span className="min-w-[42px] shrink-0 text-right font-mono text-[10px] text-primary">{fmt(activeParam)}</span>
-          {/* Eraser: Erase/Restore + Cancel/Apply live in the Eraser Studio drawer, so the strip matches the 3D strip. */}
+          {/* Slice & Eraser: modes + Reset/Cancel/Apply live in the studio drawer, so the strip stays single-row like the 3D strip. */}
           <button onClick={() => setExpanded((open) => !open)} data-dock-toggle="true"
             className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-primary transition-colors hover:bg-primary/10"
             aria-label={expanded ? `Collapse ${tool} controls` : `Expand ${tool} controls`}>
             {expanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
           </button>
         </div>
-
-        {/* Slice only: quick mode + Apply / Cancel row */}
-        {tool === 'slice' && <div className="mt-2 flex items-center gap-1.5" data-dock-toggle="true">
-          <div className="flex min-w-0 flex-1 gap-1.5">{modeButtons}</div>
-          <button className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/10 text-slate-300 hover:bg-white/5"
-            onClick={cancel} aria-label="Cancel"><X size={15} /></button>
-          <button className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#00F5FF] bg-[#00F5FF]/15 text-[#00F5FF] disabled:opacity-40"
-            disabled={!canApply} onClick={() => api.current?.apply()} aria-label="Apply"><Check size={15} /></button>
-        </div>}
       </div>
     </DockableTray>
   );

@@ -1,7 +1,9 @@
 /**
  * `.spx` — Spiexel's portable project format (a ZIP container).
  *
- *   project.json   manifest + Fabric canvas state
+ *   project.json   manifest + Fabric canvas state (`canvasData` for a single
+ *                  page, `pages` + `activePageIndex` for multi-page designs;
+ *                  older single-page files are wrapped into one page on read)
  *   preview.png    thumbnail
  *   assets/        every embedded image / mask / texture as a binary file
  *   fonts/         custom (user-uploaded) fonts the design uses
@@ -10,8 +12,21 @@
  * storage or the file system (see spxPlatform.ts and useSpxProject.ts).
  */
 
+import {
+  MAX_PAGES,
+  autoPageName,
+  isBgConfig,
+  newPageId,
+  readStoredPages,
+  stripStoredPages,
+  PAGES_KEY,
+  type DesignPage,
+} from '@/lib/pages';
+
 export const SPX_APP = 'spiexel';
-export const SPX_SCHEMA_VERSION = 1;
+/** Highest schema this build can read. Single-page projects are still written as 1. */
+export const SPX_SCHEMA_VERSION = 2;
+
 
 const ASSET_REF = 'spx-asset:';
 const MAX_SIDE = 20000;
@@ -44,7 +59,13 @@ export interface SpxBuildInput {
   height: number;
   /** Editor background configuration (solid / gradient / transparent). */
   background: unknown;
+  /**
+   * The active page's canvas. For a multi-page design it carries the extra
+   * pages in its `spxPages` block (see lib/pages.ts), or pass `pages` directly.
+   */
   canvasData: object;
+  pages?: DesignPage[];
+  activePageIndex?: number;
   previewDataUrl: string;
   /** All locally stored custom fonts; only the ones the design uses are packed. */
   fonts: SpxFont[];
@@ -55,7 +76,11 @@ export interface SpxContents {
   width: number;
   height: number;
   background: unknown;
+  /** Active page's canvas; carries `spxPages` when the project has several pages. */
   canvasData: Record<string, unknown>;
+  /** Every page (a legacy single-canvas file yields exactly one). */
+  pages: DesignPage[];
+  activePageIndex: number;
   previewDataUrl: string;
   fonts: SpxFont[];
 }
@@ -200,10 +225,53 @@ export async function buildSpx(input: SpxBuildInput): Promise<Uint8Array> {
     return ref;
   };
 
-  const canvasData = (await mapStrings(input.canvasData, extract)) as Json;
+  // Normalise to an ordered page list (a single canvas is one page).
+  const stored = input.pages ? null : readStoredPages(input.canvasData);
+  const mainCanvas = stripStoredPages(input.canvasData) as Json;
+  let pageList: DesignPage[];
+  let activeIndex = 0;
+  if (input.pages && input.pages.length > 0) {
+    pageList = input.pages.slice(0, MAX_PAGES);
+    activeIndex = Math.max(0, Math.min(pageList.length - 1, input.activePageIndex ?? 0));
+  } else if (stored && stored.pages.length > 1) {
+    activeIndex = stored.activePageIndex;
+    pageList = stored.pages.map((page, index) => {
+      const data = index === activeIndex ? mainCanvas : page.canvasData;
+      if (!data) throw new Error(`Page ${index + 1} has no data, so the project cannot be packaged.`);
+      return {
+        id: page.id,
+        name: page.name,
+        background: index === activeIndex ? (isBgConfig(input.background) ? input.background : page.background) : page.background,
+        canvasData: data,
+        thumbnailUrl: page.thumbnailUrl,
+      };
+    });
+  } else {
+    pageList = [];
+  }
+  const multi = pageList.length > 1;
+
+  // Every embedded image of every page goes through the same extractor, so
+  // identical images are stored once in assets/ no matter how many pages use them.
+  let canvasData: Json | undefined;
+  let pages: unknown[] | undefined;
+  if (multi) {
+    pages = (await mapStrings(
+      pageList.map((page) => ({
+        id: page.id,
+        name: page.name,
+        background: page.background,
+        thumbnailUrl: page.thumbnailUrl,
+        canvasData: stripStoredPages(page.canvasData),
+      })),
+      extract,
+    )) as unknown[];
+  } else {
+    canvasData = (await mapStrings(pageList[0]?.canvasData ?? mainCanvas, extract)) as Json;
+  }
   const background = await mapStrings(input.background, extract);
 
-  const used = usedFontFamilies(input.canvasData);
+  const used = usedFontFamilies(multi ? pageList.map((p) => p.canvasData) : (pageList[0]?.canvasData ?? mainCanvas));
   const fonts = input.fonts
     .filter((font) => used.has(font.name))
     .map((font, index) => {
@@ -220,13 +288,14 @@ export async function buildSpx(input: SpxBuildInput): Promise<Uint8Array> {
     'project.json',
     JSON.stringify({
       app: SPX_APP,
-      schemaVersion: SPX_SCHEMA_VERSION,
+      // Single-page files stay readable by older Spiexel builds.
+      schemaVersion: multi ? 2 : 1,
       name: input.name,
       width: input.width,
       height: input.height,
       background,
-      canvasData,
-      layerMetadata: layerMetadata((input.canvasData as Json).objects),
+      ...(multi ? { pages, activePageIndex: activeIndex } : { canvasData }),
+      layerMetadata: layerMetadata((pageList[activeIndex]?.canvasData ?? mainCanvas).objects),
       exportedAt: new Date().toISOString(),
       assets,
       fonts,
@@ -259,10 +328,17 @@ export async function readSpx(bytes: ArrayBuffer | Uint8Array): Promise<SpxConte
   if (version > SPX_SCHEMA_VERSION) {
     throw new Error('This project was made with a newer version of Spiexel. Please update the app.');
   }
-  const { width, height, canvasData } = manifest;
+  const { width, height } = manifest;
   const validSide = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 1 && n <= MAX_SIDE;
   if (!validSide(width) || !validSide(height)) throw invalid('the canvas size is invalid.');
-  if (!isRecord(canvasData) || !Array.isArray(canvasData.objects)) throw invalid('the canvas data is missing.');
+  const rawPages = Array.isArray(manifest.pages) ? manifest.pages : null;
+  if (rawPages) {
+    if (rawPages.length === 0 || !rawPages.every((p) => isRecord(p) && isRecord(p.canvasData) && Array.isArray(p.canvasData.objects))) {
+      throw invalid('the page data is missing.');
+    }
+  } else if (!isRecord(manifest.canvasData) || !Array.isArray(manifest.canvasData.objects)) {
+    throw invalid('the canvas data is missing.');
+  }
 
   const assets = isRecord(manifest.assets) ? manifest.assets : {};
   const restored = new Map<string, string>();
@@ -292,13 +368,57 @@ export async function readSpx(bytes: ArrayBuffer | Uint8Array): Promise<SpxConte
     });
   }
 
+  // Older single-canvas files become a one-page project.
+  const legacyBackground = await mapStrings(manifest.background, restore);
+  const restoredPages: DesignPage[] = [];
+  const source = rawPages ?? [{ canvasData: manifest.canvasData, background: manifest.background }];
+  const seenIds = new Set<string>();
+  for (const [index, entry] of source.slice(0, MAX_PAGES).entries()) {
+    const page = entry as Json;
+    let id = typeof page.id === 'string' && page.id ? page.id : newPageId();
+    if (seenIds.has(id)) id = newPageId();
+    seenIds.add(id);
+    const bg = await mapStrings(page.background, restore);
+    restoredPages.push({
+      id,
+      name: typeof page.name === 'string' && page.name.trim() ? page.name.trim().slice(0, 80) : autoPageName(index),
+      background: isBgConfig(bg) ? bg : null,
+      canvasData: (await mapStrings(page.canvasData, restore)) as Json,
+      thumbnailUrl: typeof page.thumbnailUrl === 'string' && page.thumbnailUrl
+        ? (await restore(page.thumbnailUrl, 'thumbnailUrl'))
+        : undefined,
+    });
+  }
+  const activeRaw = typeof manifest.activePageIndex === 'number' ? Math.round(manifest.activePageIndex) : 0;
+  const activePageIndex = Math.max(0, Math.min(restoredPages.length - 1, activeRaw));
+  const active = restoredPages[activePageIndex];
+  const activeCanvas = stripStoredPages(active.canvasData) as Json;
+  const canvasData = restoredPages.length > 1
+    ? {
+        ...activeCanvas,
+        [PAGES_KEY]: {
+          v: 1,
+          activePageIndex,
+          pages: restoredPages.map((page, index) => ({
+            id: page.id,
+            name: page.name,
+            background: page.background,
+            thumbnailUrl: page.thumbnailUrl,
+            canvasData: index === activePageIndex ? null : stripStoredPages(page.canvasData),
+          })),
+        },
+      }
+    : activeCanvas;
+
   const preview = zip.file('preview.png');
   return {
     name: typeof manifest.name === 'string' && manifest.name.trim() ? manifest.name.trim().slice(0, 200) : 'Imported Design',
     width: Math.round(width),
     height: Math.round(height),
-    background: await mapStrings(manifest.background, restore),
-    canvasData: (await mapStrings(canvasData, restore)) as Json,
+    background: restoredPages.length > 1 && active.background ? active.background : legacyBackground,
+    canvasData,
+    pages: restoredPages,
+    activePageIndex,
     previewDataUrl: preview ? `data:image/png;base64,${await preview.async('base64')}` : '',
     fonts,
   };

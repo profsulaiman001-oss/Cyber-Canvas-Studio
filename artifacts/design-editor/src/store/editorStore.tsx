@@ -52,7 +52,17 @@ export interface CanvasBgConfig {
   radialRadius: number;
 }
 
+/** Lightweight page descriptor kept in editor state (canvas data lives in usePageManager). */
+export interface PageMeta {
+  id: string;
+  name: string;
+  thumbnailUrl?: string;
+}
+
 export interface EditorState {
+  /** Ordered pages of the open design. Always at least one. */
+  pages: PageMeta[];
+  activePageIndex: number;
   activeTool: ActiveTool;
   activePanel: ActivePanel;
   selectedObjectIds: string[];
@@ -94,6 +104,7 @@ export interface EditorState {
 }
 
 type EditorAction =
+  | { type: 'SET_PAGES'; payload: { pages: PageMeta[]; activePageIndex: number } }
   | { type: 'SET_TOOL'; payload: ActiveTool }
   | { type: 'TOGGLE_PANEL'; payload: ActivePanel }
   | { type: 'CLOSE_PANEL' }
@@ -153,6 +164,8 @@ function loadRecentFonts(): string[] {
 }
 
 const initialState: EditorState = {
+  pages: [{ id: 'page_initial', name: 'Page 1' }],
+  activePageIndex: 0,
   activeTool: 'select',
   activePanel: null,
   selectedObjectIds: [],
@@ -194,6 +207,11 @@ const initialState: EditorState = {
 
 function reducer(state: EditorState, action: EditorAction): EditorState {
   switch (action.type) {
+    case 'SET_PAGES': {
+      const pages = action.payload.pages.length > 0 ? action.payload.pages : state.pages;
+      const activePageIndex = Math.max(0, Math.min(pages.length - 1, action.payload.activePageIndex));
+      return { ...state, pages, activePageIndex };
+    }
     case 'SET_TOOL':
       // Switching tools always dismisses the selection-mode popover.
       return { ...state, activeTool: action.payload, selectionStripOpen: false };

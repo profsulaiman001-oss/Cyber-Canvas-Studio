@@ -125,7 +125,11 @@ export default function DesktopRightDock({
   const { state } = useEditor();
 
   const activeTab = DOCK_TABS.find((tab) => tab.id === state.activePanel);
-  const title = activeTab?.label
+  // While nodes are being edited the Vector Node card leads the dock, even if
+  // the Zoom tray is also open underneath it.
+  const vectorLeads = vectorEditActive && (state.activePanel === null || state.activePanel === 'zoom');
+  const title = (vectorLeads ? 'Vector Node Editor' : undefined)
+    ?? activeTab?.label
     ?? (state.activePanel ? EXTRA_TITLES[state.activePanel] : undefined)
     ?? (penActive ? 'Pen Tool' : undefined)
     ?? (panActive ? 'Pan Tool' : undefined)

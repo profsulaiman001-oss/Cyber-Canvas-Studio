@@ -14,6 +14,11 @@ interface WorkspaceLayoutProps {
   /** Desktop only: multi-canvas document tab strip under the toolbar. */
   desktopDocumentTabs?: ReactNode;
 
+  /** Desktop: bottom filmstrip of pages (multi-page / carousel projects). */
+  desktopPageStrip?: ReactNode;
+  /** Mobile: compact floating page pill, positioned over the top of the canvas area. */
+  mobilePageBar?: ReactNode;
+
   /** Desktop: left vertical tool palette. */
   desktopToolPalette: ReactNode;
   /** Desktop: right docked inspector. */
@@ -52,6 +57,8 @@ export default function WorkspaceLayout({
   desktopMenuBar,
   desktopSecondaryToolbar,
   desktopDocumentTabs,
+  desktopPageStrip,
+  mobilePageBar,
   desktopToolPalette,
   desktopRightDock,
   mobileBottom,
@@ -63,11 +70,13 @@ export default function WorkspaceLayout({
       {isDesktop ? desktopSecondaryToolbar : null}
       {isDesktop ? desktopDocumentTabs ?? null : null}
 
-      <div className="flex min-h-0 min-w-0 flex-1" data-testid="workspace-body">
+      <div className="relative flex min-h-0 min-w-0 flex-1" data-testid="workspace-body">
         {isDesktop ? desktopToolPalette : null}
         {canvas}
         {isDesktop ? desktopRightDock : null}
+        {isDesktop ? null : mobilePageBar ?? null}
       </div>
+      {isDesktop ? desktopPageStrip ?? null : null}
 
       {isDesktop ? null : mobileBottom}
     </>

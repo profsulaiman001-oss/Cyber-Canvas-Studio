@@ -327,7 +327,7 @@ export default function TextPanel({ controller }: TextPanelProps) {
     <Sheet open={isOpen} onOpenChange={(open) => !open && dispatch({ type: 'CLOSE_PANEL' })}>
       <ResponsiveDrawerWrapper
         className="rounded-t-2xl p-0"
-        style={{ maxHeight: '82vh', background: '#11141A', border: 'none', overflowY: 'auto' }}
+        style={{ maxHeight: '88dvh', background: '#11141A', border: 'none', overflowY: 'auto' }}
         data-testid="text-panel"
       >
         <SheetHeader className="px-4 pt-4 pb-2">

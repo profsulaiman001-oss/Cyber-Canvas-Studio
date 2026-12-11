@@ -13,6 +13,7 @@ import {
 import { removeStoredFont, renameStoredFont } from './FontUploader';
 import { useEditor } from '@/store/editorStore';
 import { useToast } from '@/hooks/use-toast';
+import { useDock } from '@/components/layout/DockContext';
 
 interface FontPickerProps {
   value: string;
@@ -25,8 +26,19 @@ interface FontPickerProps {
 export const SYSTEM_FONTS = ['Inter', 'Georgia', 'Arial', 'Verdana', 'Times New Roman', 'Courier New', 'Impact'];
 
 const PREVIEW_TEXT = 'The quick brown fox jumps';
-const DROPDOWN_MAX_HEIGHT = 300;
-const DROPDOWN_MIN_SPACE = 240;
+/* Target heights for the scrollable font list. Mobile sheets get ~48% of the
+   viewport (clamped 260-420px); the desktop dock is more generous (up to 560px). */
+const MOBILE_LIST_MIN = 260;
+const MOBILE_LIST_MAX = 420;
+const DOCK_LIST_MAX = 560;
+const LIST_ABSOLUTE_MIN = 160;
+const HEADER_FALLBACK_HEIGHT = 112;
+
+function getTargetListHeight(docked: boolean): number {
+  const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+  if (docked) return Math.min(DOCK_LIST_MAX, Math.max(MOBILE_LIST_MAX, Math.round(vh * 0.6)));
+  return Math.min(MOBILE_LIST_MAX, Math.max(MOBILE_LIST_MIN, Math.round(vh * 0.48)));
+}
 
 /** Nearest ancestor that clips/scrolls its content (sheet, dock, modal). */
 function getScrollParent(node: HTMLElement | null): HTMLElement | null {
@@ -42,17 +54,18 @@ function getScrollParent(node: HTMLElement | null): HTMLElement | null {
 export default function FontPicker({ value, onChange, systemFonts, customFonts, 'data-testid': testId }: FontPickerProps) {
   const { dispatch } = useEditor();
   const { toast } = useToast();
+  const { docked } = useDock();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [pendingDelete, setPendingDelete] = useState<string | null>(null);
   const [renamingFont, setRenamingFont] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
   const [hoveredFont, setHoveredFont] = useState<string | null>(null);
-  const [openUpward, setOpenUpward] = useState(false);
-  const [listMaxHeight, setListMaxHeight] = useState(DROPDOWN_MAX_HEIGHT);
+  const [listMaxHeight, setListMaxHeight] = useState(() => getTargetListHeight(docked));
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const headerRef = useRef<HTMLDivElement>(null);
 
   const sortedCustom = useMemo(() => [...customFonts].sort((a, b) => a.localeCompare(b)), [customFonts]);
 
@@ -113,25 +126,23 @@ export default function FontPicker({ value, onChange, systemFonts, customFonts, 
     setHoveredFont(null);
   };
 
-  /* Decide whether the list opens below or above the trigger so it always
-     fits inside the visible area of the sheet / dock / viewport. */
+  /* Size the list. The dropdown always opens below the trigger; the sheet /
+     dock is a scroll container, so the open dropdown scrolls into view (see the
+     scrollIntoView effect). The list gets a tall target height, only reduced
+     so header + list never exceed the visible area of the sheet / dock. */
   useLayoutEffect(() => {
-    if (!open || !triggerRef.current) return;
-    const trigger = triggerRef.current.getBoundingClientRect();
+    if (!open) return;
+    const target = getTargetListHeight(docked);
     const scrollParent = getScrollParent(containerRef.current);
     const bounds = scrollParent
       ? scrollParent.getBoundingClientRect()
       : { top: 0, bottom: window.innerHeight };
-    const viewportBottom = Math.min(bounds.bottom, window.innerHeight);
-    const viewportTop = Math.max(bounds.top, 0);
-    const below = viewportBottom - trigger.bottom - 12;
-    const above = trigger.top - viewportTop - 12;
-    const upward = below < DROPDOWN_MIN_SPACE && above > below;
-    const space = upward ? above : below;
-    setOpenUpward(upward);
-    // Reserve room for the sticky search/preview header (~96px).
-    setListMaxHeight(Math.max(120, Math.min(DROPDOWN_MAX_HEIGHT, space - 96)));
-  }, [open]);
+    const visible = Math.min(bounds.bottom, window.innerHeight) - Math.max(bounds.top, 0);
+    const headerHeight = headerRef.current?.offsetHeight ?? HEADER_FALLBACK_HEIGHT;
+    // Leave room for the trigger row (~36px) plus a little breathing space.
+    const fit = visible - headerHeight - 36 - 24;
+    setListMaxHeight(Math.max(LIST_ABSOLUTE_MIN, Math.min(target, fit)));
+  }, [open, docked]);
 
   /* Close on outside press / Escape. The dropdown lives in the normal React
      tree (no portal), so it is never trapped behind sheet focus-locks. */
@@ -187,26 +198,26 @@ export default function FontPicker({ value, onChange, systemFonts, customFonts, 
           <div
             ref={dropdownRef}
             role="listbox"
-            className={`absolute left-0 right-0 overflow-hidden rounded-md border border-white/10 text-popover-foreground shadow-2xl ${openUpward ? 'bottom-full mb-1' : 'top-full mt-1'}`}
+            className={`absolute left-0 right-0 overflow-hidden rounded-md border border-white/10 text-popover-foreground shadow-2xl top-full mt-1`}
             style={{ zIndex: 10050, background: '#0d1117', minWidth: 0 }}
             data-testid="font-picker-dropdown"
           >
-          <div className="sticky top-0 z-10 p-2 border-b border-border bg-[#0d1117] space-y-2">
+          <div ref={headerRef} className="sticky top-0 z-10 p-2.5 border-b border-border bg-[#0d1117] space-y-2">
             <div className="relative">
-              <Search size={13} className="absolute left-2 top-1/2 -translate-y-1/2 text-muted-foreground" />
+              <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
               <input
                 autoFocus={!window.matchMedia?.('(pointer: coarse)').matches}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Search fonts..."
                 data-testid="input-font-search"
-                className="w-full h-8 pl-7 pr-2 rounded text-xs focus:outline-none focus:ring-1 focus:ring-primary"
+                className="w-full h-10 pl-8 pr-2 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-primary"
                 style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)' }}
               />
             </div>
             {previewFont && (
               <div
-                className="px-2 py-1.5 rounded text-sm truncate"
+                className="px-3 py-2 rounded-md text-sm truncate"
                 style={{ fontFamily: previewFont, background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.06)' }}
                 data-testid="text-font-preview"
               >
@@ -230,7 +241,7 @@ export default function FontPicker({ value, onChange, systemFonts, customFonts, 
                 onClick={() => handleSelect(f)}
                 onMouseEnter={() => setHoveredFont(f)}
                 onMouseLeave={() => setHoveredFont(null)}
-                className="w-full flex items-center justify-between gap-2 px-3 py-2 text-xs text-left hover:bg-white/5"
+                className="w-full min-h-11 flex items-center justify-between gap-2 px-3 py-2.5 text-sm text-left hover:bg-white/5 active:bg-white/10"
                 style={{ fontFamily: f }}
               >
                 <span className="truncate">{f}</span>
@@ -240,20 +251,20 @@ export default function FontPicker({ value, onChange, systemFonts, customFonts, 
 
             {filteredCustom.length > 0 && (
               <>
-                <div className="px-3 py-1 text-[10px] text-muted-foreground uppercase tracking-wider font-medium sticky top-0 bg-[#0d1117]">
+                <div className="px-3 py-1.5 text-[10px] text-muted-foreground uppercase tracking-wider font-medium sticky top-0 z-[1] bg-[#0d1117]">
                   Custom
                 </div>
                 {filteredCustom.map((f) => (
                   <div
                     key={f}
-                    className="w-full flex items-center justify-between gap-2 px-3 py-2 text-xs hover:bg-white/5"
+                    className="w-full min-h-11 flex items-center justify-between gap-1 pl-3 pr-1 py-1 text-sm hover:bg-white/5"
                     onMouseEnter={() => setHoveredFont(f)}
                     onMouseLeave={() => setHoveredFont(null)}
                   >
                     <button
                       type="button"
                       onClick={() => handleSelect(f)}
-                      className="flex items-center gap-2 min-w-0 flex-1 text-left"
+                      className="flex items-center gap-2 min-w-0 flex-1 min-h-10 text-left"
                       style={{ fontFamily: f }}
                     >
                       <Type size={11} className="text-primary flex-shrink-0" />
@@ -263,20 +274,20 @@ export default function FontPicker({ value, onChange, systemFonts, customFonts, 
                     <button
                       type="button"
                       onClick={(e) => { e.stopPropagation(); setRenamingFont(f); }}
-                      className="text-muted-foreground hover:text-foreground p-1 rounded flex-shrink-0"
+                      className="text-muted-foreground hover:text-foreground h-10 w-10 inline-flex items-center justify-center rounded-md hover:bg-white/5 flex-shrink-0"
                       title={`Rename ${f}`}
                       data-testid={`button-rename-font-${f}`}
                     >
-                      <Pencil size={12} />
+                      <Pencil size={14} />
                     </button>
                     <button
                       type="button"
                       onClick={(e) => { e.stopPropagation(); setPendingDelete(f); }}
-                      className="text-destructive hover:text-red-400 p-1 rounded flex-shrink-0"
+                      className="text-destructive hover:text-red-400 h-10 w-10 inline-flex items-center justify-center rounded-md hover:bg-white/5 flex-shrink-0"
                       title={`Delete ${f}`}
                       data-testid={`button-delete-font-${f}`}
                     >
-                      <Trash2 size={12} />
+                      <Trash2 size={14} />
                     </button>
                   </div>
                 ))}

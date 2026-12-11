@@ -46,6 +46,10 @@ import { useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts';
 import { useIsDesktop } from '@/hooks/useIsDesktop';
 import { useDocumentTabs } from '@/hooks/useDocumentTabs';
 import { useSpxProject } from '@/hooks/useSpxProject';
+import { usePageManager } from '@/hooks/usePageManager';
+import { PageManagerContext } from '@/components/pages/PageManagerContext';
+import PageStrip from '@/components/pages/PageStrip';
+import MobilePageBar from '@/components/pages/MobilePageBar';
 import type { DesignOpener } from '@/hooks/useIncomingFiles';
 import { spxFileAccept } from '@/utils/spxPlatform';
 import DocumentTabBar from '@/components/layout/DocumentTabBar';
@@ -154,6 +158,8 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
   const currentProjectIdRef = useRef<string | null>(null);
   const editorStateRef = useRef(state);
   const controllerRef = useRef<ReturnType<typeof useFabricCanvas> | null>(null);
+  /** Page thumbnails refresh when the open page's canvas changes. */
+  const scheduleThumbnailRef = useRef<() => void>(() => undefined);
   const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const resumeAttemptedRef = useRef(false);
   /** True once the saved project is back on the canvas (or there was none). */
@@ -230,6 +236,7 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
 
   const handleCanvasChanged = useCallback(() => {
     dispatch({ type: 'SET_DIRTY', payload: true });
+    scheduleThumbnailRef.current();
     if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
     const projectId = currentProjectIdRef.current;
     if (!projectId) return;
@@ -271,13 +278,41 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
     [dispatch]
   );
 
-  const controller = useFabricCanvas(canvasRef, containerRef, {
+  const rawController = useFabricCanvas(canvasRef, containerRef, {
     width: state.canvasSize.width,
     height: state.canvasSize.height,
     onSelectionChange: handleSelectionChange,
     onCanvasChanged:   handleCanvasChanged,
     onUndoRedoChange:  handleUndoRedoChange,
   });
+
+  /* ── Multi-page / carousel support ──
+     Pages live in usePageManager. Its getJSON / loadFromJSON wrap the canvas
+     ones, so auto-save, Recents, desktop tabs and .spx import/export all carry
+     every page without knowing about them (a one-page design is unchanged). */
+  const resetToolsForPages = useCallback(() => {
+    const active = controllerRef.current;
+    if (active) {
+      if (editorStateRef.current.activeTool === 'pen') active.cancelPenTool();
+      if (active.isBrushActive) active.deactivateBrush();
+      if (active.isVectorEditActive) {
+        active.deactivateVectorEdit();
+        active.setSelectedVectorAnchorIdx(null);
+      }
+    }
+    dispatch({ type: 'DISMISS_OVERLAYS' });
+  }, [dispatch]);
+  const pageManager = usePageManager({
+    controller: rawController,
+    resetTools: resetToolsForPages,
+    onStructureChanged: handleCanvasChanged,
+  });
+  scheduleThumbnailRef.current = pageManager.scheduleThumbnail;
+  const controller: typeof rawController = {
+    ...rawController,
+    getJSON: pageManager.getJSON,
+    loadFromJSON: pageManager.loadFromJSON,
+  };
   controllerRef.current = controller;
   const {
     position: contextMenu,
@@ -1482,6 +1517,7 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
   ) : null;
 
   return (
+    <PageManagerContext.Provider value={pageManager.api}>
     <div
       className="flex flex-col w-full overflow-hidden select-none"
       style={{
@@ -1547,6 +1583,8 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
             onNew={() => { void documentTabs.newTab(); }}
           />
         }
+        desktopPageStrip={<PageStrip />}
+        mobilePageBar={<MobilePageBar />}
         desktopToolPalette={
           <DesktopToolPalette
             penActive={penActive}
@@ -1769,5 +1807,6 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
         </AlertDialogContent>
       </AlertDialog>
     </div>
+    </PageManagerContext.Provider>
   );
 }

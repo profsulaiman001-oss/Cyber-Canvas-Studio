@@ -19,10 +19,10 @@ interface PerspectivePanelProps {
 
 const ACCENT = '#00F5FF';
 
-const MODES: { id: PerspectiveMode; label: string; hint: string; icon: ReactNode }[] = [
-  { id: 'free', label: 'Free Distort', hint: 'Drag each corner independently.', icon: <MoveDiagonal size={13} /> },
-  { id: 'perspective', label: 'Perspective', hint: 'Opposite corners taper together, like a tilting plane.', icon: <PerspectiveIcon size={13} /> },
-  { id: 'skew', label: 'Skew', hint: 'Shear horizontally and vertically.', icon: <Shuffle size={13} /> },
+const MODES: { id: PerspectiveMode; label: string; icon: ReactNode }[] = [
+  { id: 'free', label: 'Free Distort', icon: <MoveDiagonal size={13} /> },
+  { id: 'perspective', label: 'Perspective', icon: <PerspectiveIcon size={13} /> },
+  { id: 'skew', label: 'Skew', icon: <Shuffle size={13} /> },
 ];
 
 const SLIDERS: { key: keyof PerspectiveAdjust; label: string; min: number; max: number; unit: string }[] = [
@@ -34,13 +34,13 @@ const SLIDERS: { key: keyof PerspectiveAdjust; label: string; min: number; max: 
 
 const PARAM_ICONS = { skewX: MoveHorizontal, skewY: MoveVertical, tiltX: FlipHorizontal2, tiltY: FlipVertical2 };
 
-function ModeSelector({ tool, iconOnly }: { tool: PerspectiveTool; iconOnly?: boolean }) {
+function ModeSelector({ tool }: { tool: PerspectiveTool }) {
   const mode = tool.ui?.mode ?? 'free';
   return (
     <div
       role="radiogroup"
       aria-label="Distortion mode"
-      className={`grid grid-cols-3 gap-1 rounded-xl p-1 ${iconOnly ? 'shrink-0' : 'min-w-0 flex-1'}`}
+      className="grid min-w-0 grid-cols-3 gap-1 rounded-xl p-1"
       style={{ background: 'rgba(255,255,255,0.05)' }}
       data-testid="perspective-mode-selector"
     >
@@ -52,18 +52,18 @@ function ModeSelector({ tool, iconOnly }: { tool: PerspectiveTool; iconOnly?: bo
             type="button"
             role="radio"
             aria-checked={active}
-            title={iconOnly ? `${m.label}: ${m.hint}` : m.hint}
+            title={m.label}
             aria-label={m.label}
             onClick={() => tool.setMode(m.id)}
             data-testid={`perspective-mode-${m.id}`}
-            className={`flex h-8 min-w-0 items-center justify-center gap-1 rounded-lg px-1 text-[10px] font-semibold transition-colors ${iconOnly ? 'w-10' : ''}`}
+            className="flex h-8 min-w-0 items-center justify-center gap-1 rounded-lg px-1 text-[10px] font-semibold transition-colors"
             style={{
               color: active ? '#0d1117' : 'rgba(255,255,255,0.7)',
               background: active ? ACCENT : 'transparent',
             }}
           >
             {m.icon}
-            {!iconOnly && <span className="truncate">{m.label}</span>}
+            <span className="truncate">{m.label}</span>
           </button>
         );
       })}
@@ -166,7 +166,7 @@ function CancelButton({ tool }: { tool: PerspectiveTool }) {
   );
 }
 
-function ApplyButton({ tool, iconOnly }: { tool: PerspectiveTool; iconOnly?: boolean }) {
+function ApplyButton({ tool }: { tool: PerspectiveTool }) {
   const dirty = !!tool.ui?.dirty;
   const busy = !!tool.ui?.busy;
   return (
@@ -177,11 +177,11 @@ function ApplyButton({ tool, iconOnly }: { tool: PerspectiveTool; iconOnly?: boo
         data-testid="perspective-apply"
         aria-label="Apply perspective"
         title="Apply perspective"
-        className="flex h-8 min-w-10 shrink-0 items-center justify-center gap-1.5 rounded-lg px-3 text-[11px] font-bold transition-opacity disabled:opacity-35"
+        className="flex h-8 min-w-[72px] shrink-0 items-center justify-center gap-1.5 rounded-lg px-3 text-[11px] font-bold transition-opacity disabled:opacity-35"
         style={{ background: ACCENT, color: '#0d1117' }}
       >
-        {busy ? <Loader2 size={14} className="animate-spin" /> : iconOnly && <Check size={16} />}
-        {!iconOnly && 'Apply'}
+        {busy ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />}
+        Apply
       </button>
   );
 }
@@ -198,6 +198,30 @@ function Message({ children }: { children: ReactNode }) {
         Perspective
       </div>
       {children}
+    </div>
+  );
+}
+
+function ExpandedBody({ tool }: { tool: PerspectiveTool }) {
+  return (
+    <div className="min-w-0 space-y-3">
+      <div className="flex min-w-0 items-center gap-2">
+        <PerspectiveIcon size={14} className="shrink-0 text-primary" />
+        <span className="truncate text-xs font-semibold text-primary">Perspective &amp; Distort</span>
+      </div>
+      <ModeSelector tool={tool} />
+      <div className="min-w-0 space-y-3">
+        {SLIDERS.map((def) => <SliderRow key={def.key} tool={tool} def={def} />)}
+      </div>
+      <GridControls tool={tool} />
+      {tool.ui?.error && (
+        <p className="text-[11px] font-medium text-[#ff9b9b]" role="alert" data-testid="perspective-error">{tool.ui.error}</p>
+      )}
+      <div className="flex min-w-0 items-center justify-end gap-2 border-t border-white/10 pt-3">
+        <ResetButton tool={tool} />
+        <CancelButton tool={tool} />
+        <ApplyButton tool={tool} />
+      </div>
     </div>
   );
 }
@@ -229,37 +253,15 @@ export default function PerspectivePanel({ tool }: PerspectivePanelProps) {
     );
   }
 
-  const modeHint = MODES.find((m) => m.id === tool.ui?.mode)?.hint;
-
   // Desktop dock: one full-width inspector card.
   if (docked) {
     return (
       <DockableTray floatingClassName={floating} data-testid="perspective-panel">
         <div
-          className="w-full min-w-0 max-w-full space-y-3 rounded-2xl border px-3.5 py-3"
+          className="w-full min-w-0 max-w-full rounded-2xl border px-3.5 py-3"
           style={{ background: '#11141A', borderColor: 'rgba(0,245,255,0.3)' }}
         >
-          <div className="flex min-w-0 items-center gap-2">
-            <PerspectiveIcon size={14} className="shrink-0 text-primary" />
-            <span className="truncate text-xs font-semibold text-primary">Perspective &amp; Distort</span>
-          </div>
-          <ModeSelector tool={tool} />
-          <p className="min-w-0 text-[10px] leading-snug text-muted-foreground">{modeHint} Sliders adjust from the current shape.</p>
-          <div className="min-w-0 space-y-3">
-            {SLIDERS.map((def) => <SliderRow key={def.key} tool={tool} def={def} />)}
-          </div>
-          <GridControls tool={tool} />
-          <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 border-t border-white/10 pt-3">
-            <ResetButton tool={tool} />
-            <CancelButton tool={tool} />
-            <ApplyButton tool={tool} />
-          </div>
-          {tool.ui.error && (
-            <p className="text-[11px] font-medium text-[#ff9b9b]" role="alert" data-testid="perspective-error">{tool.ui.error}</p>
-          )}
-          <p className="text-[10px] text-muted-foreground">
-            Snapshot {tool.ui.sourceSize.width}×{tool.ui.sourceSize.height}px · Apply renders at full resolution.
-          </p>
+          <ExpandedBody tool={tool} />
         </div>
       </DockableTray>
     );
@@ -274,7 +276,7 @@ export default function PerspectivePanel({ tool }: PerspectivePanelProps) {
     <DockableTray floatingClassName={floating} data-testid="perspective-panel">
       <div
         className={`overflow-hidden rounded-2xl transition-all duration-300 ease-in-out ${
-          expanded ? 'mb-2 max-h-[min(34vh,300px)] opacity-100' : 'pointer-events-none max-h-0 opacity-0'
+          expanded ? 'mb-2 max-h-[min(62vh,460px)] opacity-100' : 'pointer-events-none max-h-0 opacity-0'
         }`}
         style={{
           background: '#11141A',
@@ -282,26 +284,17 @@ export default function PerspectivePanel({ tool }: PerspectivePanelProps) {
           boxShadow: expanded ? '0 -8px 30px rgba(0,0,0,0.45)' : 'none',
         }}
       >
-        <div className="max-h-[min(34vh,300px)] space-y-2.5 overflow-y-auto overscroll-contain px-3.5 pb-3 pt-2.5">
-          <div className="flex min-w-0 items-center gap-2">
-            <span className="min-w-0 flex-1 text-[10px] leading-snug text-muted-foreground">{modeHint}</span>
-            <ResetButton tool={tool} />
-            <CancelButton tool={tool} />
-          </div>
-          <div className="grid min-w-0 grid-cols-2 gap-x-4 gap-y-2.5">
-            {SLIDERS.map((def) => <SliderRow key={def.key} tool={tool} def={def} />)}
-          </div>
-          <GridControls tool={tool} />
+        <div className="max-h-[min(62vh,460px)] overflow-y-auto overscroll-contain px-4 pb-4 pt-3">
+          <ExpandedBody tool={tool} />
         </div>
       </div>
-      {tool.ui.error && (
+      {tool.ui.error && !expanded && (
         <p className="mb-1.5 rounded-xl bg-[#11141A] px-3 py-1.5 text-center text-[11px] font-medium text-[#ff9b9b]" role="alert" data-testid="perspective-error">
           {tool.ui.error}
         </p>
       )}
-      {/* Narrow phones wrap modes + Apply onto a second row so the slider keeps its width. */}
       <div
-        className="flex flex-wrap items-center gap-x-2 gap-y-2 rounded-2xl px-2.5 py-2.5"
+        className="flex w-full items-center gap-2 rounded-2xl px-2.5 py-2.5"
         style={{
           background: '#11141A',
           border: '1px solid rgba(0,245,255,0.3)',
@@ -338,7 +331,7 @@ export default function PerspectivePanel({ tool }: PerspectivePanelProps) {
             </DropdownMenuRadioGroup>
           </DropdownMenuContent>
         </DropdownMenu>
-        <div className="min-w-0 flex-1 px-1">
+        <div className="min-w-0 w-full flex-1">
           <Slider
             min={active.min}
             max={active.max}
@@ -350,13 +343,9 @@ export default function PerspectivePanel({ tool }: PerspectivePanelProps) {
             data-testid="perspective-quick-slider"
           />
         </div>
-        <span className="w-10 shrink-0 text-right font-mono text-[10px] tabular-nums text-primary">
+        <span className="min-w-[42px] shrink-0 text-right font-mono text-[10px] tabular-nums text-primary">
           {Math.round(value)}{active.unit}
         </span>
-        <div className="order-last flex w-full items-center justify-between gap-2 sm:order-none sm:w-auto">
-          <ModeSelector tool={tool} iconOnly />
-          <ApplyButton tool={tool} iconOnly />
-        </div>
         <button
           type="button"
           onClick={() => setExpanded((v) => !v)}

@@ -7,11 +7,13 @@ import { useEditor } from '@/store/editorStore';
 import { CanvasController } from '@/hooks/useFabricCanvas';
 import { useToast } from '@/hooks/use-toast';
 import { Capacitor } from '@capacitor/core';
-import { AlertTriangle, Download, FileImage, FileText, Image as ImageIcon, ImageDown, Loader2, Share2, Shapes } from 'lucide-react';
+import { AlertTriangle, Download, FileArchive, FileImage, FileText, Image as ImageIcon, ImageDown, Loader2, Share2, Shapes } from 'lucide-react';
 import { loadAppSettings, type ExportFormat } from '@/lib/appSettings';
 import { saveExportedImage } from '@/lib/saveExportedImage';
 import { saveExportedFile } from '@/lib/saveExportedFile';
-import { rasterToPdf } from '@/lib/pdfExport';
+import { buildMultiPagePdf, dataUrlToBytes, rasterToPdf, rasterToPdfPage, type PdfImagePageOptions } from '@/lib/pdfExport';
+import { renderPageToDataUrl } from '@/lib/renderProjectImage';
+import { usePageManagerApi } from '@/components/pages/PageManagerContext';
 
 interface ExportDialogProps {
   controller: CanvasController;
@@ -47,6 +49,12 @@ const FORMATS: FormatMeta[] = [
 
 const SCALES = ['1', '2', '3', '4'] as const;
 
+type ExportScope = 'current' | 'zip' | 'pdf';
+const ZIP_FORMATS: ExportFormat[] = ['png', 'jpeg', 'webp'];
+
+/** Let the UI paint between heavy page renders. */
+const nextFrame = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
 function safeName(name: string): string {
   return name.trim().replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'untitled';
 }
@@ -64,8 +72,18 @@ export default function ExportDialog({ controller }: ExportDialogProps) {
   const [customScale, setCustomScale] = useState('2');
   const [transparent, setTransparent] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const pageApi = usePageManagerApi();
+  const pageCount = pageApi.pages.length;
+  const [scope, setScope] = useState<ExportScope>('current');
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const effectiveScope: ExportScope = pageCount > 1 || scope === 'current' ? scope : 'current';
 
-  const meta = FORMATS.find((f) => f.id === format) ?? FORMATS[0];
+  // Batch PDF is always PDF; batch ZIP holds raster images only.
+  const effectiveFormat: ExportFormat = effectiveScope === 'pdf'
+    ? 'pdf'
+    : effectiveScope === 'zip' && !ZIP_FORMATS.includes(format) ? 'png' : format;
+  const meta = FORMATS.find((f) => f.id === effectiveFormat) ?? FORMATS[0];
+  const visibleFormats = effectiveScope === 'zip' ? FORMATS.filter((f) => ZIP_FORMATS.includes(f.id)) : FORMATS;
   const canvasSize = state.canvasSize || { width: 1080, height: 1080 };
 
   const multiplier = meta.raster
@@ -78,7 +96,9 @@ export default function ExportDialog({ controller }: ExportDialogProps) {
   const megapixels = useMemo(() => ((exportW * exportH) / 1_000_000).toFixed(exportW * exportH >= 10_000_000 ? 0 : 1), [exportW, exportH]);
 
   const actionLabel = (() => {
-    if (isSaving) return 'Exporting…';
+    if (isSaving) return progress ? `Rendering ${Math.min(progress.done + 1, progress.total)} / ${progress.total}…` : 'Exporting…';
+    if (effectiveScope === 'zip') return isNative ? `Save / Share ZIP (${pageCount} pages)` : `Download ZIP (${pageCount} pages)`;
+    if (effectiveScope === 'pdf') return isNative ? `Save / Share PDF (${pageCount} pages)` : `Download PDF (${pageCount} pages)`;
     if (isNative) {
       return format === 'png' || format === 'jpeg' ? `Save ${meta.label} to Gallery` : `Save / Share ${meta.label}`;
     }
@@ -92,7 +112,49 @@ export default function ExportDialog({ controller }: ExportDialogProps) {
     try {
       let outcome: 'gallery' | 'download' | 'share';
 
-      if (format === 'svg') {
+      if (effectiveScope !== 'current') {
+        const base = safeName(state.projectName || 'untitled');
+        const items = await pageApi.getPagesForExport();
+        setProgress({ done: 0, total: items.length });
+        const fillAlpha = transparent && meta.alpha;
+
+        if (effectiveScope === 'zip') {
+          const JSZip = (await import('jszip')).default;
+          const zip = new JSZip();
+          for (const [i, item] of items.entries()) {
+            const url = await renderPageToDataUrl(item.json, canvasSize.width, canvasSize.height, {
+              format: effectiveFormat as 'png' | 'jpeg' | 'webp',
+              quality: quality / 100,
+              multiplier,
+              transparent: fillAlpha,
+            });
+            if (!url.startsWith('data:image/')) throw new Error(`Page ${i + 1} could not be rendered`);
+            zip.file(`${base}_Page_${i + 1}.${meta.ext}`, dataUrlToBytes(url));
+            setProgress({ done: i + 1, total: items.length });
+            await nextFrame();
+          }
+          // Images are already compressed, so store them as-is (fast, works offline everywhere).
+          const bytes = await zip.generateAsync({ type: 'uint8array', compression: 'STORE' });
+          outcome = await saveExportedFile(bytes, `${base}_Pages.zip`, 'application/zip');
+        } else {
+          const pdfPages: PdfImagePageOptions[] = [];
+          for (const [i, item] of items.entries()) {
+            const raster = await renderPageToDataUrl(item.json, canvasSize.width, canvasSize.height, {
+              format: 'png', quality: 1, multiplier,
+            });
+            if (!raster.startsWith('data:image/')) throw new Error(`Page ${i + 1} could not be rendered`);
+            pdfPages.push(await rasterToPdfPage(raster, {
+              designWidth: canvasSize.width,
+              designHeight: canvasSize.height,
+              quality: Math.max(0.85, quality / 100),
+            }));
+            setProgress({ done: i + 1, total: items.length });
+            await nextFrame();
+          }
+          const pdf = buildMultiPagePdf(pdfPages, state.projectName || 'Untitled');
+          outcome = await saveExportedFile(pdf, `${base}_Pages.pdf`, 'application/pdf');
+        }
+      } else if (format === 'svg') {
         const svg = controller.exportSVG({ transparent });
         if (!svg) throw new Error('The design could not be serialised to SVG');
         outcome = await saveExportedFile(svg, filename, 'image/svg+xml');
@@ -113,12 +175,13 @@ export default function ExportDialog({ controller }: ExportDialogProps) {
         outcome = await saveExportedImage(dataUrl, filename);
       }
 
+      const batchLabel = effectiveScope === 'zip' ? 'ZIP' : meta.label;
       toast(
         outcome === 'gallery'
           ? { title: 'Saved to Gallery', description: 'Exported to the Spiexel album' }
           : outcome === 'share'
-            ? { title: `${meta.label} ready`, description: 'Choose where to save or share it.' }
-            : { title: `${meta.label} exported`, description: filename },
+            ? { title: `${batchLabel} ready`, description: 'Choose where to save or share it.' }
+            : { title: `${batchLabel} exported`, description: effectiveScope === 'current' ? filename : `${pageCount} pages` },
       );
       dispatch({ type: 'CLOSE_PANEL' });
     } catch (error) {
@@ -131,6 +194,7 @@ export default function ExportDialog({ controller }: ExportDialogProps) {
       });
     } finally {
       setIsSaving(false);
+      setProgress(null);
     }
   };
 
@@ -151,12 +215,56 @@ export default function ExportDialog({ controller }: ExportDialogProps) {
         </DialogHeader>
 
         <div className="space-y-4 px-4 py-4">
+          {/* Scope */}
+          <section className="space-y-2" aria-label="Pages to export">
+            <p className={sectionLabel} style={{ color: 'rgba(255,255,255,0.45)' }}>Pages</p>
+            <div className="grid grid-cols-3 gap-1.5" role="radiogroup" aria-label="Export scope" data-testid="toggle-group-scope">
+              {([
+                { id: 'current', label: 'Current page', hint: `Page ${pageApi.activePageIndex + 1}`, icon: ImageIcon },
+                { id: 'zip', label: 'All · ZIP', hint: `${pageCount} images`, icon: FileArchive },
+                { id: 'pdf', label: 'All · PDF', hint: `${pageCount} pages`, icon: FileText },
+              ] as const).map((opt) => {
+                const active = effectiveScope === opt.id;
+                const disabled = opt.id !== 'current' && pageCount < 2;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    disabled={disabled || isSaving}
+                    onClick={() => setScope(opt.id)}
+                    className="flex min-h-[3.25rem] flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 transition-colors disabled:opacity-40"
+                    style={{
+                      background: active ? 'rgba(0,242,254,0.12)' : SURFACE_RAISED,
+                      border: `1px solid ${active ? ACCENT : BORDER}`,
+                      color: active ? ACCENT : 'rgba(255,255,255,0.8)',
+                      boxShadow: active ? '0 0 14px rgba(0,242,254,0.18)' : 'none',
+                    }}
+                    data-testid={`toggle-scope-${opt.id}`}
+                  >
+                    <opt.icon size={14} />
+                    <span className="text-[11px] font-bold leading-none">{opt.label}</span>
+                    <span className="text-[9px] leading-none" style={{ color: active ? 'rgba(0,242,254,0.75)' : 'rgba(255,255,255,0.4)' }}>{opt.hint}</span>
+                  </button>
+                );
+              })}
+            </div>
+            {pageCount < 2 && (
+              <p className="text-[10px] text-white/45">Add more pages to export a whole carousel as a ZIP or a multi-page PDF.</p>
+            )}
+            {effectiveScope === 'zip' && (
+              <p className="text-[10px] text-white/45">Files are named {safeName(state.projectName || 'untitled')}_Page_1, _Page_2 …</p>
+            )}
+          </section>
+
           {/* Format */}
+          {effectiveScope !== 'pdf' && (
           <section className="space-y-2" aria-label="Format">
             <p className={sectionLabel} style={{ color: 'rgba(255,255,255,0.45)' }}>Format</p>
-            <div className="grid grid-cols-5 gap-1.5" role="radiogroup" aria-label="Export format" data-testid="toggle-group-format">
-              {FORMATS.map((f) => {
-                const active = f.id === format;
+            <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${visibleFormats.length}, minmax(0, 1fr))` }} role="radiogroup" aria-label="Export format" data-testid="toggle-group-format">
+              {visibleFormats.map((f) => {
+                const active = f.id === effectiveFormat;
                 return (
                   <button
                     key={f.id}
@@ -180,6 +288,7 @@ export default function ExportDialog({ controller }: ExportDialogProps) {
               })}
             </div>
           </section>
+          )}
 
           {/* Resolution */}
           <section className="space-y-2" aria-label="Resolution">
@@ -233,7 +342,7 @@ export default function ExportDialog({ controller }: ExportDialogProps) {
           </section>
 
           {/* Format options */}
-          {(meta.quality || meta.alpha || format === 'pdf') && (
+          {(meta.quality || meta.alpha || effectiveFormat === 'pdf') && (
             <section className="space-y-3" aria-label="Format options">
               <p className={sectionLabel} style={{ color: 'rgba(255,255,255,0.45)' }}>{meta.label} options</p>
 
@@ -269,11 +378,15 @@ export default function ExportDialog({ controller }: ExportDialogProps) {
                 </label>
               )}
 
-              {format === 'jpeg' && (
+              {effectiveFormat === 'jpeg' && (
                 <p className="text-[10px] text-white/45">JPEG has no transparency — empty areas export as the canvas background.</p>
               )}
-              {format === 'pdf' && (
-                <p className="text-[10px] text-white/45">One page at the design’s size, with the image rendered at the selected resolution. Transparent areas print white.</p>
+              {effectiveFormat === 'pdf' && (
+                <p className="text-[10px] text-white/45">
+                  {effectiveScope === 'pdf'
+                    ? 'One PDF page per design page, each at the design’s size and rendered at the selected resolution. Transparent areas print white.'
+                    : 'One page at the design’s size, with the image rendered at the selected resolution. Transparent areas print white.'}
+                </p>
               )}
             </section>
           )}
@@ -293,10 +406,10 @@ export default function ExportDialog({ controller }: ExportDialogProps) {
             </div>
             <div className="text-right">
               <p className="text-xs font-semibold" style={{ color: ACCENT }}>
-                {meta.label}{meta.raster ? ` · ${multiplier % 1 === 0 ? multiplier : multiplier.toFixed(1)}x` : ''}
+                {effectiveScope === 'zip' ? 'ZIP · ' : ''}{meta.label}{meta.raster ? ` · ${multiplier % 1 === 0 ? multiplier : multiplier.toFixed(1)}x` : ''}
               </p>
               <p className="text-[10px] text-white/45">
-                {meta.raster ? `${megapixels} MP` : 'Scalable'}
+                {effectiveScope !== 'current' ? `${pageCount} pages · ` : ''}{meta.raster ? `${megapixels} MP` : 'Scalable'}
                 {meta.quality ? ` · ${quality}%` : ''}
                 {meta.alpha && transparent ? ' · alpha' : ''}
               </p>
@@ -323,7 +436,7 @@ export default function ExportDialog({ controller }: ExportDialogProps) {
             {isSaving ? (
               <Loader2 size={16} className="animate-spin" />
             ) : isNative ? (
-              format === 'png' || format === 'jpeg' ? <ImageDown size={16} /> : <Share2 size={16} />
+              effectiveScope === 'current' && (format === 'png' || format === 'jpeg') ? <ImageDown size={16} /> : <Share2 size={16} />
             ) : (
               <Download size={16} />
             )}

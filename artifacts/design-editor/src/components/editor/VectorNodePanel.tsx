@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -11,6 +12,8 @@ import {
   Crosshair,
   Minus,
   Move,
+  PaintBucket,
+  PenLine,
   PenTool,
   Plus,
   Spline,
@@ -32,6 +35,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { useDock } from '@/components/layout/DockContext';
+import DockableTray from '@/components/layout/DockableTray';
 
 type VectorParameter = 'point' | 'nudge' | 'addDelete' | 'smooth' | 'pen';
 
@@ -54,7 +58,15 @@ interface VectorNodePanelProps {
   mirroredNodes: number[];
   onSetNodeMirrored: (enabled: boolean) => void;
   onReactivatePen: () => void;
+  /** Docked layout only: finish node editing and return to the normal selection. */
+  onFinish?: () => void;
+  /** Docked layout only: finish node editing, then open the Stroke or Style & Fill panel. */
+  onOpenStyle?: (panel: 'stroke' | 'properties') => void;
 }
+
+/** Mobile / floating tray position: identical to the 3D and Zoom trays. */
+const FLOATING =
+  'absolute bottom-full left-1/2 z-[9999] mb-2 w-[min(720px,calc(100vw-20px))] -translate-x-1/2';
 
 const PARAMETER_LABELS: Record<VectorParameter, string> = {
   point: 'Point Select',
@@ -71,6 +83,14 @@ const parameterIcons = {
   smooth: Waves,
   pen: PenTool,
 };
+
+/* Shared control styling for the docked layout (matches the 3D / Zoom cards). */
+const DOCK_BTN =
+  'flex h-8 min-w-0 items-center justify-center gap-1.5 rounded-lg border px-2 text-[10px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40';
+const DOCK_BTN_IDLE =
+  'border-white/10 bg-white/[0.035] text-slate-300 hover:border-primary/30 hover:bg-primary/10 hover:text-primary';
+const DOCK_BTN_ACTIVE = 'border-primary/40 bg-primary/10 text-primary';
+const DOCK_SECTION_LABEL = 'mb-2 block text-[10px] font-semibold uppercase tracking-wider text-cyan-300';
 
 function formatCoord(value: number) {
   return Number.isInteger(value) ? String(value) : value.toFixed(2);
@@ -97,6 +117,8 @@ export default function VectorNodePanel({
   mirroredNodes,
   onSetNodeMirrored,
   onReactivatePen,
+  onFinish,
+  onOpenStyle,
 }: VectorNodePanelProps) {
   const [activeParameter, setActiveParameter] = useState<VectorParameter>('point');
   const [expandedLocal, setExpanded] = useState(false);
@@ -149,11 +171,267 @@ export default function VectorNodePanel({
     { label: 'Nudge down', dx: 0, dy: 1, Icon: ArrowDown },
   ];
 
+  const curveTypeDisabledCorner = !selectedAnchor || selectedAnchor.commandType === 'M' || !isCurve;
+  const curveTypeDisabledCurve = !selectedAnchor || selectedAnchor.commandType === 'M' || isCurve;
+
+  /* ─── Desktop right dock: one vertical card, every control reachable by scrolling the dock ─── */
+  if (docked) {
+    return (
+      <DockableTray floatingClassName={FLOATING} data-testid="vector-node-toolbar">
+        <div
+          className="overflow-hidden rounded-2xl"
+          style={{ background: '#11141A', border: '1px solid rgba(0,245,255,0.25)' }}
+          data-testid="vector-node-studio"
+        >
+          <div className="space-y-4 px-4 pb-4 pt-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-2">
+                <Crosshair size={14} className="shrink-0 text-primary" />
+                <span className="truncate text-xs font-semibold text-primary">Vector Node Studio</span>
+              </div>
+              <span className="shrink-0 font-mono text-[11px] font-semibold text-primary" data-testid="vector-point-readout">
+                {totalAnchors === 0 ? 'No nodes' : `Point ${currentAnchorDisplay} / ${totalAnchors}`}
+              </span>
+            </div>
+
+            {/* Mode: node editing (current) vs. drawing more points with the pen */}
+            <div>
+              <span className={DOCK_SECTION_LABEL}>Mode</span>
+              <div className="grid grid-cols-2 gap-2" role="group" aria-label="Vector editing mode">
+                <button
+                  type="button"
+                  aria-pressed="true"
+                  className={`${DOCK_BTN} ${DOCK_BTN_ACTIVE}`}
+                  data-testid="vector-mode-node"
+                >
+                  <Crosshair size={13} className="shrink-0" />
+                  <span className="truncate">Node Edit</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onReactivatePen}
+                  aria-pressed="false"
+                  className={`${DOCK_BTN} ${DOCK_BTN_IDLE}`}
+                  data-testid="vector-mode-pen"
+                >
+                  <PenTool size={13} className="shrink-0" />
+                  <span className="truncate">Draw with Pen</span>
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <span className={DOCK_SECTION_LABEL}>Anchor point</span>
+              <div className="flex h-8 min-w-0 items-center gap-1 rounded-lg border border-primary/20 bg-primary/[0.06] px-0.5">
+                <button
+                  type="button"
+                  onClick={() => selectAnchor((selectedAnchorIdx ?? 0) - 1)}
+                  disabled={totalAnchors === 0}
+                  aria-label="Previous vector point"
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-primary transition-colors hover:bg-primary/10 disabled:opacity-35"
+                >
+                  <ChevronLeft size={15} />
+                </button>
+                <span className="min-w-0 flex-1 truncate text-center font-mono text-[10px] font-semibold text-primary">
+                  {totalAnchors === 0 ? 'No nodes' : `Point ${currentAnchorDisplay} / ${totalAnchors}`}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => selectAnchor((selectedAnchorIdx ?? -1) + 1)}
+                  disabled={totalAnchors === 0}
+                  aria-label="Next vector point"
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-primary transition-colors hover:bg-primary/10 disabled:opacity-35"
+                >
+                  <ChevronRight size={15} />
+                </button>
+              </div>
+              <div className="mt-2 grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={onAddNode}
+                  disabled={totalAnchors === 0}
+                  className={`${DOCK_BTN} ${DOCK_BTN_IDLE}`}
+                  aria-label="Add node"
+                >
+                  <Plus size={14} className="shrink-0" /> <span className="truncate">Add Node</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onDeleteNode}
+                  disabled={!selectedAnchor}
+                  className={`${DOCK_BTN} ${DOCK_BTN_IDLE}`}
+                  aria-label="Delete selected node"
+                >
+                  <Minus size={14} className="shrink-0" /> <span className="truncate">Delete Node</span>
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <div className="mb-2 flex items-center justify-between">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-cyan-300">Nudge 1px</span>
+              </div>
+              <div className="grid grid-cols-4 gap-2" role="group" aria-label="Nudge selected vector point by one pixel">
+                {nudgeActions.map(({ label, dx, dy, Icon }) => (
+                  <button
+                    key={label}
+                    type="button"
+                    onClick={() => onNudgeNode(dx, dy)}
+                    disabled={!selectedAnchor}
+                    aria-label={label}
+                    className={`${DOCK_BTN} ${DOCK_BTN_IDLE}`}
+                  >
+                    <Icon size={14} />
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              <span className={DOCK_SECTION_LABEL}>Position</span>
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <Label className="text-[11px] text-muted-foreground">Point X</Label>
+                  <span className="font-mono text-[11px] text-primary">{selectedAnchor ? formatCoord(selectedAnchor.localX) : '—'}</span>
+                </div>
+                <Slider
+                  min={xRange.min}
+                  max={xRange.max}
+                  step={0.1}
+                  value={[selectedAnchor?.localX ?? 0]}
+                  onValueChange={([x]) => selectedAnchor && onSetNodePosition(x, selectedAnchor.localY)}
+                  disabled={!selectedAnchor}
+                  aria-label="Selected point X coordinate"
+                  className="w-full"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <Label className="text-[11px] text-muted-foreground">Point Y</Label>
+                  <span className="font-mono text-[11px] text-primary">{selectedAnchor ? formatCoord(selectedAnchor.localY) : '—'}</span>
+                </div>
+                <Slider
+                  min={yRange.min}
+                  max={yRange.max}
+                  step={0.1}
+                  value={[selectedAnchor?.localY ?? 0]}
+                  onValueChange={([y]) => selectedAnchor && onSetNodePosition(selectedAnchor.localX, y)}
+                  disabled={!selectedAnchor}
+                  aria-label="Selected point Y coordinate"
+                  className="w-full"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-3 border-t border-border pt-3">
+              <div>
+                <span className={DOCK_SECTION_LABEL}>Handle type</span>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onSetCurveType('corner')}
+                    disabled={curveTypeDisabledCorner}
+                    aria-pressed={!isCurve}
+                    className={`${DOCK_BTN} ${!isCurve ? DOCK_BTN_ACTIVE : DOCK_BTN_IDLE}`}
+                  >
+                    <Square size={13} className="shrink-0" /> Corner
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onSetCurveType('curve')}
+                    disabled={curveTypeDisabledCurve}
+                    aria-pressed={isCurve}
+                    className={`${DOCK_BTN} ${isCurve ? DOCK_BTN_ACTIVE : DOCK_BTN_IDLE}`}
+                  >
+                    <Spline size={13} className="shrink-0" /> Smooth curve
+                  </button>
+                </div>
+                <p className="mt-1.5 text-[9px] leading-snug text-muted-foreground">
+                  Straight segments stay straight until you choose a curve.
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <Label className="text-[11px] text-muted-foreground">Smoothness</Label>
+                  <span className="font-mono text-[11px] text-primary">{smoothReady ? `${Math.round(smoothValue)}%` : smoothHint}</span>
+                </div>
+                <Slider
+                  min={0}
+                  max={100}
+                  step={1}
+                  value={[smoothValue]}
+                  onValueChange={handleSmoothChange}
+                  onValueCommit={handleSmoothCommit}
+                  disabled={!smoothReady}
+                  aria-label="Selected point smoothness"
+                  className="w-full"
+                />
+                <p className="text-[9px] leading-snug text-muted-foreground">
+                  0% keeps a sharp corner; 100% is a full tangent curve. Other segments are untouched.
+                </p>
+              </div>
+
+              <div className="flex items-center justify-between gap-2 rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2">
+                <div className="min-w-0">
+                  <div className="text-[11px] font-medium text-foreground">Mirror handles</div>
+                  <div className="text-[10px] text-muted-foreground">Off: each handle moves independently</div>
+                </div>
+                <Switch
+                  checked={isMirrored}
+                  onCheckedChange={onSetNodeMirrored}
+                  disabled={!selectedAnchor}
+                  aria-label="Mirror opposite Bezier handles on selected point"
+                />
+              </div>
+            </div>
+
+            {(onOpenStyle || onFinish) && (
+              <div className="space-y-2 border-t border-border pt-3">
+                {onOpenStyle && (
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onOpenStyle('stroke')}
+                      className={`${DOCK_BTN} ${DOCK_BTN_IDLE}`}
+                      data-testid="vector-open-stroke"
+                      title="Finish node editing and open Stroke"
+                    >
+                      <PenLine size={13} className="shrink-0" /> Stroke
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onOpenStyle('properties')}
+                      className={`${DOCK_BTN} ${DOCK_BTN_IDLE}`}
+                      data-testid="vector-open-fill"
+                      title="Finish node editing and open Style & Fill"
+                    >
+                      <PaintBucket size={13} className="shrink-0" /> Fill
+                    </button>
+                  </div>
+                )}
+                {onFinish && (
+                  <button
+                    type="button"
+                    onClick={onFinish}
+                    className="flex h-9 w-full min-w-0 items-center justify-center gap-1.5 rounded-lg border px-2 text-[11px] font-medium transition-colors hover:bg-primary/20"
+                    style={{ borderColor: 'rgba(0,245,255,0.4)', background: 'rgba(0,245,255,0.1)', color: '#00F5FF' }}
+                    data-testid="vector-finish"
+                  >
+                    <Check size={14} className="shrink-0" /> Finish editing
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      </DockableTray>
+    );
+  }
+
+  /* ─── Mobile: floating capsule + expandable studio above the toolbar (unchanged) ─── */
   return (
-    <div
-      className="dock-reset absolute bottom-full left-1/2 z-[9999] mb-2 w-[min(720px,calc(100vw-20px))] -translate-x-1/2"
-      data-testid="vector-node-toolbar"
-    >
+    <DockableTray floatingClassName={FLOATING} data-testid="vector-node-toolbar">
       <div
         className={`overflow-hidden rounded-2xl transition-all duration-300 ${
           expanded ? 'mb-2 max-h-[min(72vh,650px)] overflow-y-auto opacity-100' : 'pointer-events-none max-h-0 opacity-0'
@@ -246,7 +524,7 @@ export default function VectorNodePanel({
                   <button
                     type="button"
                     onClick={() => onSetCurveType('corner')}
-                    disabled={!selectedAnchor || selectedAnchor.commandType === 'M' || !isCurve}
+                    disabled={curveTypeDisabledCorner}
                     aria-pressed={!isCurve}
                     className={`flex h-8 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg border text-[10px] transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
                       !isCurve
@@ -259,7 +537,7 @@ export default function VectorNodePanel({
                   <button
                     type="button"
                     onClick={() => onSetCurveType('curve')}
-                    disabled={!selectedAnchor || selectedAnchor.commandType === 'M' || isCurve}
+                    disabled={curveTypeDisabledCurve}
                     aria-pressed={isCurve}
                     className={`flex h-8 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg border text-[10px] transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
                       isCurve
@@ -439,6 +717,6 @@ export default function VectorNodePanel({
           {expanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
         </button>
       </div>
-    </div>
+    </DockableTray>
   );
 }

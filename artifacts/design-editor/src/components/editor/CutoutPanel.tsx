@@ -475,22 +475,7 @@ export function CutoutPanel({ controller }: { controller: ReturnType<typeof useF
               onValueChange={([n]) => setVal(activeParam, n)} disabled={sliderOff} className="w-full" />
           </div>
           <span className="min-w-[42px] shrink-0 text-right font-mono text-[10px] text-primary">{fmt(activeParam)}</span>
-          {tool === 'eraser' && (
-            <div className="flex shrink-0 items-center gap-1" data-dock-toggle="true">
-              <div className="flex rounded-lg bg-white/[0.05] p-0.5" role="radiogroup" aria-label="Brush mode">
-                {[false, true].map((r) => (
-                  <button key={String(r)} role="radio" aria-checked={restore === r} onClick={() => setRestore(r)}
-                    className="h-7 rounded-md px-1.5 text-[10px] font-semibold transition-colors"
-                    style={{ color: restore === r ? '#0d1117' : 'rgba(255,255,255,0.7)', background: restore === r ? '#00F5FF' : 'transparent' }}>
-                    {r ? 'Restore' : 'Erase'}
-                  </button>))}
-              </div>
-              <button className="flex h-8 w-7 shrink-0 items-center justify-center rounded-lg border border-white/10 text-slate-300 hover:bg-white/5"
-                onClick={cancel} aria-label="Cancel"><X size={14} /></button>
-              <button className="flex h-8 w-7 shrink-0 items-center justify-center rounded-lg border border-[#00F5FF] bg-[#00F5FF]/15 text-[#00F5FF] disabled:opacity-40"
-                disabled={!canApply} onClick={() => api.current?.apply()} aria-label="Apply"><Check size={14} /></button>
-            </div>
-          )}
+          {/* Eraser: Erase/Restore + Cancel/Apply live in the Eraser Studio drawer, so the strip matches the 3D strip. */}
           <button onClick={() => setExpanded((open) => !open)} data-dock-toggle="true"
             className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-primary transition-colors hover:bg-primary/10"
             aria-label={expanded ? `Collapse ${tool} controls` : `Expand ${tool} controls`}>
@@ -498,7 +483,7 @@ export function CutoutPanel({ controller }: { controller: ReturnType<typeof useF
           </button>
         </div>
 
-        {/* Quick mode + Apply / Cancel (hidden in the dock, where the open drawer has them) */}
+        {/* Slice only: quick mode + Apply / Cancel row */}
         {tool === 'slice' && <div className="mt-2 flex items-center gap-1.5" data-dock-toggle="true">
           <div className="flex min-w-0 flex-1 gap-1.5">{modeButtons}</div>
           <button className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/10 text-slate-300 hover:bg-white/5"

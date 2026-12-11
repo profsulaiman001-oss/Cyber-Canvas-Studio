@@ -4616,6 +4616,20 @@ export function useFabricCanvas(
 
   const resetZoom = useCallback(() => { fitToContainer(); }, [fitToContainer]);
 
+  /** Re-centers the artboard in the scrollable workspace (reset pan) without changing the zoom level. */
+  const centerCanvas = useCallback(() => {
+    const c = canvasRef.current;
+    const ct = containerEl.current;
+    if (!c || !ct) return;
+    // Same geometry fitToContainer uses: PAN_MARGIN of scroll room on each side.
+    const PAN_MARGIN = 600;
+    const z = c.getZoom();
+    const cw = Math.round(designWidth.current * z);
+    const ch = Math.round(designHeight.current * z);
+    ct.scrollLeft = PAN_MARGIN - (ct.clientWidth - cw) / 2;
+    ct.scrollTop = PAN_MARGIN - (ct.clientHeight - ch) / 2;
+  }, [containerEl]);
+
   /* ─── Bezier Curve ─── */
   const addBezierCurve = useCallback(() => {
     const c = canvasRef.current; if (!c) return;
@@ -5770,7 +5784,7 @@ export function useFabricCanvas(
     // Canvas ops
     setCanvasSize, setCanvasBackground, setGridOptions,
     // Pan + Zoom
-    setPanMode, setZoomLevel, zoomIn, zoomOut, resetZoom,
+    setPanMode, setZoomLevel, zoomIn, zoomOut, resetZoom, centerCanvas,
     // Selection mode (single / multi)
     setSelectionMode,
     // Mask (clipPath)

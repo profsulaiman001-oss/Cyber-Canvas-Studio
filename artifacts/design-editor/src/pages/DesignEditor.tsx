@@ -2,6 +2,7 @@ import { CutoutPanel } from '@/components/editor/CutoutPanel';
 import { useRef, useState, useEffect, useCallback, useMemo } from 'react';
 import { useFabricCanvas } from '@/hooks/useFabricCanvas';
 import { getActiveProjectId, loadProjectById, useProjects } from '@/hooks/useProjects';
+import { captureArtboardThumbnail } from '@/lib/thumbnails';
 import { isModalPanel, useEditor } from '@/store/editorStore';
 import { loadStoredFonts } from '@/components/editor/FontUploader';
 import CanvasWorkspace from '@/components/editor/Canvas';
@@ -248,11 +249,7 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
       const canvas = activeController.getCanvas();
       if (!canvas) return;
       try {
-        const thumbnail = canvas.toDataURL({
-          format: 'jpeg',
-          quality: 0.3,
-          multiplier: Math.min(200 / latestState.canvasSize.width, 200 / latestState.canvasSize.height),
-        });
+        const thumbnail = captureArtboardThumbnail(canvas, latestState.canvasSize.width, latestState.canvasSize.height);
         const project = await persistProject(
           projectId,
           latestState.projectName,
@@ -336,11 +333,7 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
       currentProjectIdRef.current,
       latestState.projectName,
       activeController.getJSON(),
-      canvas.toDataURL({
-        format: 'jpeg',
-        quality: 0.3,
-        multiplier: Math.min(200 / latestState.canvasSize.width, 200 / latestState.canvasSize.height),
-      }),
+      captureArtboardThumbnail(canvas, latestState.canvasSize.width, latestState.canvasSize.height),
       latestState.canvasSize.width,
       latestState.canvasSize.height,
     );
@@ -361,11 +354,7 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
       null,
       'Untitled Design',
       activeController.getJSON(),
-      canvas.toDataURL({
-        format: 'jpeg',
-        quality: 0.3,
-        multiplier: Math.min(200 / latestState.canvasSize.width, 200 / latestState.canvasSize.height),
-      }),
+      captureArtboardThumbnail(canvas, latestState.canvasSize.width, latestState.canvasSize.height),
       latestState.canvasSize.width,
       latestState.canvasSize.height,
     );

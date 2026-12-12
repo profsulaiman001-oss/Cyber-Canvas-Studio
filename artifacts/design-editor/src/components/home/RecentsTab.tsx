@@ -137,7 +137,7 @@ export default function RecentsTab({ projects, status, isDesktop, busy, onRefres
             style={{
               background: HOME_COLORS.panel,
               border: `1px solid ${HOME_COLORS.borderSoft}`,
-              color: '#fff',
+              color: HOME_COLORS.text,
               '--tw-ring-color': HOME_COLORS.accent,
             } as React.CSSProperties}
             aria-label="Search projects"
@@ -157,7 +157,7 @@ export default function RecentsTab({ projects, status, isDesktop, busy, onRefres
         <EmptyState
           icon={<Clock size={20} />}
           title="No saved projects"
-          body="Designs you create are saved here automatically, even offline."
+          body="Designs you create are saved here automatically."
           action={
             <Button onClick={onCreateNew} className="gap-1.5" style={{ background: HOME_COLORS.accent, color: HOME_COLORS.bg }}>
               <Plus size={16} /> New design
@@ -167,7 +167,7 @@ export default function RecentsTab({ projects, status, isDesktop, busy, onRefres
       ) : visible.length === 0 ? (
         <EmptyState icon={<Search size={20} />} title="No matches" body={`No project is named like “${query.trim()}”.`} />
       ) : (
-        <div className="grid gap-3" style={{ gridTemplateColumns: isDesktop ? 'repeat(auto-fill, minmax(200px, 1fr))' : 'repeat(2, minmax(0, 1fr))' }}>
+        <div className="grid gap-4" style={{ gridTemplateColumns: isDesktop ? 'repeat(auto-fill, minmax(208px, 1fr))' : 'repeat(2, minmax(0, 1fr))' }}>
           {visible.map((project) => (
             <ProjectCard key={project.id} project={project} onOpen={() => onOpenProject(project)} menu={menuFor(project)} disabled={busy || working} />
           ))}

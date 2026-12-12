@@ -967,11 +967,13 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
 
   // Docked Vector Node panel → "Stroke" / "Fill": commit the node edit (selection
   // returns to the path) and open the matching style panel, never toggling it shut.
-  const handleVectorOpenStyle = useCallback((panel: 'stroke' | 'properties') => {
+  const handleVectorOpenStyle = useCallback((requested: 'stroke' | 'properties') => {
+    // The Style panel is desktop-only; on mobile its Fill shortcut opens Colors.
+    const panel: DockTabId = requested === 'properties' && !isDesktop ? 'colorStudio' : requested;
     handleVectorEditEnd();
     if (state.activePanel !== panel) openDockPanel(panel);
     else setDockOpen(true);
-  }, [handleVectorEditEnd, openDockPanel, state.activePanel]);
+  }, [handleVectorEditEnd, isDesktop, openDockPanel, state.activePanel]);
 
   // Opens (never toggles shut) the Background Remover from the mobile Photo hub
   // or the desktop Image menu, leaving any canvas-owning tool first.
@@ -1206,6 +1208,16 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
     controller.getCanvas()?.requestRenderAll();
     controller.commitChange();
   }, [controller, quickCornerRadiusMax, radiusTarget]);
+
+  // Shared by the mobile Radius tray switch and the desktop Style panel switch.
+  const handleCornerRadiusToggle = useCallback((enabled: boolean) => {
+    if (enabled) {
+      handleCornerRadiusChange(radiusRestoreValueRef.current || Math.min(8, quickCornerRadiusMax));
+    } else {
+      if (quickCornerRadius > 0) radiusRestoreValueRef.current = quickCornerRadius;
+      handleCornerRadiusChange(0);
+    }
+  }, [handleCornerRadiusChange, quickCornerRadius, quickCornerRadiusMax]);
 
   /* ── Image toolbar actions ── */
   const handleImportImageFiles = useCallback(async (files: FileList) => {
@@ -1481,14 +1493,7 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
                   </span>
                   <Switch
                     checked={quickCornerRadius > 0}
-                    onCheckedChange={(enabled) => {
-                      if (enabled) {
-                        handleCornerRadiusChange(radiusRestoreValueRef.current || Math.min(8, quickCornerRadiusMax));
-                      } else {
-                        if (quickCornerRadius > 0) radiusRestoreValueRef.current = quickCornerRadius;
-                        handleCornerRadiusChange(0);
-                      }
-                    }}
+                    onCheckedChange={handleCornerRadiusToggle}
                     disabled={!controller.selectedObject}
                     aria-label="Toggle corner radius"
                   />
@@ -1730,7 +1735,20 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
           right inspector (non-modal); on mobile they stay bottom sheets. */}
       <DockContext.Provider value={dockContextValue}>
         <LayersPanel controller={controller} />
-        <PropertiesPanel controller={controller} onCrop={handleCropImage} />
+        <PropertiesPanel
+          controller={controller}
+          appearance={{
+            opacity: quickFillOpacity,
+            onOpacityChange: handleFillOpacityChange,
+            radiusAvailable: selectedType === 'rect',
+            cornerRadius: quickCornerRadius,
+            cornerRadiusMax: quickCornerRadiusMax,
+            radiusTarget,
+            onRadiusTargetChange: setRadiusTarget,
+            onCornerRadiusChange: handleCornerRadiusChange,
+            onCornerRadiusToggle: handleCornerRadiusToggle,
+          }}
+        />
         <ColorStudioPanel
           controller={controller}
           eyedropperActive={controller.eyedropperActive}

@@ -18,9 +18,22 @@ android {
     }
     buildTypes {
         release {
+            // Native shell is tiny (the app is a WebView); shrinking only slows builds.
             minifyEnabled false
+            shrinkResources false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
+    }
+    // Ship only the ABIs/resources the app needs and never package web source maps.
+    packagingOptions {
+        resources {
+            excludes += ['**/*.map', 'META-INF/*.kotlin_module', 'META-INF/LICENSE*', 'META-INF/NOTICE*']
+        }
+    }
+    androidResources {
+        // Keep web assets stored compressed-friendly: don't store these as raw/uncompressed.
+        // (Only already-compressed media is left uncompressed by default.)
+        ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~:!*.map'
     }
 }
 

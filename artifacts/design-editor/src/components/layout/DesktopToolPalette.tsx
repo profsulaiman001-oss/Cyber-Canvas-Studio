@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useEditor } from '@/store/editorStore';
 import SelectionQuickStrip from '@/components/editor/SelectionQuickStrip';
+import ColorEraserIcon from '@/components/icons/ColorEraserIcon';
 import { DOCK_TABS, type DockTabId } from '@/components/layout/DesktopRightDock';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
@@ -174,7 +175,7 @@ export default function DesktopToolPalette({
       {
         id: 'color-eraser',
         label: 'Color Eraser / Replacer',
-        icon: <Eraser size={18} />,
+        icon: <ColorEraserIcon size={18} />,
         active: state.activePanel === 'colorEraser',
         onClick: () => onSelectPanel('colorEraser'),
       },

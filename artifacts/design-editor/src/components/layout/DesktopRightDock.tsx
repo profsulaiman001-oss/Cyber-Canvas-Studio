@@ -6,7 +6,6 @@ import {
   GitBranch,
   Layers,
   Layers2,
-  Layers3,
   Maximize2,
   Grip,
   Hand,
@@ -23,6 +22,7 @@ import {
 } from 'lucide-react';
 import { useEditor, type ActivePanel } from '@/store/editorStore';
 import PerspectiveIcon from '@/components/icons/PerspectiveIcon';
+import ShadowIcon from '@/components/icons/ShadowIcon';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
 export type DockTabId = Exclude<ActivePanel, null>;
@@ -44,7 +44,7 @@ export const DOCK_TABS: DockTab[] = [
   { id: 'text', label: 'Text', icon: <Type size={17} /> },
   { id: 'typography', label: 'Typography', icon: <CaseSensitive size={17} />, needsText: true },
   { id: 'texture-tool', label: 'Texture Studio', icon: <Grip size={17} />, needsSelection: true },
-  { id: 'shadows', label: 'Shadows', icon: <Layers3 size={17} />, needsSelection: true },
+  { id: 'shadows', label: 'Shadows', icon: <ShadowIcon size={17} />, needsSelection: true },
   { id: 'threeD', label: '3D Extrusion Studio', icon: <Box size={17} /> },
   { id: 'stroke', label: 'Stroke', icon: <PenLine size={17} />, needsSelection: true },
   { id: 'adjust', label: 'Adjust', icon: <SlidersVertical size={17} />, needsSelection: true },

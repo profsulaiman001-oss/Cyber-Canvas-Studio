@@ -101,6 +101,10 @@ export interface EditorState {
   brushSize: number;
   brushOpacity: number;
   neonIntensity: number;
+  brushFeather: number;
+  brushFlow: number;
+  brushSpacing: number;
+  brushSmoothing: number;
 }
 
 type EditorAction =
@@ -144,7 +148,11 @@ type EditorAction =
   | { type: 'SET_BRUSH_COLOR'; payload: string }
   | { type: 'SET_BRUSH_SIZE'; payload: number }
   | { type: 'SET_BRUSH_OPACITY'; payload: number }
-  | { type: 'SET_NEON_INTENSITY'; payload: number };
+  | { type: 'SET_NEON_INTENSITY'; payload: number }
+  | { type: 'SET_BRUSH_FEATHER'; payload: number }
+  | { type: 'SET_BRUSH_FLOW'; payload: number }
+  | { type: 'SET_BRUSH_SPACING'; payload: number }
+  | { type: 'SET_BRUSH_SMOOTHING'; payload: number };
 
 const defaultBg: CanvasBgConfig = {
   type: 'solid',
@@ -203,6 +211,10 @@ const initialState: EditorState = {
   brushSize: 8,
   brushOpacity: 100,
   neonIntensity: 60,
+  brushFeather: 0,
+  brushFlow: 100,
+  brushSpacing: 10,
+  brushSmoothing: 20,
 };
 
 function reducer(state: EditorState, action: EditorAction): EditorState {
@@ -315,6 +327,14 @@ function reducer(state: EditorState, action: EditorAction): EditorState {
       return { ...state, brushSize: Math.max(1, Math.min(100, Math.round(action.payload))) };
     case 'SET_BRUSH_OPACITY':
       return { ...state, brushOpacity: Math.max(0, Math.min(100, Math.round(action.payload))) };
+    case 'SET_BRUSH_FEATHER':
+      return { ...state, brushFeather: Math.max(0, Math.min(100, Math.round(action.payload))) };
+    case 'SET_BRUSH_FLOW':
+      return { ...state, brushFlow: Math.max(1, Math.min(100, Math.round(action.payload))) };
+    case 'SET_BRUSH_SPACING':
+      return { ...state, brushSpacing: Math.max(1, Math.min(100, Math.round(action.payload))) };
+    case 'SET_BRUSH_SMOOTHING':
+      return { ...state, brushSmoothing: Math.max(0, Math.min(100, Math.round(action.payload))) };
     case 'SET_NEON_INTENSITY':
       return { ...state, neonIntensity: Math.max(0, Math.min(100, Math.round(action.payload))) };
     default:

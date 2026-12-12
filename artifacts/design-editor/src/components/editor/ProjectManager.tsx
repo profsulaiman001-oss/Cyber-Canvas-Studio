@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import ProjectExportDialog from './ProjectExportDialog';
+import { captureArtboardThumbnail } from '@/lib/thumbnails';
 import { Capacitor } from '@capacitor/core';
 import {
   AlertDialog,
@@ -147,7 +148,7 @@ export default function ProjectManager({
         null,
         'Untitled Design',
         controller.getJSON(),
-        c.toDataURL({ format: 'jpeg', quality: 0.3, multiplier: Math.min(200 / state.canvasSize.width, 200 / state.canvasSize.height) }),
+        captureArtboardThumbnail(c, state.canvasSize.width, state.canvasSize.height),
         state.canvasSize.width,
         state.canvasSize.height,
       );
@@ -169,7 +170,7 @@ export default function ProjectManager({
     setSaving(true);
     try {
       const json = controller.getJSON();
-      const thumbnail = c.toDataURL({ format: 'jpeg', quality: 0.3, multiplier: Math.min(200 / state.canvasSize.width, 200 / state.canvasSize.height) });
+      const thumbnail = captureArtboardThumbnail(c, state.canvasSize.width, state.canvasSize.height);
       const project = await saveProject(
         currentProjectId,
         state.projectName,

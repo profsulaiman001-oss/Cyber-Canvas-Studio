@@ -644,12 +644,17 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
 
   useEffect(() => {
     if (state.activeTool === 'brush') {
-      controller.activateBrush(state.brushPreset, state.brushColor, state.brushSize, state.brushOpacity, state.neonIntensity);
+      controller.activateBrush(state.brushPreset, state.brushColor, state.brushSize, state.brushOpacity, state.neonIntensity, {
+        feather: state.brushFeather,
+        flow: state.brushFlow,
+        spacing: state.brushSpacing,
+        smoothing: state.brushSmoothing,
+      });
     } else if (controller.isBrushActive) {
       controller.deactivateBrush();
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.activeTool, state.brushPreset, state.brushColor, state.brushSize, state.brushOpacity, state.neonIntensity]);
+  }, [state.activeTool, state.brushPreset, state.brushColor, state.brushSize, state.brushOpacity, state.neonIntensity, state.brushFeather, state.brushFlow, state.brushSpacing, state.brushSmoothing]);
 
   useEffect(() => {
     controller.setPanMode(state.activeTool === 'pan');

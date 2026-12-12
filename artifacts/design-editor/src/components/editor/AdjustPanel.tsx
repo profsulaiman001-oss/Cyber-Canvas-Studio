@@ -31,27 +31,24 @@ import FilterGallery from './FilterGallery';
 import DuotoneStudio from './DuotoneStudio';
 
 type AdjustView = 'adjust' | 'gallery' | 'duotone';
-const VIEW_TABS: { id: AdjustView; label: string }[] = [
-  { id: 'adjust', label: 'Adjust' },
-  { id: 'gallery', label: 'Filters' },
-  { id: 'duotone', label: 'Duotone' },
-];
 
 interface AdjustPanelProps {
   controller: CanvasController;
 }
 
 export default function AdjustPanel({ controller }: AdjustPanelProps) {
-  const { state, dispatch } = useEditor();
-  const galleryPanel = state.activePanel === 'filterGallery';
-  const duotonePanel = state.activePanel === 'duotone';
-  const isOpen = state.activePanel === 'adjust' || galleryPanel || duotonePanel;
-  const [mobileTab, setMobileTab] = useState<AdjustView>('adjust');
-  const selectedObject = controller.selectedObject;
-  const [expandedLocal, setExpanded] = useState(false);
+  const { state } = useEditor();
   // Docked panels are permanent inspectors: the studio drawer is always open
   // and the collapse chevron is hidden (see `data-dock-toggle` in index.css).
   const { docked } = useDock();
+  // Desktop (docked) still opens Filter Gallery / Duotone from the Image menu
+  // through this panel. On mobile they live in the dedicated Filters tool
+  // (FiltersPanel), so mobile Adjust only ever shows its own controls.
+  const galleryPanel = docked && state.activePanel === 'filterGallery';
+  const duotonePanel = docked && state.activePanel === 'duotone';
+  const isOpen = state.activePanel === 'adjust' || galleryPanel || duotonePanel;
+  const selectedObject = controller.selectedObject;
+  const [expandedLocal, setExpanded] = useState(false);
   const expanded = expandedLocal || docked;
   const [activeKey, setActiveKey] = useState<AdjustmentKey>('brightness');
   const [selectorOpen, setSelectorOpen] = useState(false);
@@ -106,35 +103,14 @@ export default function AdjustPanel({ controller }: AdjustPanelProps) {
 
   if (!isOpen) return null;
 
-  // Desktop picks the view by panel id (Image menu); mobile uses the segmented switch.
-  const view: AdjustView = galleryPanel ? 'gallery' : duotonePanel ? 'duotone' : docked ? 'adjust' : mobileTab;
-  const segmented = !docked && (
-    <div className="mx-auto mb-2 grid w-72 max-w-full grid-cols-3 gap-1 rounded-xl border border-[#00F5FF]/30 bg-[#0d1117] p-1" data-testid="adjust-view-switch">
-      {VIEW_TABS.map(({ id, label }) => {
-        const on = id === view;
-        return (
-          <button key={id} type="button" aria-pressed={on}
-            onClick={() => {
-              setMobileTab(id);
-              // Filter Gallery / Duotone own their own panel ids; the switcher always lands back on 'adjust'.
-              if (state.activePanel !== 'adjust') dispatch({ type: 'TOGGLE_PANEL', payload: 'adjust' });
-              if (id === 'adjust') setAdjustments(readColorAdjustments(getSelectedRoots()[0] ?? null));
-            }}
-            data-testid={`adjust-view-${id}`}
-            className={`h-7 rounded-lg text-[11px] font-medium ${on ? 'bg-[#00F5FF]/15 text-[#00F5FF]' : 'text-slate-400'}`}>
-            {label}
-          </button>
-        );
-      })}
-    </div>
-  );
+  // Desktop picks the view by panel id (Image menu); mobile Adjust is adjustments only.
+  const view: AdjustView = galleryPanel ? 'gallery' : duotonePanel ? 'duotone' : 'adjust';
 
   return (
     <DockableTray
       floatingClassName="absolute bottom-full left-1/2 z-[9999] mb-2 w-[min(720px,calc(100vw-20px))] -translate-x-1/2"
       data-testid="adjust-panel"
     >
-      {segmented}
       {view === 'gallery' ? <FilterGallery controller={controller} />
         : view === 'duotone' ? <DuotoneStudio controller={controller} /> : (<>
       <AdjustStudioModal

@@ -3,7 +3,7 @@ import {
   MousePointer2, Plus, Layers,
   PenTool, X, Paintbrush, Palette, Spline, Type, Layers2, SlidersVertical, Move,
   PenLine, Box, GitBranch, Hand, ZoomIn, Crop, ImagePlus, CaseSensitive,
-  Droplet, SquareRoundCorner, Maximize2, Grip, Eraser, Scissors,
+  Droplet, Sparkles, SquareRoundCorner, Maximize2, Grip, Eraser, Scissors,
 } from 'lucide-react';
 import { useEditor, ActivePanel } from '@/store/editorStore';
 import SelectionQuickStrip from '@/components/editor/SelectionQuickStrip';
@@ -347,6 +347,14 @@ export default function BottomToolbar({
       icon: <SlidersVertical size={22} />,
       label: 'Adjust',
       action: () => dispatch({ type: 'TOGGLE_PANEL', payload: 'adjust' }),
+      disabled: !hasSelection,
+      accent: '#00F5FF',
+    },
+    {
+      id: 'filterGallery',
+      icon: <Sparkles size={22} />,
+      label: 'Filters',
+      action: () => dispatch({ type: 'TOGGLE_PANEL', payload: 'filterGallery' }),
       disabled: !hasSelection,
       accent: '#00F5FF',
     },

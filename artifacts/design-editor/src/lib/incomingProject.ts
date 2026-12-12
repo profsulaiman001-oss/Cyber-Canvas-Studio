@@ -7,6 +7,7 @@ import { FONTS_STORE_KEY, injectFontFace, type StoredFont } from '@/components/e
 import { clampCanvasDimension } from '@/lib/appSettings';
 import type { CanvasBgConfig } from '@/store/editorStore';
 import { readSpx, renameFontFamilies, safeFontName, type SpxFont } from '@/utils/spxProject';
+import { THUMB_LONG_SIDE, THUMB_QUALITY } from '@/lib/thumbnails';
 
 export interface PreparedDesign {
   name: string;
@@ -68,7 +69,7 @@ function smallThumbnail(dataUrl: string): Promise<string> {
     const img = new Image();
     img.onerror = () => resolve('');
     img.onload = () => {
-      const scale = Math.min(1, 200 / Math.max(img.width, img.height));
+      const scale = Math.min(1, THUMB_LONG_SIDE / Math.max(img.width, img.height));
       const canvas = document.createElement('canvas');
       canvas.width = Math.max(1, Math.round(img.width * scale));
       canvas.height = Math.max(1, Math.round(img.height * scale));
@@ -76,8 +77,9 @@ function smallThumbnail(dataUrl: string): Promise<string> {
       if (!ctx) return resolve('');
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.imageSmoothingQuality = 'high';
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      resolve(canvas.toDataURL('image/jpeg', 0.7));
+      resolve(canvas.toDataURL('image/jpeg', THUMB_QUALITY));
     };
     img.src = dataUrl;
   });

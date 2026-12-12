@@ -3,9 +3,13 @@ import {
   ChevronDown,
   ChevronUp,
   Droplet,
+  Feather,
+  Layers,
+  MoreHorizontal,
   Paintbrush,
   Ruler,
   Sparkles,
+  Spline,
   Wind,
   type LucideIcon,
 } from 'lucide-react';
@@ -30,7 +34,26 @@ interface BrushPanelProps {
   onColorChange: (color: string) => void;
 }
 
-type BrushParameter = 'size' | 'opacity';
+type BrushParameter = 'size' | 'opacity' | 'feather' | 'flow' | 'spacing' | 'smoothing';
+
+interface ParameterDef {
+  id: BrushParameter;
+  label: string;
+  icon: LucideIcon;
+  min: number;
+  max: number;
+  unit: 'px' | '%';
+  hint: string;
+}
+
+const PARAMETERS: ParameterDef[] = [
+  { id: 'size', label: 'Size', icon: Ruler, min: 1, max: 100, unit: 'px', hint: 'Brush diameter' },
+  { id: 'opacity', label: 'Opacity', icon: Droplet, min: 0, max: 100, unit: '%', hint: 'Whole-stroke transparency' },
+  { id: 'feather', label: 'Feather', icon: Feather, min: 0, max: 100, unit: '%', hint: 'Edge softness' },
+  { id: 'flow', label: 'Flow', icon: Layers, min: 1, max: 100, unit: '%', hint: 'Paint buildup per dab' },
+  { id: 'spacing', label: 'Spacing', icon: MoreHorizontal, min: 1, max: 100, unit: '%', hint: 'Gap between dabs' },
+  { id: 'smoothing', label: 'Smoothing', icon: Spline, min: 0, max: 100, unit: '%', hint: 'Stabilizes hand jitter' },
+];
 
 const PRESETS: { id: BrushPreset; label: string; icon: LucideIcon; description: string }[] = [
   { id: 'standard', label: 'Paint', icon: Paintbrush, description: 'A clean, solid freehand stroke.' },
@@ -38,23 +61,27 @@ const PRESETS: { id: BrushPreset; label: string; icon: LucideIcon; description: 
   { id: 'airbrush', label: 'Airbrush', icon: Wind, description: 'A soft, feathered spray effect.' },
 ];
 
-function DockSlider({ label, value, min, unit, onChange }: {
-  label: string; value: number; min: number; unit: string; onChange: (value: number) => void;
+function StudioSlider({ def, value, onChange }: {
+  def: ParameterDef; value: number; onChange: (value: number) => void;
 }) {
   return (
-    <div className="space-y-1.5">
+    <div className="space-y-1.5" data-testid={`brush-slider-row-${def.id}`}>
       <div className="flex items-center justify-between">
-        <span className="text-[11px] text-muted-foreground">{label}</span>
-        <span className="font-mono text-[11px] text-primary">{value}{unit}</span>
+        <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+          <def.icon size={12} className="text-primary" aria-hidden="true" />
+          {def.label}
+        </span>
+        <span className="font-mono text-[11px] tabular-nums text-primary">{value}{def.unit}</span>
       </div>
       <Slider
-        min={min}
-        max={100}
+        min={def.min}
+        max={def.max}
         step={1}
         value={[value]}
         onValueChange={([next]) => onChange(next)}
         className="w-full"
-        aria-label={`Brush ${label.toLowerCase()}`}
+        aria-label={`Brush ${def.label.toLowerCase()}`}
+        data-testid={`brush-slider-${def.id}`}
       />
     </div>
   );
@@ -69,35 +96,44 @@ export default function BrushPanel({ open, onColorChange }: BrushPanelProps) {
   const { docked } = useDock();
   const expanded = expandedLocal || docked;
   const activePreset = PRESETS.find((preset) => preset.id === state.brushPreset) ?? PRESETS[0];
-  const ActivePresetIcon = activePreset.icon;
-  const parameterValue = activeParameter === 'size'
-    ? state.brushSize
-    : state.brushPreset === 'glow'
-      ? state.neonIntensity
-      : state.brushOpacity;
-  const parameterLabel = state.brushPreset === 'glow' ? 'Glow' : 'Opacity';
-  const ParameterIcon = activeParameter === 'size' ? Ruler : state.brushPreset === 'glow' ? Sparkles : Droplet;
 
-  if (!open) return null;
+  const values: Record<BrushParameter, number> = {
+    size: state.brushSize,
+    opacity: state.brushOpacity,
+    feather: state.brushFeather,
+    flow: state.brushFlow,
+    spacing: state.brushSpacing,
+    smoothing: state.brushSmoothing,
+  };
 
-  const setParameterValue = (value: number) => {
-    if (activeParameter === 'size') {
-      dispatch({ type: 'SET_BRUSH_SIZE', payload: value });
-    } else if (state.brushPreset === 'glow') {
-      dispatch({ type: 'SET_NEON_INTENSITY', payload: value });
-    } else {
-      dispatch({ type: 'SET_BRUSH_OPACITY', payload: value });
+  const setValue = (parameter: BrushParameter, payload: number) => {
+    switch (parameter) {
+      case 'size': dispatch({ type: 'SET_BRUSH_SIZE', payload }); break;
+      case 'opacity': dispatch({ type: 'SET_BRUSH_OPACITY', payload }); break;
+      case 'feather': dispatch({ type: 'SET_BRUSH_FEATHER', payload }); break;
+      case 'flow': dispatch({ type: 'SET_BRUSH_FLOW', payload }); break;
+      case 'spacing': dispatch({ type: 'SET_BRUSH_SPACING', payload }); break;
+      case 'smoothing': dispatch({ type: 'SET_BRUSH_SMOOTHING', payload }); break;
     }
   };
+
+  const activeDef = PARAMETERS.find((p) => p.id === activeParameter) ?? PARAMETERS[0];
+  const ActiveIcon = activeDef.icon;
+  const activeValue = values[activeDef.id];
+
+  if (!open) return null;
 
   return (
     <DockableTray
       floatingClassName="absolute bottom-full left-1/2 z-[9999] mb-2 w-[min(420px,calc(100vw-16px))] -translate-x-1/2"
       data-testid="brush-panel"
     >
+      {/* Brush Studio: expanded mobile drawer and the permanent desktop dock view. */}
       <div
         className={`overflow-hidden rounded-2xl transition-all duration-300 ease-in-out ${
-          expanded ? 'mb-2 max-h-[min(62vh,560px)] overflow-y-auto opacity-100' : 'pointer-events-none max-h-0 opacity-0'
+          expanded
+            ? `${docked ? '' : 'mb-2 '}max-h-[min(62vh,640px)] overflow-y-auto opacity-100`
+            : 'pointer-events-none max-h-0 opacity-0'
         }`}
         style={{
           background: '#11141A',
@@ -118,50 +154,33 @@ export default function BrushPanel({ open, onColorChange }: BrushPanelProps) {
             </div>
             <span className="text-[10px] text-muted-foreground">{activePreset.description}</span>
           </div>
-          {/* Dock inspector only: the mobile drawer keeps these on the compact strip. */}
-          {docked && (
-            <>
-              <div className="grid grid-cols-3 gap-2" role="group" aria-label="Brush type">
-                {PRESETS.map(({ id, label, icon: Icon }) => {
-                  const active = id === state.brushPreset;
-                  return (
-                    <button
-                      key={id}
-                      type="button"
-                      onClick={() => dispatch({ type: 'SET_BRUSH_PRESET', payload: id })}
-                      aria-pressed={active}
-                      className={`flex flex-col items-center gap-1 rounded-lg border px-2 py-2 text-[10px] font-medium transition-colors ${
-                        active
-                          ? 'border-primary/50 bg-primary/10 text-primary'
-                          : 'border-white/10 bg-white/[0.035] text-muted-foreground hover:border-primary/40 hover:bg-primary/10'
-                      }`}
-                      data-testid={`brush-preset-${id}`}
-                    >
-                      <Icon size={15} aria-hidden="true" />
-                      {label}
-                    </button>
-                  );
-                })}
-              </div>
-              <DockSlider
-                label="Size"
-                value={state.brushSize}
-                min={1}
-                unit="px"
-                onChange={(payload) => dispatch({ type: 'SET_BRUSH_SIZE', payload })}
-              />
-              <DockSlider
-                label={parameterLabel}
-                value={state.brushPreset === 'glow' ? state.neonIntensity : state.brushOpacity}
-                min={0}
-                unit="%"
-                onChange={(payload) => dispatch({
-                  type: state.brushPreset === 'glow' ? 'SET_NEON_INTENSITY' : 'SET_BRUSH_OPACITY',
-                  payload,
-                })}
-              />
-            </>
-          )}
+
+          <div className="space-y-1.5">
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Brush type</span>
+            <div className="grid grid-cols-3 gap-2" role="group" aria-label="Brush type">
+              {PRESETS.map(({ id, label, icon: Icon }) => {
+                const active = id === state.brushPreset;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => dispatch({ type: 'SET_BRUSH_PRESET', payload: id })}
+                    aria-pressed={active}
+                    className={`flex flex-col items-center gap-1 rounded-lg border px-2 py-2 text-[10px] font-medium transition-colors ${
+                      active
+                        ? 'border-primary/50 bg-primary/10 text-primary'
+                        : 'border-white/10 bg-white/[0.035] text-muted-foreground hover:border-primary/40 hover:bg-primary/10'
+                    }`}
+                    data-testid={`brush-preset-${id}`}
+                  >
+                    <Icon size={15} aria-hidden="true" />
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
             <div className="mb-2 flex items-center justify-between">
               <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Brush color</span>
@@ -169,132 +188,95 @@ export default function BrushPanel({ open, onColorChange }: BrushPanelProps) {
             </div>
             <ColorPicker value={state.brushColor} onChange={onColorChange} />
           </div>
+
+          <div className="space-y-3 rounded-xl border border-white/10 bg-[#161B22] p-3" data-testid="brush-parameter-list">
+            {PARAMETERS.map((def) => (
+              <StudioSlider
+                key={def.id}
+                def={def}
+                value={values[def.id]}
+                onChange={(next) => setValue(def.id, next)}
+              />
+            ))}
+          </div>
         </div>
       </div>
 
-      <div
-        className="flex h-12 w-full items-center gap-2 rounded-2xl border border-primary/30 bg-[#11141A] px-2 shadow-[0_4px_24px_rgba(0,0,0,0.55),0_0_18px_rgba(0,245,255,0.08)]"
-        data-testid="brush-compact-pill"
-      >
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button
-              type="button"
-              className="flex h-8 w-12 max-w-[48px] shrink-0 items-center justify-center gap-0.5 rounded-lg border border-white/10 bg-white/[0.04] px-1.5 text-primary transition-colors hover:bg-primary/10"
-              aria-label={`Brush type: ${activePreset.label}`}
-              title={activePreset.label}
-              data-testid="brush-preset-selector"
-            >
-              <ActivePresetIcon size={16} className="shrink-0" aria-hidden="true" />
-              <ChevronDown size={11} className="shrink-0" aria-hidden="true" />
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" sideOffset={8} className="w-44 border-cyan-400/20 bg-[#11141A] text-foreground">
-            <DropdownMenuLabel className="text-[10px] uppercase tracking-wider text-cyan-300">Brush type</DropdownMenuLabel>
-            <DropdownMenuSeparator />
-            <DropdownMenuRadioGroup
-              value={state.brushPreset}
-              onValueChange={(value) => dispatch({ type: 'SET_BRUSH_PRESET', payload: value as BrushPreset })}
-            >
-              {PRESETS.map((preset) => {
-                const PresetIcon = preset.icon;
-                const isActive = preset.id === state.brushPreset;
-                return (
-                  <DropdownMenuRadioItem
-                    key={preset.id}
-                    value={preset.id}
-                    className="gap-2 text-xs data-[state=checked]:text-primary"
-                  >
-                    <PresetIcon
-                      size={16}
-                      className={`shrink-0 ${isActive ? 'text-primary' : 'text-muted-foreground'}`}
-                      aria-hidden="true"
-                    />
-                    <span>{preset.label}</span>
-                  </DropdownMenuRadioItem>
-                );
-              })}
-            </DropdownMenuRadioGroup>
-          </DropdownMenuContent>
-        </DropdownMenu>
+      {/* Small panel: one parameter dropdown, wide slider, value, chevron (matches 3D).
+          The dock already shows every control, so the capsule is mobile-only. */}
+      {!docked && (
+        <div
+          className="flex w-full items-center gap-2 rounded-2xl border px-2.5 py-2.5"
+          style={{ background: '#11141A', borderColor: 'rgba(0,245,255,0.3)', boxShadow: '0 4px 24px rgba(0,0,0,0.55), 0 0 18px rgba(0,245,255,0.08)' }}
+          data-testid="brush-compact-pill"
+        >
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                className="flex h-8 w-12 max-w-[48px] shrink-0 items-center justify-center gap-0.5 rounded-lg border border-white/10 bg-white/[0.04] px-1.5 text-primary transition-colors hover:bg-primary/10"
+                aria-label={`Brush parameter: ${activeDef.label}`}
+                title={activeDef.label}
+                data-testid="brush-parameter-selector"
+              >
+                <ActiveIcon size={14} aria-hidden="true" />
+                <ChevronDown size={11} className="shrink-0" aria-hidden="true" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" sideOffset={8} className="w-52 border-cyan-400/20 bg-[#11141A] text-foreground">
+              <DropdownMenuLabel className="text-[10px] uppercase tracking-wider text-cyan-300">Brush parameter</DropdownMenuLabel>
+              <DropdownMenuSeparator />
+              <DropdownMenuRadioGroup
+                value={activeParameter}
+                onValueChange={(value) => setActiveParameter(value as BrushParameter)}
+              >
+                {PARAMETERS.map((def) => {
+                  const Icon = def.icon;
+                  return (
+                    <DropdownMenuRadioItem key={def.id} value={def.id} className="gap-2 text-xs data-[state=checked]:text-primary">
+                      <Icon size={14} className="text-primary" />
+                      <span>{def.label}</span>
+                      <span className="ml-auto font-mono text-[10px] text-muted-foreground">
+                        {values[def.id]}{def.unit}
+                      </span>
+                    </DropdownMenuRadioItem>
+                  );
+                })}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
 
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button
-              type="button"
-              className="flex h-8 w-12 max-w-[48px] shrink-0 items-center justify-center gap-0.5 rounded-lg border border-white/10 bg-white/[0.04] px-1.5 text-primary transition-colors hover:bg-primary/10"
-              aria-label={`Brush parameter: ${activeParameter === 'size' ? 'Size' : 'Opacity or glow'}`}
-              title={activeParameter === 'size' ? 'Size' : 'Opacity / Glow'}
-              data-testid="brush-parameter-selector"
-            >
-              <ParameterIcon size={15} aria-hidden="true" />
-              <ChevronDown size={11} className="shrink-0" aria-hidden="true" />
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" sideOffset={8} className="w-48 border-cyan-400/20 bg-[#11141A] text-foreground">
-            <DropdownMenuLabel className="text-[10px] uppercase tracking-wider text-cyan-300">Brush parameter</DropdownMenuLabel>
-            <DropdownMenuSeparator />
-            <DropdownMenuRadioGroup
-              value={activeParameter}
-              onValueChange={(value) => setActiveParameter(value as BrushParameter)}
-            >
-              <DropdownMenuRadioItem value="size" className="gap-2 text-xs">
-                <Ruler size={14} className="text-primary" />
-                <span>Size</span>
-                <span className="ml-auto font-mono text-[10px] text-muted-foreground">1–100 px</span>
-              </DropdownMenuRadioItem>
-              <DropdownMenuRadioItem value="opacity" className="gap-2 text-xs">
-                {state.brushPreset === 'glow'
-                  ? <Sparkles size={14} className="text-primary" />
-                  : <Droplet size={14} className="text-primary" />}
-                <span>Opacity / Glow</span>
-                <span className="ml-auto font-mono text-[10px] text-muted-foreground">0–100%</span>
-              </DropdownMenuRadioItem>
-            </DropdownMenuRadioGroup>
-          </DropdownMenuContent>
-        </DropdownMenu>
-
-        <div className="min-w-[48px] flex-1 px-1">
-          <Slider
-            min={activeParameter === 'size' ? 1 : 0}
-            max={100}
-            step={1}
-            value={[parameterValue]}
-            onValueChange={([value]) => setParameterValue(value)}
-            aria-label={activeParameter === 'size' ? 'Brush size in pixels' : `Brush ${parameterLabel.toLowerCase()} percentage`}
-            className="w-full"
-            data-testid="brush-parameter-slider"
-          />
+          <div className="min-w-0 w-full flex-1">
+            <Slider
+              min={activeDef.min}
+              max={activeDef.max}
+              step={1}
+              value={[activeValue]}
+              onValueChange={([value]) => setValue(activeDef.id, value)}
+              aria-label={`Brush ${activeDef.label.toLowerCase()}`}
+              className="w-full"
+              data-testid="brush-parameter-slider"
+            />
+          </div>
+          <span
+            className="min-w-[42px] shrink-0 text-right font-mono text-[10px] tabular-nums text-primary"
+            data-testid="brush-parameter-value"
+          >
+            {activeValue}{activeDef.unit}
+          </span>
+          <button
+            type="button"
+            onClick={() => setExpanded((value) => !value)}
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-primary transition-colors hover:bg-primary/10"
+            data-dock-toggle="true"
+            aria-label={expanded ? 'Collapse Brush Studio drawer' : 'Expand Brush Studio drawer'}
+            aria-expanded={expanded}
+            data-testid="brush-studio-toggle"
+          >
+            {expanded ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
+          </button>
         </div>
-        <span
-          className="min-w-[44px] shrink-0 text-right font-mono text-[10px] tabular-nums text-primary"
-          data-testid="brush-parameter-value"
-        >
-          {activeParameter === 'size' ? `${parameterValue}px` : `${parameterValue}%`}
-        </span>
-        <button
-          type="button"
-          onClick={() => setExpanded(true)}
-          className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-white/10 bg-white/[0.04] transition-colors hover:border-primary/40 hover:bg-primary/10"
-          style={{ backgroundColor: state.brushColor }}
-          aria-label="Open Brush Studio color controls"
-          title="Brush color"
-          data-testid="brush-color-shortcut"
-        >
-          <span className="sr-only">Open Brush Studio color controls</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setExpanded((value) => !value)}
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-primary transition-colors hover:bg-primary/10"
-          data-dock-toggle="true"
-          aria-label={expanded ? 'Collapse Brush Studio drawer' : 'Expand Brush Studio drawer'}
-          aria-expanded={expanded}
-          data-testid="brush-studio-toggle"
-        >
-          {expanded ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
-        </button>
-      </div>
+      )}
     </DockableTray>
   );
 }

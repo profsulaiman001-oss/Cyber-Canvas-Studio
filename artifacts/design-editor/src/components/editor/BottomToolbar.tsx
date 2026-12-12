@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  MousePointer2, Plus, Layers, SlidersHorizontal,
+  MousePointer2, Plus, Layers,
   PenTool, X, Paintbrush, Palette, Spline, Type, Layers2, SlidersVertical, Move,
   PenLine, Layers3, Box, GitBranch, Hand, ZoomIn, Crop, ImagePlus, CaseSensitive,
   Droplet, SquareRoundCorner, Maximize2, Grip, Eraser, Scissors,
@@ -347,13 +347,6 @@ export default function BottomToolbar({
       action: () => dispatch({ type: 'TOGGLE_PANEL', payload: 'adjust' }),
       disabled: !hasSelection,
       accent: '#00F5FF',
-    },
-    {
-      id: 'properties',
-      icon: <SlidersHorizontal size={22} />,
-      label: 'Style',
-      action: () => dispatch({ type: 'TOGGLE_PANEL', payload: 'properties' }),
-      disabled: !hasSelection,
     },
     {
       id: 'shapeModifiers',

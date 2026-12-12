@@ -1,84 +1,188 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Sheet, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import { Sheet } from '@/components/ui/sheet';
 import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
-import { Separator } from '@/components/ui/separator';
-import { Trash2, Copy } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import {
+  Check,
+  ChevronDown,
+  Copy,
+  Droplet,
+  Image as ImageIcon,
+  SlidersHorizontal,
+  SquareRoundCorner,
+  Trash2,
+  X,
+  Zap,
+} from 'lucide-react';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { useEditor } from '@/store/editorStore';
 import { CanvasController } from '@/hooks/useFabricCanvas';
+import { useIsDesktop } from '@/hooks/useIsDesktop';
 import { FabricObject } from 'fabric';
 import ColorPicker from './ColorPicker';
 import { ResponsiveDrawerWrapper } from './ResponsiveDrawerWrapper';
-import { getCornerRadiusForTarget, uniformCornerRadii } from '@/lib/radiusUtils';
-import type { CornerRadiusValues } from '@/types/canvas';
+import type { CornerRadiusTarget } from '@/lib/radiusUtils';
+
+/**
+ * Desktop-only "Style Studio" (Style & Fill) panel, docked in the right dock.
+ *
+ * Opacity and Corner Radius are NOT re-implemented here: DesignEditor owns the
+ * exact handlers the mobile Opacity / Radius trays use (fill-vs-object opacity
+ * routing, live radius clamping, `controller.commitChange()` for Undo/Redo) and
+ * passes them in through `appearance`.
+ */
+export interface StyleAppearanceControls {
+  /** Fill / object opacity, whole percentage 0–100. */
+  opacity: number;
+  onOpacityChange: (value: number) => void;
+  /** True when the selection supports Corner Radius (rectangles). */
+  radiusAvailable: boolean;
+  cornerRadius: number;
+  cornerRadiusMax: number;
+  radiusTarget: CornerRadiusTarget;
+  onRadiusTargetChange: (target: CornerRadiusTarget) => void;
+  onCornerRadiusChange: (value: number) => void;
+  /** Switch on/off, restoring the last non-zero radius when turned back on. */
+  onCornerRadiusToggle: (enabled: boolean) => void;
+}
 
 interface PropertiesPanelProps {
   controller: CanvasController;
-  onCrop?: () => void;
+  appearance: StyleAppearanceControls;
 }
 
-function ColorField({ label, value, onChange, testId }: {
+const CARD_BG = '#161B22';
+const RADIUS_TARGETS: Array<{ value: CornerRadiusTarget; label: string }> = [
+  { value: 'all', label: 'All corners' },
+  { value: 'top-left', label: 'Top left' },
+  { value: 'top-right', label: 'Top right' },
+  { value: 'bottom-left', label: 'Bottom left' },
+  { value: 'bottom-right', label: 'Bottom right' },
+];
+
+/** Surface used for every section of the studio. */
+function StudioCard({ children, testId }: { children: React.ReactNode; testId?: string }) {
+  return (
+    <section
+      className="space-y-3 rounded-xl border border-white/10 p-3"
+      style={{ background: CARD_BG }}
+      data-testid={testId}
+    >
+      {children}
+    </section>
+  );
+}
+
+function SectionTitle({ icon, children }: { icon: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <div className="flex items-center gap-2 text-primary">
+      <span className="flex-shrink-0" aria-hidden="true">{icon}</span>
+      <h3 className="text-[11px] font-semibold">{children}</h3>
+    </div>
+  );
+}
+
+/** Label left, live cyan readout right, full-width slider underneath. */
+function StudioSlider({ label, labelNode, value, min, max, step = 1, unit = '', onChange, testId, disabled }: {
+  label: string;
+  labelNode?: React.ReactNode;
+  value: number;
+  min: number;
+  max: number;
+  step?: number;
+  unit?: string;
+  onChange: (value: number) => void;
+  testId: string;
+  disabled?: boolean;
+}) {
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between gap-2">
+        {labelNode ?? <Label className="text-[11px] text-muted-foreground">{label}</Label>}
+        <span
+          className="min-w-[42px] shrink-0 text-right font-mono text-[11px] tabular-nums text-primary"
+          data-testid={`${testId}-value`}
+        >
+          {Math.round(value * 100) / 100}{unit}
+        </span>
+      </div>
+      <Slider
+        min={min}
+        max={max}
+        step={step}
+        value={[Math.min(Math.max(value, min), max)]}
+        onValueChange={([next]) => onChange(next)}
+        disabled={disabled}
+        className="w-full"
+        aria-label={label}
+        data-testid={testId}
+      />
+    </div>
+  );
+}
+
+function NumField({ label, value, min, onChange, unit, testId }: {
+  label: string; value: number; min?: number; onChange: (v: number) => void; unit?: string; testId: string;
+}) {
+  return (
+    <label className="block space-y-1.5">
+      <span className="block text-[11px] text-muted-foreground">{label}</span>
+      <span className="flex h-8 items-center gap-1 rounded-lg border border-white/10 bg-[#0d1117] px-2 focus-within:border-primary">
+        <input
+          type="number"
+          value={value}
+          min={min}
+          onChange={(e) => onChange(parseInt(e.target.value) || 0)}
+          className="w-full bg-transparent font-mono text-[11px] tabular-nums text-foreground focus:outline-none"
+          data-testid={testId}
+        />
+        {unit && <span className="text-[10px] text-muted-foreground">{unit}</span>}
+      </span>
+    </label>
+  );
+}
+
+function ColorRow({ label, value, onChange, testId }: {
   label: string; value: string; onChange: (v: string) => void; testId: string;
 }) {
   const [open, setOpen] = useState(false);
   return (
     <div>
       <button
-        className="flex items-center justify-between w-full py-0.5"
+        type="button"
+        className="flex w-full min-w-0 items-center justify-between rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        aria-label={`Choose ${label.toLowerCase()}`}
         data-testid={testId}
       >
-        <Label className="text-xs text-muted-foreground cursor-pointer pointer-events-none">{label}</Label>
-        <div className="flex items-center gap-2">
-          <div className="w-6 h-6 rounded border border-border flex-shrink-0" style={{ background: value }} />
-          <span className="text-xs font-mono text-muted-foreground w-16 text-left">{value.toUpperCase()}</span>
-        </div>
+        <Label className="pointer-events-none text-[11px] text-muted-foreground">{label}</Label>
+        <span className="flex items-center gap-2">
+          <span className="h-5 w-5 rounded-md border border-white/20" style={{ background: value }} aria-hidden="true" />
+          <span className="font-mono text-[10px] text-muted-foreground">{value.toUpperCase()}</span>
+        </span>
       </button>
-      {open && <div className="mt-2 mb-1"><ColorPicker value={value} onChange={onChange} /></div>}
-    </div>
-  );
-}
-
-function SliderRow({ label, value, min, max, step = 1, onChange, unit = '' }: {
-  label: string; value: number; min: number; max: number; step?: number; onChange: (v: number) => void; unit?: string;
-}) {
-  return (
-    <div className="space-y-1">
-      <div className="flex justify-between">
-        <Label className="text-xs text-muted-foreground">{label}</Label>
-        <span className="text-xs text-muted-foreground">{Math.round(value * 100) / 100}{unit}</span>
-      </div>
-      <Slider min={min} max={max} step={step} value={[value]} onValueChange={([v]) => onChange(v)} className="w-full" />
-    </div>
-  );
-}
-
-function NumInput({ label, value, min, max, onChange, unit = '' }: {
-  label: string; value: number; min?: number; max?: number; onChange: (v: number) => void; unit?: string;
-}) {
-  return (
-    <div className="space-y-1">
-      <Label className="text-xs text-muted-foreground">{label}</Label>
-      <div className="flex items-center gap-1">
-        <input
-          type="number" value={value} min={min} max={max}
-          onChange={(e) => onChange(parseInt(e.target.value) || 0)}
-          className="w-full h-7 bg-transparent border border-border rounded px-2 text-xs text-foreground focus:outline-none focus:border-primary"
-        />
-        {unit && <span className="text-xs text-muted-foreground">{unit}</span>}
+      <div className={`overflow-hidden transition-all duration-300 ease-in-out ${open ? 'mt-2 max-h-72 opacity-100' : 'max-h-0 opacity-0'}`}>
+        {open && <ColorPicker value={value} onChange={onChange} />}
       </div>
     </div>
   );
 }
 
-function SectionLabel({ children }: { children: React.ReactNode }) {
-  return <p className="text-xs font-semibold text-primary uppercase tracking-wider pt-1">{children}</p>;
-}
+const iconButton =
+  'flex h-7 w-7 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-muted-foreground transition-colors hover:bg-white/10 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
-export default function PropertiesPanel({ controller, onCrop }: PropertiesPanelProps) {
+export default function PropertiesPanel({ controller, appearance }: PropertiesPanelProps) {
   const { state, dispatch } = useEditor();
+  const isDesktop = useIsDesktop();
   const isOpen = state.activePanel === 'properties';
   const obj = controller.selectedObject;
 
@@ -91,11 +195,6 @@ export default function PropertiesPanel({ controller, onCrop }: PropertiesPanelP
   const [gradStop1, setGradStop1] = useState('#00F5FF');
   const [gradStop2, setGradStop2] = useState('#0066FF');
 
-  /* rx stores the *visual* corner radius (in canvas pixels after scale) */
-  const [rx, setRx] = useState(0);
-  const [skewX, setSkewX] = useState(0);
-  const [skewY, setSkewY] = useState(0);
-
   const [glowEnabled, setGlowEnabled] = useState(false);
   const [glowColor, setGlowColor] = useState('#00F5FF');
   const [glowIntensity, setGlowIntensity] = useState(20);
@@ -103,9 +202,14 @@ export default function PropertiesPanel({ controller, onCrop }: PropertiesPanelP
   const fillImageRef = useRef<HTMLInputElement>(null);
 
   const isText = obj?.type === 'i-text' || obj?.type === 'text' || obj?.type === 'textbox';
-  const isRect = obj?.type === 'rect';
   const isImage = obj?.type === 'image';
   const isShape = !isText && !isImage;
+
+  // The Style panel no longer exists on mobile. If the viewport shrinks while it
+  // is open (rotation / window resize), close it instead of leaving a stale tray.
+  useEffect(() => {
+    if (!isDesktop && isOpen) dispatch({ type: 'CLOSE_PANEL' });
+  }, [isDesktop, isOpen, dispatch]);
 
   const syncFromObject = useCallback(() => {
     if (!obj) return;
@@ -135,22 +239,7 @@ export default function PropertiesPanel({ controller, onCrop }: PropertiesPanelP
     } else {
       setGlowEnabled(false);
     }
-
-    if (isRect) {
-      const rect = o as typeof o & { rx?: number; cornerRadii?: CornerRadiusValues };
-      if (rect.cornerRadii) {
-        setRx(getCornerRadiusForTarget(rect.cornerRadii, 'all'));
-      } else {
-        // Convert legacy rx (unscaled object space) into the displayed radius.
-        const rawRx = typeof rect.rx === 'number' ? rect.rx : 0;
-        const scaleX = typeof rect.scaleX === 'number' ? Math.abs(rect.scaleX) : 1;
-        setRx(Math.round(rawRx * scaleX));
-      }
-    }
-
-    setSkewX(typeof o.skewX === 'number' ? o.skewX : 0);
-    setSkewY(typeof o.skewY === 'number' ? o.skewY : 0);
-  }, [obj, isRect]);
+  }, [obj]);
 
   useEffect(() => { syncFromObject(); }, [syncFromObject]);
 
@@ -188,167 +277,223 @@ export default function PropertiesPanel({ controller, onCrop }: PropertiesPanelP
     controller.applyGradientFill(obj, mode, [{ offset: 0, color: s1 }, { offset: 1, color: s2 }]);
   }, [obj, controller]);
 
-  /**
-   * Corner radius normalization:
-   * The slider value `v` represents the desired *visual* radius in canvas pixels.
-   * Fabric.js applies rx/ry to the unscaled object dimensions, so we must
-   * compensate: rx_stored = v / scaleX, ry_stored = v / scaleY.
-   * This guarantees perfectly concentric, uniform corners on any aspect ratio.
-   */
-  const applyRx = useCallback((v: number) => {
-    if (!obj) return;
-    setRx(v);
-    const scaleX = (obj.scaleX ?? 1) || 1;
-    const scaleY = (obj.scaleY ?? 1) || 1;
-    const rxVal = v / scaleX;
-    const ryVal = v / scaleY;
-    apply({ rx: rxVal, ry: ryVal, cornerRadii: uniformCornerRadii(v) });
-  }, [obj, apply]);
-
   const applyGlowEffect = useCallback((en: boolean, color: string, intensity: number) => {
     controller.applyGlow(obj, en ? { enabled: true, color, intensity } : null);
     controller.commitChange();
   }, [obj, controller]);
 
-  const applySkewX = (v: number) => { setSkewX(v); apply({ skewX: v }); };
-  const applySkewY = (v: number) => { setSkewY(v); apply({ skewY: v }); };
+  // Mobile never shows the Style panel; desktop waits for the dock host.
+  if (!obj || !isDesktop) return null;
 
-  if (!obj) return null;
-
-  /* Dynamic corner radius max = half of the smaller visual dimension */
-  const rxMax = Math.max(4, Math.min(Math.round(objWidth / 2), Math.round(objHeight / 2)));
+  const {
+    opacity, onOpacityChange, radiusAvailable, cornerRadius, cornerRadiusMax,
+    radiusTarget, onRadiusTargetChange, onCornerRadiusChange, onCornerRadiusToggle,
+  } = appearance;
+  const radiusTargetLabel = RADIUS_TARGETS.find((t) => t.value === radiusTarget)?.label ?? 'All corners';
 
   return (
     <Sheet open={isOpen} onOpenChange={(open) => !open && dispatch({ type: 'CLOSE_PANEL' })}>
       <ResponsiveDrawerWrapper
-        className="rounded-t-2xl p-0"
-        style={{ maxHeight: '80vh', background: '#11141A', border: 'none', overflowY: 'auto' }}
+        className="p-3"
+        style={{ background: 'transparent', border: 'none' }}
+        showCloseButton={false}
         data-testid="properties-panel"
       >
-        <SheetHeader className="px-4 pt-4 pb-2">
-          <div className="flex items-center justify-between" style={{ paddingRight: '2.75rem' }}>
-            <SheetTitle className="text-sm font-semibold">Style &amp; Fill</SheetTitle>
-            <div className="flex gap-1.5 flex-shrink-0">
-              <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => controller.duplicateSelected()} data-testid="button-duplicate">
-                <Copy size={13} />
-              </Button>
-              <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => controller.deleteSelected()} data-testid="button-delete-selected">
-                <Trash2 size={13} />
-              </Button>
-            </div>
-          </div>
-        </SheetHeader>
-
-        <div className="px-4 space-y-4" style={{ paddingBottom: 'max(24px, env(safe-area-inset-bottom))' }}>
-
-          {/* ── Transform ── */}
-          <SectionLabel>Transform</SectionLabel>
-          <div className="grid grid-cols-3 gap-2">
-            <NumInput label="W (px)" value={objWidth} min={0} onChange={applyWidth} />
-            <NumInput label="H (px)" value={objHeight} min={0} onChange={applyHeight} />
-            <NumInput label="Angle °" value={rotation} min={-180} max={360} onChange={applyRotation} />
-          </div>
-          <SliderRow label="Rotation" value={rotation} min={0} max={360} onChange={applyRotation} unit="°" />
-
-          {/* ── Fill ── */}
-          <Separator />
-          <SectionLabel>Fill</SectionLabel>
-          <div className="flex gap-1">
-            {(['solid', 'linear', 'radial'] as const).map((mode) => (
-              <button key={mode} onClick={() => {
-                setFillMode(mode);
-                if (mode === 'solid') applyFill(fill);
-                else applyGradFill(mode, gradStop1, gradStop2);
-              }}
-                className="flex-1 py-1.5 rounded-lg text-xs capitalize transition-all"
-                style={{
-                  background: fillMode === mode ? 'rgba(0,245,255,0.15)' : 'rgba(255,255,255,0.04)',
-                  color: fillMode === mode ? '#00F5FF' : '#9ca3af',
-                  border: `1px solid ${fillMode === mode ? '#00F5FF' : 'transparent'}`,
-                }}
-              >
-                {mode}
-              </button>
-            ))}
-          </div>
-
-          {fillMode === 'solid'
-            ? <ColorField label="Fill" value={fill} onChange={applyFill} testId="color-fill" />
-            : (
-              <div className="space-y-2 pl-2 border-l border-border">
-                <ColorField label="Color 1" value={gradStop1}
-                  onChange={(v) => { setGradStop1(v); applyGradFill(fillMode, v, gradStop2); }}
-                  testId="color-grad1" />
-                <ColorField label="Color 2" value={gradStop2}
-                  onChange={(v) => { setGradStop2(v); applyGradFill(fillMode, gradStop1, v); }}
-                  testId="color-grad2" />
+        <div
+          className="overflow-hidden rounded-2xl"
+          style={{
+            background: '#11141A',
+            border: '1px solid rgba(0,245,255,0.25)',
+            boxShadow: '0 -8px 30px rgba(0,0,0,0.45)',
+          }}
+          data-testid="style-studio"
+        >
+          <div className="space-y-3 px-4 pb-4 pt-3">
+            {/* ── Header ── */}
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <SlidersHorizontal size={14} className="text-primary" aria-hidden="true" />
+                <h2 className="text-xs font-semibold text-primary">Style Studio</h2>
               </div>
-            )}
-
-          {/* Opacity and Corner Radius are now in the Bottom Toolbar quick tray */}
-
-          {/* ── Image actions ── */}
-          {isImage && (
-            <>
-              <Separator />
-              <SectionLabel>Image</SectionLabel>
-            </>
-          )}
-
-          {onCrop && (
-            <>
-              {!isImage && <Separator />}
-              <Button variant="outline" size="sm" className="w-full h-8 text-xs" onClick={onCrop}>
-                ✂ {isImage ? 'Crop Image' : 'Crop Selection'}
-              </Button>
-            </>
-          )}
-
-          {/* ── Fill shape with image ── */}
-          {isShape && obj.type !== 'line' && (
-            <>
-              <Button variant="outline" size="sm" className="w-full h-8 text-xs" onClick={() => fillImageRef.current?.click()}>
-                🖼 Fill with Image
-              </Button>
-              <input
-                ref={fillImageRef} type="file" accept="image/*" className="hidden"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f && obj) controller.fillShapeWithImage(obj, f);
-                  e.target.value = '';
-                }}
-              />
-            </>
-          )}
-
-          {/* ── Glow / Neon ── */}
-          <Separator />
-          <div className="flex items-center justify-between">
-            <SectionLabel>Glow / Neon</SectionLabel>
-            <Switch checked={glowEnabled} onCheckedChange={(v) => {
-              setGlowEnabled(v);
-              applyGlowEffect(v, glowColor, glowIntensity);
-            }} />
-          </div>
-          {glowEnabled && (
-            <div className="space-y-3 pl-2 border-l border-border">
-              <ColorField label="Color" value={glowColor}
-                onChange={(v) => { setGlowColor(v); applyGlowEffect(true, v, glowIntensity); }}
-                testId="color-glow" />
-              <SliderRow label="Intensity" value={glowIntensity} min={1} max={60}
-                onChange={(v) => { setGlowIntensity(v); applyGlowEffect(true, glowColor, v); }} />
+              <div className="flex flex-shrink-0 items-center gap-1.5">
+                <button type="button" className={iconButton} onClick={() => controller.duplicateSelected()} aria-label="Duplicate layer" title="Duplicate" data-testid="button-duplicate">
+                  <Copy size={13} />
+                </button>
+                <button type="button" className={`${iconButton} hover:text-destructive`} onClick={() => controller.deleteSelected()} aria-label="Delete layer" title="Delete" data-testid="button-delete-selected">
+                  <Trash2 size={13} />
+                </button>
+                <button type="button" className={iconButton} onClick={() => dispatch({ type: 'CLOSE_PANEL' })} aria-label="Close Style panel" title="Close" data-testid="style-close">
+                  <X size={13} />
+                </button>
+              </div>
             </div>
-          )}
 
-          {/* ── Skew ── */}
-          <Separator />
-          <SectionLabel>Skew</SectionLabel>
-          <div className="space-y-3">
-            <SliderRow label="Skew X" value={skewX} min={-45} max={45} onChange={applySkewX} unit="°" />
-            <SliderRow label="Skew Y" value={skewY} min={-45} max={45} onChange={applySkewY} unit="°" />
+            {/* ── Transform ── */}
+            <StudioCard testId="style-transform">
+              <SectionTitle icon={<SlidersHorizontal size={13} />}>Transform</SectionTitle>
+              <div className="grid grid-cols-2 gap-2">
+                <NumField label="Width" value={objWidth} min={0} onChange={applyWidth} unit="px" testId="style-width" />
+                <NumField label="Height" value={objHeight} min={0} onChange={applyHeight} unit="px" testId="style-height" />
+              </div>
+              <StudioSlider label="Rotation" value={rotation} min={0} max={360} unit="°" onChange={applyRotation} testId="style-rotation" />
+            </StudioCard>
+
+            {/* ── Appearance: Opacity + Corner Radius (shared handlers) ── */}
+            <StudioCard testId="style-appearance">
+              <SectionTitle icon={<Droplet size={13} />}>Appearance</SectionTitle>
+              <StudioSlider label="Opacity" value={opacity} min={0} max={100} unit="%" onChange={onOpacityChange} testId="style-opacity" />
+
+              {radiusAvailable && (
+                <div className="space-y-3 border-t border-white/10 pt-3" data-testid="style-corner-radius">
+                  <div className="flex items-center justify-between rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2">
+                    <span className="flex items-center gap-2 text-[11px] text-foreground">
+                      <SquareRoundCorner size={14} className="text-primary" aria-hidden="true" />
+                      Corner radius
+                    </span>
+                    <Switch
+                      checked={cornerRadius > 0}
+                      onCheckedChange={onCornerRadiusToggle}
+                      aria-label="Toggle corner radius"
+                    />
+                  </div>
+                  <StudioSlider
+                    label={`${radiusTargetLabel} corner radius`}
+                    labelNode={
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <button
+                            type="button"
+                            className="-ml-1.5 flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            aria-label={`Choose radius corner, currently ${radiusTarget}`}
+                            data-testid="style-radius-target"
+                          >
+                            {radiusTargetLabel}
+                            <ChevronDown size={11} aria-hidden="true" />
+                          </button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="start" sideOffset={6} className="w-48 border-cyan-400/20 bg-[#11141A] text-foreground">
+                          <DropdownMenuLabel className="text-[10px] uppercase tracking-wider text-cyan-300">Radius corner</DropdownMenuLabel>
+                          <DropdownMenuSeparator className="bg-white/10" />
+                          {RADIUS_TARGETS.map(({ value, label }) => (
+                            <DropdownMenuItem
+                              key={value}
+                              onSelect={() => onRadiusTargetChange(value)}
+                              className={`gap-2 text-xs focus:bg-primary/10 focus:text-foreground ${radiusTarget === value ? 'text-primary' : 'text-foreground'}`}
+                            >
+                              <span>{label}</span>
+                              {radiusTarget === value && <Check size={12} className="ml-auto text-primary" aria-hidden="true" />}
+                            </DropdownMenuItem>
+                          ))}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    }
+                    value={cornerRadius}
+                    min={0}
+                    max={cornerRadiusMax}
+                    unit="px"
+                    onChange={onCornerRadiusChange}
+                    testId="style-radius"
+                  />
+                </div>
+              )}
+            </StudioCard>
+
+            {/* ── Fill ── */}
+            <StudioCard testId="style-fill">
+              <SectionTitle icon={<ImageIcon size={13} />}>Fill</SectionTitle>
+              <div className="grid grid-cols-3" role="group" aria-label="Fill type">
+                {(['solid', 'linear', 'radial'] as const).map((mode) => {
+                  const active = fillMode === mode;
+                  return (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => {
+                        setFillMode(mode);
+                        if (mode === 'solid') applyFill(fill);
+                        else applyGradFill(mode, gradStop1, gradStop2);
+                      }}
+                      className={`flex items-center gap-2 border-b-2 px-2 py-2.5 text-left text-[11px] font-semibold capitalize transition-colors ${
+                        active
+                          ? 'border-primary text-primary'
+                          : 'border-transparent text-muted-foreground hover:bg-white/[0.03] hover:text-foreground'
+                      }`}
+                      aria-pressed={active}
+                      data-testid={`style-fill-${mode}`}
+                    >
+                      <span>{mode}</span>
+                      <span className="ml-auto flex h-2 w-2 items-center justify-center" aria-hidden="true">
+                        {active && <span className="h-1.5 w-1.5 rounded-full bg-primary shadow-[0_0_7px_rgba(0,245,255,0.95)]" />}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {fillMode === 'solid' ? (
+                <ColorRow label="Fill color" value={fill} onChange={applyFill} testId="color-fill" />
+              ) : (
+                <div className="space-y-1">
+                  <ColorRow label="Color 1" value={gradStop1}
+                    onChange={(v) => { setGradStop1(v); applyGradFill(fillMode, v, gradStop2); }}
+                    testId="color-grad1" />
+                  <ColorRow label="Color 2" value={gradStop2}
+                    onChange={(v) => { setGradStop2(v); applyGradFill(fillMode, gradStop1, v); }}
+                    testId="color-grad2" />
+                </div>
+              )}
+
+              {isShape && obj.type !== 'line' && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => fillImageRef.current?.click()}
+                    className="flex h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] text-[11px] text-muted-foreground transition-colors hover:border-primary/40 hover:bg-primary/10 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    data-testid="style-fill-with-image"
+                  >
+                    <ImageIcon size={12} aria-hidden="true" />
+                    Fill with image
+                  </button>
+                  <input
+                    ref={fillImageRef} type="file" accept="image/*" className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f && obj) controller.fillShapeWithImage(obj, f);
+                      e.target.value = '';
+                    }}
+                  />
+                </>
+              )}
+            </StudioCard>
+
+            {/* ── Glow / Neon ── */}
+            <StudioCard testId="style-glow">
+              <div className="flex items-center justify-between rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2">
+                <span className="flex items-center gap-2 text-[11px] text-foreground">
+                  <Zap size={14} className="text-primary" aria-hidden="true" />
+                  Glow / Neon
+                </span>
+                <Switch
+                  checked={glowEnabled}
+                  onCheckedChange={(v) => {
+                    setGlowEnabled(v);
+                    applyGlowEffect(v, glowColor, glowIntensity);
+                  }}
+                  aria-label="Toggle glow"
+                />
+              </div>
+              {glowEnabled && (
+                <div className="space-y-3">
+                  <ColorRow label="Glow color" value={glowColor}
+                    onChange={(v) => { setGlowColor(v); applyGlowEffect(true, v, glowIntensity); }}
+                    testId="color-glow" />
+                  <StudioSlider label="Intensity" value={glowIntensity} min={1} max={60}
+                    onChange={(v) => { setGlowIntensity(v); applyGlowEffect(true, glowColor, v); }}
+                    testId="style-glow-intensity" />
+                </div>
+              )}
+            </StudioCard>
           </div>
-
-          <div className="h-2" />
         </div>
       </ResponsiveDrawerWrapper>
     </Sheet>

@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
-import { ChevronDown, ChevronUp, Type } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { ChevronDown, ChevronUp, Sparkles, Type } from 'lucide-react';
 import { Slider } from '@/components/ui/slider';
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
@@ -12,6 +13,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import type { TypographyParameter, TypographyStudioProps } from './TypographyStudio';
 import TypographyStudio from './TypographyStudio';
+import { NO_TEXT_EFFECT_ID, TEXT_EFFECT_CATEGORIES, TEXT_EFFECT_PRESETS } from '@/lib/textEffects';
 import { useDock } from '@/components/layout/DockContext';
 import DockableTray from '@/components/layout/DockableTray';
 
@@ -30,7 +32,24 @@ const PARAMETERS: ParameterConfig[] = [
   { key: 'letterSpacing', label: 'Letter Spacing', min: -50, max: 200, step: 1, unit: 'px' },
   { key: 'lineHeight', label: 'Line Height', min: 0.5, max: 4, step: 0.05, unit: '×', format: (value) => value.toFixed(2).replace(/0+$/, '').replace(/\.$/, '') },
   { key: 'wordSpacing', label: 'Word Spacing', min: -50, max: 200, step: 1, unit: 'px' },
+  // Range, label and unit of the curve control follow the active curve mode.
+  { key: 'curve', label: 'Curve', min: 0, max: 360, step: 1, unit: '°' },
 ];
+
+function getParameterConfig(key: TypographyParameter, curve: TypographyStudioProps['curve']): ParameterConfig {
+  const base = PARAMETERS.find((parameter) => parameter.key === key) || PARAMETERS[0];
+  if (key !== 'curve') return base;
+  if (curve.mode === 'circle') return { ...base, label: 'Curve · Radius', min: 50, max: 400, unit: '%' };
+  if (curve.mode === 'wave') return { ...base, label: 'Curve · Wave Height', min: 0, max: 150, unit: 'px' };
+  return { ...base, label: 'Curve · Bend' };
+}
+
+function readParameter(props: TypographyStudioProps, key: TypographyParameter): number {
+  if (key !== 'curve') return props[key];
+  if (props.curve.mode === 'circle') return props.curve.radius;
+  if (props.curve.mode === 'wave') return props.curve.amplitude;
+  return props.curve.bend;
+}
 
 export interface TypographyQuickStripProps extends TypographyStudioProps {
   defaultParameter?: TypographyParameter;
@@ -47,9 +66,10 @@ export default function TypographyQuickStrip(props: TypographyQuickStripProps) {
   // and the collapse chevron is hidden (see `data-dock-toggle` in index.css).
   const { docked } = useDock();
   const expanded = expandedLocal || docked;
-  const activeControl = PARAMETERS.find((parameter) => parameter.key === activeParameter) || PARAMETERS[0];
-  const [valueDraft, setValueDraft] = useState(formatValue(props[activeControl.key], activeControl));
-  const currentValue = props[activeControl.key];
+  // Memoised so the draft-sync effect below only runs when the control really changes.
+  const activeControl = useMemo(() => getParameterConfig(activeParameter, props.curve), [activeParameter, props.curve]);
+  const currentValue = readParameter(props, activeParameter);
+  const [valueDraft, setValueDraft] = useState(formatValue(currentValue, activeControl));
 
   useEffect(() => {
     setValueDraft(formatValue(currentValue, activeControl));
@@ -62,6 +82,14 @@ export default function TypographyQuickStrip(props: TypographyQuickStripProps) {
       case 'letterSpacing': props.onLetterSpacingChange(next); break;
       case 'lineHeight': props.onLineHeightChange(next); break;
       case 'wordSpacing': props.onWordSpacingChange(next); break;
+      case 'curve': {
+        // Moving the curve slider on straight text switches it to an Arc.
+        const mode = props.curve.mode === 'none' ? 'arc' : props.curve.mode;
+        if (mode === 'circle') props.onCurveChange({ mode, radius: next });
+        else if (mode === 'wave') props.onCurveChange({ mode, amplitude: next });
+        else props.onCurveChange({ mode, bend: next });
+        break;
+      }
     }
   };
 
@@ -101,10 +129,45 @@ export default function TypographyQuickStrip(props: TypographyQuickStripProps) {
             <DropdownMenuRadioGroup value={activeParameter} onValueChange={(value) => setActiveParameter(value as TypographyParameter)}>
               {PARAMETERS.map((parameter) => (
                 <DropdownMenuRadioItem key={parameter.key} value={parameter.key} className="min-h-10 text-xs data-[state=checked]:text-primary">
-                  {parameter.label}
+                  {getParameterConfig(parameter.key, props.curve).label}
                 </DropdownMenuRadioItem>
               ))}
             </DropdownMenuRadioGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
+
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              disabled={!props.hasTextSelection}
+              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border transition-colors hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-40 ${props.activeEffectId ? 'border-primary/60 bg-primary/10 text-primary' : 'border-white/10 bg-white/[0.04] text-primary'}`}
+              aria-label="Text effects"
+              title="Text effects"
+              data-testid="typography-effects-trigger"
+            >
+              <Sparkles size={15} aria-hidden="true" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" sideOffset={8} className="max-h-[60vh] w-60 overflow-y-auto border-cyan-400/20 bg-[#11141A] text-foreground">
+            <DropdownMenuItem onSelect={() => props.onApplyEffect(NO_TEXT_EFFECT_ID)} className="min-h-10 text-xs">
+              Reset / None
+            </DropdownMenuItem>
+            {TEXT_EFFECT_CATEGORIES.map((category) => (
+              <div key={category.id}>
+                <DropdownMenuSeparator />
+                <DropdownMenuLabel className="text-[10px] uppercase tracking-wider text-cyan-300">{category.label}</DropdownMenuLabel>
+                {TEXT_EFFECT_PRESETS.filter((preset) => preset.category === category.id).map((preset) => (
+                  <DropdownMenuItem
+                    key={preset.id}
+                    onSelect={() => props.onApplyEffect(preset.id)}
+                    className={`min-h-10 text-xs ${props.activeEffectId === preset.id ? 'text-primary' : ''}`}
+                  >
+                    {preset.label}
+                  </DropdownMenuItem>
+                ))}
+              </div>
+            ))}
           </DropdownMenuContent>
         </DropdownMenu>
 

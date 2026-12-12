@@ -177,6 +177,8 @@ const UNION_STYLE_KEYS = [
   'typographyNeon',
   'typographyTransform',
   'typographyOriginalText',
+  '_textCurve',
+  '_textEffect',
 ] as const;
 
 function hasUniformUnionStyle(objs: FabricObject[]): boolean {
@@ -245,6 +247,8 @@ function copyEditorEffects(source: FabricObject, target: FabricObject) {
     'typographyNeon',
     'typographyTransform',
     'typographyOriginalText',
+    '_textCurve',
+    '_textEffect',
   ];
   const sourceRecord = source as FabricObject & Record<string, unknown>;
   const targetRecord = target as FabricObject & Record<string, unknown>;

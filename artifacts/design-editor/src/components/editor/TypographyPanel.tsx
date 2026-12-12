@@ -2,7 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { IText } from 'fabric';
 import type { CanvasController } from '@/hooks/useFabricCanvas';
 import { useEditor } from '@/store/editorStore';
-import type { CanvasTextProperties } from '@/types/canvas';
+import type { CanvasTextProperties, TextCurveConfig } from '@/types/canvas';
+import { DEFAULT_TEXT_CURVE, getTextCurve, setTextCurve } from '@/lib/curvedText';
+import { applyTextEffect, getAppliedTextEffectId } from '@/lib/textEffects';
 import { usePanelOutsideDismissal } from './usePanelOutsideDismissal';
 import TypographyQuickStrip from './TypographyQuickStrip';
 import type { TypographyTransform } from './TypographyStudio';
@@ -49,6 +51,8 @@ export default function TypographyPanel({ controller }: TypographyPanelProps) {
   const [lineHeight, setLineHeight] = useState(DEFAULT_VALUES.lineHeight);
   const [wordSpacing, setWordSpacing] = useState(DEFAULT_VALUES.wordSpacing);
   const [textTransform, setTextTransform] = useState<TypographyTransform>('none');
+  const [curve, setCurve] = useState<TextCurveConfig>(DEFAULT_TEXT_CURVE);
+  const [activeEffectId, setActiveEffectId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!textObj) {
@@ -57,6 +61,8 @@ export default function TypographyPanel({ controller }: TypographyPanelProps) {
       setLineHeight(DEFAULT_VALUES.lineHeight);
       setWordSpacing(DEFAULT_VALUES.wordSpacing);
       setTextTransform('none');
+      setCurve(DEFAULT_TEXT_CURVE);
+      setActiveEffectId(null);
       return;
     }
 
@@ -66,6 +72,8 @@ export default function TypographyPanel({ controller }: TypographyPanelProps) {
     setLineHeight(Number(textObj.lineHeight) || DEFAULT_VALUES.lineHeight);
     setWordSpacing(Number(textObj.wordSpacing) || 0);
     setTextTransform(textObj.typographyTransform || 'none');
+    setCurve(getTextCurve(textObj));
+    setActiveEffectId(getAppliedTextEffectId(textObj));
   }, [textObj, state.activePanel]);
 
   usePanelOutsideDismissal({
@@ -80,9 +88,45 @@ export default function TypographyPanel({ controller }: TypographyPanelProps) {
     textObj.initDimensions();
     textObj.setCoords();
     textObj.dirty = true;
+    // Gradient fills are sized to the text box; rebuild them when spacing or
+    // size changes the box so Text Effect gradients keep covering the glyphs.
+    const gradient = (textObj as unknown as {
+      _gradientConfig?: {
+        type?: 'linear' | 'radial' | 'angular';
+        stops?: { offset: number; color: string }[];
+        radialRadius?: number | null;
+        angleDeg?: number;
+        origin?: { x: number; y: number };
+      };
+    })._gradientConfig;
+    if (gradient?.type && gradient.stops?.length) {
+      controller.applyGradientFill(
+        textObj,
+        gradient.type,
+        gradient.stops,
+        gradient.radialRadius ?? undefined,
+        gradient.angleDeg ?? 0,
+        gradient.origin ?? { x: 0.5, y: 0.5 },
+        false,
+      );
+    }
     controller.getCanvas()?.renderAll();
     controller.commitChange();
   }, [controller, textObj]);
+
+  const handleCurveChange = (patch: Partial<TextCurveConfig>) => {
+    if (!textObj) return;
+    const next = setTextCurve(textObj, patch);
+    setCurve(next);
+    controller.getCanvas()?.renderAll();
+    controller.commitChange();
+  };
+
+  const handleApplyEffect = (presetId: string) => {
+    if (!textObj) return;
+    if (!applyTextEffect(textObj, presetId, controller)) return;
+    setActiveEffectId(getAppliedTextEffectId(textObj));
+  };
 
   const handleFontSizeChange = (value: number) => {
     const next = clamp(value, 8, 300);
@@ -136,11 +180,15 @@ export default function TypographyPanel({ controller }: TypographyPanelProps) {
         lineHeight={lineHeight}
         wordSpacing={wordSpacing}
         textTransform={textTransform}
+        curve={curve}
+        activeEffectId={activeEffectId}
         onFontSizeChange={handleFontSizeChange}
         onLetterSpacingChange={handleLetterSpacingChange}
         onLineHeightChange={handleLineHeightChange}
         onWordSpacingChange={handleWordSpacingChange}
         onTextTransformChange={handleTextTransformChange}
+        onCurveChange={handleCurveChange}
+        onApplyEffect={handleApplyEffect}
       />
     </div>
   );

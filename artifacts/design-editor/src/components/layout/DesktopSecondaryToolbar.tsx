@@ -173,40 +173,6 @@ function NumField({ label, value, min, max, disabled, onCommit, testId }: NumFie
   );
 }
 
-interface RangeFieldProps {
-  label: string;
-  value: number;
-  min: number;
-  max: number;
-  suffix?: string;
-  onChange: (value: number) => void;
-  testId: string;
-}
-
-function RangeField({ label, value, min, max, suffix, onChange, testId }: RangeFieldProps) {
-  return (
-    <label className="flex flex-shrink-0 items-center gap-1.5 text-[11px] font-medium text-[#8b95a5]">
-      <span>{label}</span>
-      <input
-        type="range"
-        min={min}
-        max={max}
-        step={1}
-        value={value}
-        data-testid={testId}
-        aria-label={label}
-        onChange={(event) => onChange(Number(event.target.value))}
-        className="h-1 w-20 cursor-pointer"
-        style={{ accentColor: ACCENT }}
-      />
-      <span className="w-9 text-right font-mono text-[11px] text-white">
-        {value}
-        {suffix}
-      </span>
-    </label>
-  );
-}
-
 /* ───────────────────────── toolbar ───────────────────────── */
 
 /**
@@ -319,28 +285,9 @@ export default function DesktopSecondaryToolbar({ controller }: DesktopSecondary
   /* ── context section (right side) ── */
   let context: ReactNode;
   if (brushActive) {
-    context = (
-      <>
-        <RangeField
-          label="Brush size"
-          value={state.brushSize}
-          min={1}
-          max={100}
-          suffix="px"
-          onChange={(value) => dispatch({ type: 'SET_BRUSH_SIZE', payload: value })}
-          testId="toolbar-brush-size"
-        />
-        <RangeField
-          label="Opacity"
-          value={state.brushOpacity}
-          min={0}
-          max={100}
-          suffix="%"
-          onChange={(value) => dispatch({ type: 'SET_BRUSH_OPACITY', payload: value })}
-          testId="toolbar-brush-opacity"
-        />
-      </>
-    );
+    // Brush controls (size, opacity, feather, flow, spacing, smoothing) live in
+    // the right dock's Brush panel, so the top bar shows no brush sliders.
+    context = null;
   } else if (hasSelection && activeObject) {
     context = (
       <>

@@ -21,6 +21,7 @@ import TextPanel from '@/components/editor/TextPanel';
 import ShapeModifiersPanel from '@/components/editor/ShapeModifiersPanel';
 import NudgePanel from '@/components/editor/NudgePanel';
 import AdjustPanel from '@/components/editor/AdjustPanel';
+import FiltersPanel from '@/components/editor/FiltersPanel';
 import ZoomPanel from '@/components/editor/ZoomPanel';
 import TransformPanel from '@/components/editor/TransformPanel';
 import PerspectivePanel from '@/components/editor/PerspectivePanel';
@@ -1377,6 +1378,7 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
           <ThreeDPanel controller={controller} />
           <TypographyPanel controller={controller} />
           <AdjustPanel controller={controller} />
+          <FiltersPanel controller={controller} />
           <TransformPanel controller={controller} />
           <PerspectiveErrorBoundary
             key={state.activePanel === 'perspective' ? 'perspective-open' : 'perspective-closed'}

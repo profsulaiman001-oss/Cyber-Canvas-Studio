@@ -1,5 +1,6 @@
 import { useCallback } from 'react';
 import localforage from 'localforage';
+import { THUMB_VERSION } from '@/lib/thumbnails';
 
 export interface Project {
   id: string;
@@ -9,6 +10,8 @@ export interface Project {
   canvasWidth: number;
   canvasHeight: number;
   updatedAt: number;
+  /** Resolution generation of `thumbnail`; older/missing values are re-rendered on Home. */
+  thumbVersion?: number;
 }
 
 const PROJECTS_KEY = 'spiexel_projects';
@@ -77,6 +80,7 @@ export function normalizeProject(raw: unknown): Project | null {
     canvasWidth: positive(raw.canvasWidth, 1080),
     canvasHeight: positive(raw.canvasHeight, 1080),
     updatedAt: typeof raw.updatedAt === 'number' && Number.isFinite(raw.updatedAt) ? raw.updatedAt : 0,
+    ...(typeof raw.thumbVersion === 'number' ? { thumbVersion: raw.thumbVersion } : {}),
   };
 }
 
@@ -145,6 +149,18 @@ export async function createProject(input: {
   return project;
 }
 
+/**
+ * Swap in a re-rendered thumbnail without touching name, content or `updatedAt`
+ * (so Recents order is unchanged). No-op if the project no longer exists.
+ */
+export async function updateProjectThumbnail(id: string, thumbnail: string): Promise<void> {
+  const projects = await getAll();
+  const idx = projects.findIndex((p) => p.id === id);
+  if (idx < 0) return;
+  projects[idx] = { ...projects[idx], thumbnail, thumbVersion: THUMB_VERSION };
+  await saveAll(projects);
+}
+
 /** Remove every saved project and the active-project pointer. */
 export async function clearAllProjects(): Promise<void> {
   await localforage.removeItem(PROJECTS_KEY);
@@ -208,6 +224,7 @@ export function useProjects() {
         canvasWidth,
         canvasHeight,
         updatedAt: Date.now(),
+        thumbVersion: THUMB_VERSION,
       };
       if (existing >= 0) {
         projects[existing] = project;

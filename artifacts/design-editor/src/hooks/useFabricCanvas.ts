@@ -25,6 +25,7 @@ import {
 import type { TPointerEvent } from 'fabric';
 import type { SelectionMode } from '@/store/editorStore';
 import '@/lib/fabricWordSpacing';
+import { installCurvedTextHook } from '@/lib/curvedText';
 import { StampBrush, type StampBrushOptions } from '@/lib/stampBrush';
 import {
   appendCornerRadiusPath,
@@ -537,6 +538,9 @@ const EXTRA_PROPS = [
   'typographyNeon',
   'typographyTransform',
   'typographyOriginalText',
+  // Text Effects & Typography Studio: curved/path text + applied preset id.
+  '_textCurve',
+  '_textEffect',
   '_gradientConfig',
   '_adjustmentBase',
   '_adjustments',
@@ -667,6 +671,8 @@ function visualSignature(obj: FabricObject): string {
     String(o.strokeWidth ?? ''),
     String(o.opacity ?? 1),
     String(o.text ?? ''),
+    JSON.stringify(o._textCurve ?? null),
+    String(o.charSpacing ?? ''),
     String(o._textureKey ?? ''),
     textureSignature(o._texture as ObjectTexture | undefined),
     imageSource,
@@ -902,11 +908,72 @@ function traceNativeObjectPath(ctx: CanvasRenderingContext2D, obj: FabricObject)
   appendNativeObjectPath(ctx, obj);
 }
 
+/**
+ * Glyph-accurate inner shadow for text. Text has no single native outline path
+ * (the geometry fallback below would shade the whole bounding box), so the
+ * shadow is derived from the pixels the text already drew into its private
+ * cache: invert that alpha, blur / offset the inverse, and composite it back
+ * with `source-atop` so it can only land on the glyphs. Because it reads the
+ * rendered alpha it also respects outer strokes and curved / path text.
+ */
+function drawAlphaInnerShadow(
+  ctx: CanvasRenderingContext2D,
+  cfg: { color: string; blur: number; offsetX: number; offsetY: number; opacity: number },
+) {
+  const source = ctx.canvas;
+  if (!source.width || !source.height) return;
+  const t = ctx.getTransform();
+  const scaleX = Math.hypot(t.a, t.b) || 1;
+  const scaleY = Math.hypot(t.c, t.d) || 1;
+  const blur = Math.max(0, cfg.blur) * ((scaleX + scaleY) / 2);
+  const offsetX = cfg.offsetX * scaleX;
+  const offsetY = cfg.offsetY * scaleY;
+  const pad = Math.ceil(blur * 2 + Math.abs(offsetX) + Math.abs(offsetY)) + 4;
+
+  const inverse = document.createElement('canvas');
+  inverse.width = source.width + pad * 2;
+  inverse.height = source.height + pad * 2;
+  const inverseCtx = inverse.getContext('2d');
+  if (!inverseCtx) return;
+  inverseCtx.fillStyle = cfg.color;
+  inverseCtx.fillRect(0, 0, inverse.width, inverse.height);
+  inverseCtx.globalCompositeOperation = 'destination-out';
+  inverseCtx.drawImage(source, pad, pad);
+
+  const shadowLayer = document.createElement('canvas');
+  shadowLayer.width = source.width;
+  shadowLayer.height = source.height;
+  const shadowCtx = shadowLayer.getContext('2d');
+  if (!shadowCtx) return;
+  // Draw the inverse far off-canvas and let its shadow offset bring only the
+  // blurred shadow back; canvas shadows blur identically in every WebView.
+  const far = source.width + pad + 16;
+  shadowCtx.globalAlpha = Math.max(0, Math.min(1, cfg.opacity / 100));
+  shadowCtx.shadowColor = cfg.color;
+  shadowCtx.shadowBlur = blur;
+  shadowCtx.shadowOffsetX = far + offsetX;
+  shadowCtx.shadowOffsetY = offsetY;
+  shadowCtx.drawImage(inverse, -pad - far, -pad);
+
+  ctx.save();
+  try {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = 'source-atop';
+    ctx.drawImage(shadowLayer, 0, 0);
+  } finally {
+    ctx.restore();
+  }
+}
+
 function drawInnerShadow(
   ctx: CanvasRenderingContext2D,
   obj: FabricObject,
   cfg: { color: string; blur: number; offsetX: number; offsetY: number; opacity: number },
 ) {
+  if (obj.type === 'i-text' || obj.type === 'text' || obj.type === 'textbox') {
+    drawAlphaInnerShadow(ctx, cfg);
+    return;
+  }
   const w = Math.max(1, obj.width ?? 100);
   const h = Math.max(1, obj.height ?? 100);
   const pad = Math.max(8, cfg.blur * 3 + Math.abs(cfg.offsetX) + Math.abs(cfg.offsetY));
@@ -1069,18 +1136,24 @@ function draw3DLayer(
   const o = obj as any;
   const origFill = o.fill;
   const origShadow = o.shadow;
-  const origSW = o.strokeWidth;
   const origStroke = o.stroke;
+  const origDash = o.strokeDashArray;
   // Disable Fabric's object cache so our fill mutation is actually used during render
   const origCaching = o.objectCaching;
-  const origDirty = o.dirty;
 
   o.fill = color;
   o.stroke = color;
   o.shadow = null;
-  o.strokeWidth = 0;
+  // Slabs keep the face's stroke width (as solid colour) so an outer stroke is
+  // extruded with the letters instead of leaving the body narrower than the
+  // face. Dashes would only punch holes in the extrusion.
+  o.strokeDashArray = null;
   o.objectCaching = false;
   o.dirty = true;
+  // Tells the inner-shadow / texture hook and shouldCache to stay out of the
+  // slab passes: those effects belong to the face only, and a private cache
+  // would otherwise be reused for every slab and for the face itself.
+  o.__spiexelSlabPass = true;
 
   // Each step = 2px offset so depth is visible on large shapes; paint farthest first
   const PX_PER_STEP = 2;
@@ -1123,6 +1196,7 @@ function draw3DLayer(
         ctx.globalCompositeOperation = 'source-over';
         ctx.globalAlpha = baseOpacity * (shadowDepth / 100) * 0.34;
         ctx.translate(Math.cos(ar) * totalDepth * 0.22, Math.sin(ar) * totalDepth * 0.22);
+        o.dirty = true;
         renderObject.call(obj, ctx);
       } finally {
         ctx.restore();
@@ -1172,6 +1246,7 @@ function draw3DLayer(
           ctx.scale(s, s);
           ctx.translate(-center.x, -center.y);
         }
+        o.dirty = true;
         renderObject.call(obj, ctx);
       } finally {
         ctx.restore();
@@ -1181,9 +1256,11 @@ function draw3DLayer(
     o.fill = origFill;
     o.stroke = origStroke;
     o.shadow = origShadow;
-    o.strokeWidth = origSW;
+    o.strokeDashArray = origDash;
     o.objectCaching = origCaching;
-    o.dirty = origDirty;
+    o.__spiexelSlabPass = false;
+    // The slab passes may have left a slab in the face's cache; rebuild it.
+    o.dirty = true;
   }
 }
 
@@ -1214,7 +1291,7 @@ function installInnerShadowRenderHook(obj: FabricObject) {
     context: Parameters<FabricObject['drawObject']>[2],
   ) {
     originalDrawObject.call(this, ctx, forClipping, context);
-    if (forClipping) return;
+    if (forClipping || (this as FabricObject & { __spiexelSlabPass?: boolean }).__spiexelSlabPass) return;
 
     const texture = (this as FabricObject & { _texture?: ObjectTexture | null })._texture;
     if (texture) drawTextureOverlay(ctx, this, texture);
@@ -1231,7 +1308,8 @@ function installInnerShadowRenderHook(obj: FabricObject) {
   obj.shouldCache = function (this: FabricObject) {
     const innerShadow = (this as FabricObject & { _innerShadow?: { enabled?: boolean } | null })._innerShadow;
     const texture = (this as FabricObject & { _texture?: ObjectTexture | null })._texture;
-    if (innerShadow?.enabled || texture) {
+    const slabPass = (this as FabricObject & { __spiexelSlabPass?: boolean }).__spiexelSlabPass;
+    if (!slabPass && (innerShadow?.enabled || texture)) {
       this.ownCaching = true;
       return true;
     }
@@ -1244,6 +1322,7 @@ export function install3DRenderHooks(objects: FabricObject[]) {
   objects.forEach((obj) => {
     install3DRenderHook(obj);
     installInnerShadowRenderHook(obj);
+    installCurvedTextHook(obj);
     const children = (obj as FabricObject & { getObjects?: () => FabricObject[] }).getObjects?.();
     if (children) install3DRenderHooks(children);
   });
@@ -4906,6 +4985,8 @@ export function useFabricCanvas(
       'typographyNeon',
       'typographyTransform',
       'typographyOriginalText',
+      '_textCurve',
+      '_textEffect',
       '_gradientConfig',
       'cornerRadius',
       'innerShadow',

@@ -19,13 +19,13 @@ import {
   ActiveSelection,
   Gradient,
   Pattern,
-  PencilBrush,
   util,
   filters,
 } from 'fabric';
 import type { TPointerEvent } from 'fabric';
 import type { SelectionMode } from '@/store/editorStore';
 import '@/lib/fabricWordSpacing';
+import { StampBrush, type StampBrushOptions } from '@/lib/stampBrush';
 import {
   appendCornerRadiusPath,
   buildCornerRadiusPathData,
@@ -3688,7 +3688,14 @@ export function useFabricCanvas(
   }, [pushUndo]);
 
   /* ─── Brush Engine ─── */
-  const activateBrush = useCallback((preset: BrushPreset, color: string, size: number, opacity = 100, neonIntensity = 60) => {
+  const activateBrush = useCallback((
+    preset: BrushPreset,
+    color: string,
+    size: number,
+    opacity = 100,
+    neonIntensity = 60,
+    extras: Partial<Pick<StampBrushOptions, 'feather' | 'flow' | 'spacing' | 'smoothing'>> = {},
+  ) => {
     const c = canvasRef.current; if (!c) return;
     brushActiveRef.current = true;
     setIsBrushActive(true);
@@ -3697,41 +3704,21 @@ export function useFabricCanvas(
     c.discardActiveObject();
 
     brushPresetRef.current = preset;
-    const brush = new PencilBrush(c);
-    const opacityFactor = Math.max(0, Math.min(100, opacity)) / 100;
-    const glowFactor = Math.max(0, Math.min(100, neonIntensity)) / 100;
-
-    if (preset === 'standard') {
-      // Photoshop-grade paintbrush: full-opacity, rich round stroke
-      brush.color = withAlpha(color, opacityFactor);
-      brush.width = size;
-      brush.shadow = new Shadow({ color: withAlpha('#000000', 0.18 * opacityFactor), blur: size * 0.4, offsetX: 0, offsetY: 1 });
-    } else if (preset === 'glow') {
-      // Neon/glow: strong opaque core so the stroke is visible while drawing;
-      // screen composite + massive shadow bloom applied on path:created for light-emission effect.
-      brush.color = withAlpha(color, 0.90 * glowFactor);
-      brush.width = Math.max(2, size * 0.5);
-      brush.shadow = new Shadow({
-        color: withAlpha(color, glowFactor),
-        blur: Math.max(0, size * 8 * glowFactor),
-        offsetX: 0,
-        offsetY: 0,
-      });
-    } else if (preset === 'airbrush') {
-      // Airbrush: soft feathered spray — very wide, low-alpha core with blurry halo
-      brush.color = withAlpha(color, 0.03 * opacityFactor);
-      brush.width = size * 5;
-      brush.shadow = new Shadow({
-        color: withAlpha(color, 0.35 * opacityFactor),
-        blur: size * 4,
-        offsetX: 0,
-        offsetY: 0,
-      });
-    }
-
-    brush.strokeLineCap = 'round';
-    brush.strokeLineJoin = 'round';
-    c.freeDrawingBrush = brush;
+    // One stamp engine drives Paint, Neon and Airbrush so Size, Opacity,
+    // Feather, Flow, Spacing and Smoothing behave the same in every mode.
+    // Strokes are baked on pointer release and fire `path:created`, which
+    // schedules the single Undo/Redo commit.
+    c.freeDrawingBrush = new StampBrush(c, {
+      preset,
+      color,
+      size,
+      opacity,
+      neonIntensity,
+      feather: extras.feather ?? 0,
+      flow: extras.flow ?? 100,
+      spacing: extras.spacing ?? 10,
+      smoothing: extras.smoothing ?? 0,
+    });
     c.requestRenderAll();
   }, []);
 

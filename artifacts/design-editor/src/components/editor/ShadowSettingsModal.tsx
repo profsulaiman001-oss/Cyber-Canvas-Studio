@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Label } from '@/components/ui/label';
 import { Slider } from '@/components/ui/slider';
-import { Layers2, Layers3 } from 'lucide-react';
+import { Layers2 } from 'lucide-react';
+import ShadowIcon from '@/components/icons/ShadowIcon';
 import ColorPicker from './ColorPicker';
 
 export type ShadowMode = 'drop' | 'inner';
@@ -78,7 +79,7 @@ export default function ShadowSettingsModal({
 }: ShadowSettingsModalProps) {
   const [colorPickerOpen, setColorPickerOpen] = useState(false);
   const isDrop = mode === 'drop';
-  const ModeIcon = isDrop ? Layers3 : Layers2;
+  const ModeIcon = isDrop ? ShadowIcon : Layers2;
 
   return (
     <div
@@ -108,7 +109,7 @@ export default function ShadowSettingsModal({
           <Label className="text-[11px] text-muted-foreground">Shadow Type</Label>
           <div className="grid grid-cols-2">
             {([
-              { key: 'drop' as const, label: 'Drop Shadow', icon: Layers3 },
+              { key: 'drop' as const, label: 'Drop Shadow', icon: ShadowIcon },
               { key: 'inner' as const, label: 'Inner Shadow', icon: Layers2 },
             ]).map(({ key, label, icon: Icon }) => {
               const active = mode === key;

@@ -2,13 +2,15 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   MousePointer2, Plus, Layers,
   PenTool, X, Paintbrush, Palette, Spline, Type, Layers2, SlidersVertical, Move,
-  PenLine, Layers3, Box, GitBranch, Hand, ZoomIn, Crop, ImagePlus, CaseSensitive,
+  PenLine, Box, GitBranch, Hand, ZoomIn, Crop, ImagePlus, CaseSensitive,
   Droplet, SquareRoundCorner, Maximize2, Grip, Eraser, Scissors,
 } from 'lucide-react';
 import { useEditor, ActivePanel } from '@/store/editorStore';
 import SelectionQuickStrip from '@/components/editor/SelectionQuickStrip';
 import { usePersistentScrollLeft } from '@/hooks/usePersistentScrollLeft';
 import PerspectiveIcon from '@/components/icons/PerspectiveIcon';
+import ShadowIcon from '@/components/icons/ShadowIcon';
+import ColorEraserIcon from '@/components/icons/ColorEraserIcon';
 import PhotoHub from '@/components/editor/PhotoHub';
 
 const SELECT_LONG_PRESS_MS = 450;
@@ -269,7 +271,7 @@ export default function BottomToolbar({
     },
     {
       id: 'colorEraser',
-      icon: <Eraser size={22} />,
+      icon: <ColorEraserIcon size={22} />,
       label: 'Color Eraser',
       action: () => dispatch({ type: 'TOGGLE_PANEL', payload: 'colorEraser' }),
       accent: '#00F5FF',
@@ -356,7 +358,7 @@ export default function BottomToolbar({
     },
     {
       id: 'shadows',
-      icon: <Layers3 size={22} />,
+      icon: <ShadowIcon size={22} />,
       label: 'Shadows',
       action: () => dispatch({ type: 'TOGGLE_PANEL', payload: 'shadows' }),
       disabled: !hasSelection,

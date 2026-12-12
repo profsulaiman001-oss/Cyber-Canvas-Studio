@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, ChevronDown, ChevronUp, Contrast, Eraser, Feather, Pipette, RotateCcw, Replace, SlidersHorizontal, X, type LucideIcon } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, Contrast, Feather, Pipette, RotateCcw, Replace, SlidersHorizontal, X, type LucideIcon } from 'lucide-react';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -15,6 +15,7 @@ import { Slider } from '@/components/ui/slider';
 import { useEditor } from '@/store/editorStore';
 import { useDock } from '@/components/layout/DockContext';
 import DockableTray from '@/components/layout/DockableTray';
+import ColorEraserIcon from '@/components/icons/ColorEraserIcon';
 import type { ColorEraserTool } from '@/hooks/useColorEraserTool';
 import type { ColorEraserMode } from '@/lib/colorReplace';
 
@@ -35,7 +36,7 @@ const PARAMS: { id: EraserParam; label: string; icon: LucideIcon }[] = [
 ];
 
 const MODES: { id: ColorEraserMode; label: string; icon: React.ReactNode }[] = [
-  { id: 'erase', label: 'Erase Color', icon: <Eraser size={13} /> },
+  { id: 'erase', label: 'Erase Color', icon: <ColorEraserIcon size={13} /> },
   { id: 'replace', label: 'Replace Color', icon: <Replace size={13} /> },
 ];
 
@@ -273,7 +274,7 @@ export default function ColorEraserPanel({ tool }: ColorEraserPanelProps) {
           style={{ background: '#11141A', borderColor: 'rgba(0,245,255,0.3)' }}
         >
           <div className="flex min-w-0 items-center gap-2">
-            <Eraser size={14} className="shrink-0 text-primary" />
+            <ColorEraserIcon size={14} className="shrink-0 text-primary" />
             <span className="truncate text-xs font-semibold text-primary">Color Eraser &amp; Replacer</span>
           </div>
           <ModeSelector tool={tool} />

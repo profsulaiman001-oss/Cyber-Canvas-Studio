@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Slider } from '@/components/ui/slider';
+import ShadowIcon from '@/components/icons/ShadowIcon';
 import { useEditor } from '@/store/editorStore';
 import { CanvasController } from '@/hooks/useFabricCanvas';
 import { FabricObject, Shadow } from 'fabric';
@@ -9,7 +10,6 @@ import {
   Droplets,
   Eye,
   Layers2,
-  Layers3,
   MoveHorizontal,
   MoveVertical,
   type LucideIcon,
@@ -223,7 +223,7 @@ export default function ShadowsPanel({ controller }: ShadowsPanelProps) {
   const isDrop = activeShadowMode === 'drop';
   const current = shadows[activeShadowMode];
   const activeLabel = isDrop ? 'Drop Shadow' : 'Inner Shadow';
-  const ActiveShadowIcon = isDrop ? Layers3 : Layers2;
+  const ActiveShadowIcon = isDrop ? ShadowIcon : Layers2;
   const activeParameterOption = SHADOW_PARAMETERS.find(({ key }) => key === activeParameter) ?? SHADOW_PARAMETERS[0];
   const activeParameterValue = current[activeParameter];
 
@@ -305,7 +305,7 @@ export default function ShadowsPanel({ controller }: ShadowsPanelProps) {
             <DropdownMenuLabel className="text-[10px] uppercase tracking-wider text-cyan-300">Shadow Type</DropdownMenuLabel>
             <DropdownMenuSeparator className="bg-white/10" />
             {([
-              { key: 'drop' as const, label: 'Drop Shadow', icon: Layers3 },
+              { key: 'drop' as const, label: 'Drop Shadow', icon: ShadowIcon },
               { key: 'inner' as const, label: 'Inner Shadow', icon: Layers2 },
             ]).map(({ key, label, icon: Icon }) => {
               const selected = activeShadowMode === key;

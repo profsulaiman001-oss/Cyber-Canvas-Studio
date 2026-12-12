@@ -12,7 +12,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "cap:build": "pnpm run build:cap && npx cap copy android && npx cap sync android",
     "cap:sync": "npx cap sync android",
-    "cap:open": "npx cap open android"
+    "cap:open": "npx cap open android",
+    "build:electron": "ELECTRON_BUILD=true vite build --config vite.config.ts"
   },
   "build": {
     "appId": "com.spiexel.app",
@@ -26,9 +27,12 @@
       "dist/**/*",
       "electron-main.js",
       "electron-preload.cjs",
-      "public/icon.png",
       "build/icon.ico",
-      "build/icon.png"
+      "build/icon.png",
+      "!node_modules/**/*",
+      "!**/*.map",
+      "!**/*.{md,markdown,ts,tsx}",
+      "!**/{test,tests,__tests__,.github}/**"
     ],
     "fileAssociations": [
       {
@@ -43,15 +47,32 @@
     "win": {
       "icon": "build/icon.ico",
       "target": [
-        "nsis"
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
       ]
     },
     "nsis": {
       "installerIcon": "build/icon.ico",
       "uninstallerIcon": "build/icon.ico",
       "installerHeaderIcon": "build/icon.ico",
-      "shortcutName": "Spiexel"
-    }
+      "shortcutName": "Spiexel",
+      "oneClick": true,
+      "perMachine": false,
+      "differentialPackage": false,
+      "deleteAppDataOnUninstall": false
+    },
+    "asar": true,
+    "compression": "normal",
+    "npmRebuild": false,
+    "nodeGypRebuild": false,
+    "buildDependenciesFromSources": false,
+    "electronLanguages": [
+      "en-US"
+    ]
   },
   "devDependencies": {
     "@capacitor/cli": "^8.4.2",

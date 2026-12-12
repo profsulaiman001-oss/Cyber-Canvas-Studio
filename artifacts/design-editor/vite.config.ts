@@ -44,9 +44,14 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       injectRegister: 'auto',
-      includeAssets: ['favicon.svg', 'icon.png', 'spiexel-s-mark.webp', 'pwa-192x192.png', 'pwa-512x512.png', 'manifest.json'],
+      includeAssets: ['icon.png', 'spiexel-s-mark.webp', 'pwa-192x192.png', 'pwa-512x512.png'],
       workbox: {
-        globPatterns: ['**/*.{js,css,html,ico,svg,png,webp,jpg,jpeg,woff,woff2,ttf,otf}'],
+        // Precache only what the app needs to boot and run offline.
+        // Source maps, the social-share image and big icons are excluded so the
+        // service worker installs in seconds instead of downloading MBs.
+        globPatterns: ['**/*.{js,css,html,woff2,webp}', 'icon.png', 'pwa-*.png', 'manifest.json'],
+        globIgnores: ['**/*.map', '**/opengraph.jpg', '**/favicon.svg', '**/*.{woff,ttf,otf}'],
+        maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
         navigateFallback: 'index.html',
         cleanupOutdatedCaches: true,
         runtimeCaching: [
@@ -121,7 +126,30 @@ export default defineConfig({
     outDir: path.resolve(import.meta.dirname, "dist"),
     emptyOutDir: true,
     assetsInlineLimit: 0,
+    // Never ship .map files in the APK, the Electron installer or the PWA precache.
+    sourcemap: false,
+    // Target modern WebViews (Android 7+/Chromium, Electron 34) - no legacy transforms.
+    target: 'es2020',
+    cssCodeSplit: true,
+    reportCompressedSize: false,
+    chunkSizeWarningLimit: 1200,
+    rollupOptions: {
+      output: {
+        // Stable vendor chunks. Heavy libs only reachable through dynamic import()
+        // (jszip, paper, capacitor plugins) stay in their own lazy chunks and are
+        // NOT listed here, so they are fetched on first use (e.g. Export / .spx).
+        manualChunks(id) {
+          const p = id.replace(/\\/g, '/');
+          if (!p.includes('/node_modules/')) return undefined;
+          if (/\/node_modules\/fabric\//.test(p)) return 'vendor-fabric';
+          if (/\/node_modules\/(react|react-dom|scheduler)\//.test(p)) return 'vendor-react';
+          if (/\/node_modules\/(@radix-ui|vaul|cmdk|sonner|framer-motion)/.test(p)) return 'vendor-ui';
+          return undefined;
+        },
+      },
+    },
   },
+  esbuild: isBuild ? { legalComments: 'none' } : undefined,
   server: {
     port,
     strictPort: true,

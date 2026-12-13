@@ -5,6 +5,7 @@
  *  - Browser / PWA: Blob download
  */
 import { Capacitor } from '@capacitor/core';
+import { recordExport } from '@/lib/activity';
 
 export const SPX_FOLDER = 'Spiexel';
 
@@ -85,9 +86,14 @@ async function saveToAndroid(bytes: Uint8Array, baseName: string): Promise<SpxSa
 export async function saveSpxFile(bytes: Uint8Array, baseName: string): Promise<SpxSaveResult> {
   if (window.spiexelDesktop) {
     const saved = await window.spiexelDesktop.saveProject(`${baseName}.spx`, bytes);
+    recordExport();
     return { message: `Saved to Documents/${SPX_FOLDER}/${saved.fileName}` };
   }
-  if (Capacitor.isNativePlatform()) return saveToAndroid(bytes, baseName);
+  if (Capacitor.isNativePlatform()) {
+    const result = await saveToAndroid(bytes, baseName);
+    recordExport();
+    return result;
+  }
 
   const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/octet-stream' }));
   const link = document.createElement('a');
@@ -97,5 +103,6 @@ export async function saveSpxFile(bytes: Uint8Array, baseName: string): Promise<
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  recordExport();
   return { message: `Downloaded ${baseName}.spx` };
 }

@@ -69,6 +69,8 @@ export interface SpxBuildInput {
   previewDataUrl: string;
   /** All locally stored custom fonts; only the ones the design uses are packed. */
   fonts: SpxFont[];
+  /** Creator details from Settings → Creator Profile (optional, display only). */
+  author?: { name?: string; studio?: string };
 }
 
 export interface SpxContents {
@@ -297,6 +299,9 @@ export async function buildSpx(input: SpxBuildInput): Promise<Uint8Array> {
       ...(multi ? { pages, activePageIndex: activeIndex } : { canvasData }),
       layerMetadata: layerMetadata((pageList[activeIndex]?.canvasData ?? mainCanvas).objects),
       exportedAt: new Date().toISOString(),
+      ...(input.author && (input.author.name || input.author.studio)
+        ? { author: { ...(input.author.name ? { name: input.author.name.slice(0, 80) } : {}), ...(input.author.studio ? { studio: input.author.studio.slice(0, 80) } : {}) } }
+        : {}),
       assets,
       fonts,
     }),

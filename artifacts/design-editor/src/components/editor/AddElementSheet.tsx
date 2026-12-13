@@ -6,7 +6,6 @@ import { CanvasController } from '@/hooks/useFabricCanvas';
 import { useDock } from '@/components/layout/DockContext';
 import { ResponsiveDrawerWrapper } from './ResponsiveDrawerWrapper';
 import { addVectorElement } from '@/lib/addVectorElement';
-import { addBackgroundLayer } from '@/lib/addBackground';
 import { add3DIcon } from '@/lib/add3DIcon';
 import {
   THREE_D_CATEGORY_LABEL,
@@ -14,14 +13,6 @@ import {
   searchThreeDIcons,
   type ThreeDIconDef,
 } from '@/data/threeDIconLibrary';
-import {
-  BACKGROUND_CATEGORY_LABEL,
-  BACKGROUND_GROUPS,
-  BACKGROUND_LIBRARY,
-  getBackgroundThumb,
-  searchBackgrounds,
-  type BackgroundDef,
-} from '@/data/backgroundLibrary';
 import {
   MOCKUP_CATEGORIES,
   MOCKUP_LIBRARY,
@@ -47,10 +38,10 @@ interface AddElementSheetProps {
   controller: CanvasController;
 }
 
-type CategoryFilter = VectorCategoryId | 'all' | 'mockups' | '3d' | 'backgrounds';
+type CategoryFilter = VectorCategoryId | 'all' | 'mockups' | '3d';
 
 const categoryLabel = (c: CategoryFilter): string =>
-  c === 'mockups' ? 'Mockups' : c === 'backgrounds' ? BACKGROUND_CATEGORY_LABEL : c === '3d' ? THREE_D_CATEGORY_LABEL : c === 'all' ? 'All' : getCategoryLabel(c);
+  c === 'mockups' ? 'Mockups' : c === '3d' ? THREE_D_CATEGORY_LABEL : c === 'all' ? 'All' : getCategoryLabel(c);
 
 const SURFACE = '#0d1117';
 const ACCENT = VECTOR_DEFAULT_COLOR;
@@ -239,80 +230,6 @@ const MockupCard = memo(function MockupCard({
   );
 });
 
-/** Fires once when the element nears the viewport, so thumbnails paint only when needed. */
-function useNearViewport<T extends Element>(): [React.RefObject<T | null>, boolean] {
-  const ref = useRef<T | null>(null);
-  const [near, setNear] = useState(false);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el || near) return;
-    if (typeof IntersectionObserver === 'undefined') {
-      setNear(true);
-      return;
-    }
-    const io = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((e) => e.isIntersecting)) {
-          setNear(true);
-          io.disconnect();
-        }
-      },
-      { rootMargin: '160px' },
-    );
-    io.observe(el);
-    return () => io.disconnect();
-  }, [near]);
-  return [ref, near];
-}
-
-const BackgroundCard = memo(function BackgroundCard({
-  def,
-  busy,
-  onAdd,
-}: {
-  def: BackgroundDef;
-  busy: boolean;
-  onAdd: (id: string) => void;
-}) {
-  const [ref, near] = useNearViewport<HTMLButtonElement>();
-  const [thumb, setThumb] = useState<string | null>(null);
-  useEffect(() => {
-    if (!near || thumb) return;
-    // Deferred a tick so opening the panel is never blocked by thumbnail painting.
-    const t = window.setTimeout(() => setThumb(getBackgroundThumb(def.id)), 0);
-    return () => window.clearTimeout(t);
-  }, [near, thumb, def.id]);
-  return (
-    <button
-      ref={ref}
-      type="button"
-      onClick={() => onAdd(def.id)}
-      disabled={busy}
-      aria-label={`Apply ${def.name} background`}
-      aria-busy={busy}
-      data-testid={`add-background-${def.id}`}
-      className="flex flex-col items-center gap-1.5 rounded-xl border p-2 transition-colors active:scale-95 hover:border-[rgba(0,242,254,0.5)]"
-      style={{
-        background: 'rgba(0,242,254,0.03)',
-        borderColor: busy ? 'rgba(0,242,254,0.6)' : 'rgba(255,255,255,0.08)',
-        opacity: busy ? 0.7 : 1,
-        touchAction: 'manipulation',
-        WebkitTapHighlightColor: 'transparent',
-      }}
-    >
-      <span
-        className="block w-full overflow-hidden rounded-md"
-        style={{ aspectRatio: '4 / 3', background: '#161B22' }}
-      >
-        {thumb && (
-          <img src={thumb} alt="" draggable={false} decoding="async" className="h-full w-full select-none object-cover" aria-hidden="true" />
-        )}
-      </span>
-      <CardLabel>{busy ? 'Applying…' : def.name}</CardLabel>
-    </button>
-  );
-});
-
 function SectionLabel({ children }: { children: React.ReactNode }) {
   return (
     <p className="mb-2 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
@@ -332,7 +249,6 @@ export default function AddElementSheet({ controller }: AddElementSheetProps) {
   const [category, setCategory] = useState<CategoryFilter>('all');
   const [query, setQuery] = useState('');
   const [searchAll, setSearchAll] = useState(false);
-  const [busyBgId, setBusyBgId] = useState<string | null>(null);
   const deferredQuery = useDeferredValue(query);
 
   // The controller object is re-created on every editor render; keeping it in a
@@ -355,11 +271,11 @@ export default function AddElementSheet({ controller }: AddElementSheetProps) {
   const scope: CategoryFilter = searchAll ? 'all' : category;
 
   const vectorCategory: VectorCategoryId | 'all' =
-    category === 'mockups' || category === '3d' || category === 'backgrounds' ? 'all' : category;
+    category === 'mockups' || category === '3d' ? 'all' : category;
 
-  // Vector elements are hidden in the Mockups, 3D Icons and Backgrounds pills
+  // Vector elements are hidden in the Mockups and 3D Icons pills
   // unless the person widens a search to every group.
-  const vectorVisible = category !== 'mockups' && ((category !== '3d' && category !== 'backgrounds') || searchAll);
+  const vectorVisible = category !== 'mockups' && (category !== '3d' || searchAll);
 
   const results = useMemo(() => {
     if (!vectorVisible) return [];
@@ -371,13 +287,6 @@ export default function AddElementSheet({ controller }: AddElementSheetProps) {
     const visible = category === '3d' || category === 'all' || searchAll;
     if (!visible) return [];
     return searching ? searchThreeDIcons(trimmed) : searchThreeDIcons('');
-  }, [category, searchAll, searching, trimmed]);
-
-  // Backgrounds appear in "All" and in their own pill; vector-category pills hide them.
-  const backgroundResults = useMemo(() => {
-    const visible = category === 'backgrounds' || category === 'all' || searchAll;
-    if (!visible) return [];
-    return searching ? searchBackgrounds(trimmed) : BACKGROUND_LIBRARY;
   }, [category, searchAll, searching, trimmed]);
 
   // Mockups appear in "All" and in their own pill; vector-category pills hide them.
@@ -393,11 +302,10 @@ export default function AddElementSheet({ controller }: AddElementSheetProps) {
     const total =
       searchVectorLibrary(trimmed, 'all').length +
       searchMockups(trimmed).length +
-      searchThreeDIcons(trimmed).length +
-      searchBackgrounds(trimmed).length;
-    const inScope = results.length + threeDResults.length + backgroundResults.length;
+      searchThreeDIcons(trimmed).length;
+    const inScope = results.length + threeDResults.length;
     return total - inScope;
-  }, [searching, scope, category, trimmed, results.length, threeDResults.length, backgroundResults.length]);
+  }, [searching, scope, category, trimmed, results.length, threeDResults.length]);
 
   const grouped = useMemo(() => {
     if (searching || category !== 'all') return null;
@@ -411,22 +319,6 @@ export default function AddElementSheet({ controller }: AddElementSheetProps) {
     (id: MockupId) => {
       controllerRef.current.addMockupFrame(id);
       if (!inDock) dispatch({ type: 'CLOSE_PANEL' });
-    },
-    [dispatch, inDock],
-  );
-
-  const designSizeRef = useRef(state.canvasSize);
-  designSizeRef.current = state.canvasSize;
-
-  const handleAddBackground = useCallback(
-    async (id: string) => {
-      setBusyBgId(id);
-      try {
-        const ok = await addBackgroundLayer(controllerRef.current, id, designSizeRef.current);
-        if (ok && !inDock) dispatch({ type: 'CLOSE_PANEL' });
-      } finally {
-        setBusyBgId(null);
-      }
     },
     [dispatch, inDock],
   );
@@ -479,7 +371,6 @@ export default function AddElementSheet({ controller }: AddElementSheetProps) {
     ...VECTOR_CATEGORIES.flatMap((c) =>
       c.id === 'icons2d' ? [c, { id: '3d' as const, label: THREE_D_CATEGORY_LABEL }] : [c],
     ),
-    { id: 'backgrounds', label: BACKGROUND_CATEGORY_LABEL },
     { id: 'mockups', label: 'Mockups' },
   ];
   const mockupGridClass = inDock ? 'grid grid-cols-3 gap-2' : 'grid grid-cols-3 gap-2 sm:grid-cols-4';
@@ -495,35 +386,6 @@ export default function AddElementSheet({ controller }: AddElementSheetProps) {
         ))}
       </div>
     </section>
-  );
-  const backgroundSection = backgroundResults.length > 0 && (
-    <div className={`space-y-5 ${category === 'backgrounds' ? '' : 'mt-5'}`} data-testid="background-results">
-      {searching ? (
-        <section>
-          <SectionLabel>{BACKGROUND_CATEGORY_LABEL} ({backgroundResults.length})</SectionLabel>
-          <div className={mockupGridClass}>
-            {backgroundResults.map((def) => (
-              <BackgroundCard key={def.id} def={def} busy={busyBgId === def.id} onAdd={handleAddBackground} />
-            ))}
-          </div>
-        </section>
-      ) : (
-        BACKGROUND_GROUPS.map((g) => {
-          const defs = backgroundResults.filter((b) => b.group === g.id);
-          if (defs.length === 0) return null;
-          return (
-            <section key={g.id}>
-              <SectionLabel>{category === 'all' ? `${BACKGROUND_CATEGORY_LABEL} · ${g.label}` : g.label}</SectionLabel>
-              <div className={mockupGridClass}>
-                {defs.map((def) => (
-                  <BackgroundCard key={def.id} def={def} busy={busyBgId === def.id} onAdd={handleAddBackground} />
-                ))}
-              </div>
-            </section>
-          );
-        })
-      )}
-    </div>
   );
   const hasVectorBlock = vectorVisible && (grouped !== null || results.length > 0);
 
@@ -684,9 +546,6 @@ export default function AddElementSheet({ controller }: AddElementSheetProps) {
             <div className={hasVectorBlock ? 'mt-5' : ''}>{threeDSection}</div>
           )}
 
-          {/* Premium & wedding backgrounds */}
-          {backgroundSection}
-
           {/* Mockup frames */}
           {mockupResults.length > 0 && (
             <div className={`space-y-5 ${category === 'mockups' ? '' : 'mt-5'}`} data-testid="mockup-results">
@@ -718,7 +577,7 @@ export default function AddElementSheet({ controller }: AddElementSheetProps) {
             </div>
           )}
 
-          {searching && results.length === 0 && mockupResults.length === 0 && threeDResults.length === 0 && backgroundResults.length === 0 && (
+          {searching && results.length === 0 && mockupResults.length === 0 && threeDResults.length === 0 && (
             <div className="py-10 text-center text-xs text-muted-foreground" data-testid="vector-empty">
               No elements match “{trimmed}”.
             </div>

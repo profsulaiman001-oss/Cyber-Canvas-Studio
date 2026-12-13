@@ -1,11 +1,25 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { Sheet, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Slider } from '@/components/ui/slider';
 import { Button } from '@/components/ui/button';
-import { Pipette, FlipHorizontal2, Trash2, Plus } from 'lucide-react';
+import { Pipette, FlipHorizontal2, Trash2, Plus, ImagePlus, Loader2 } from 'lucide-react';
+import { useToast } from '@/hooks/use-toast';
 import { useEditor, CanvasBgConfig } from '@/store/editorStore';
 import { CanvasController } from '@/hooks/useFabricCanvas';
-import { TRANSPARENT_CHECKERBOARD_BACKGROUND } from '@/lib/canvasBackground';
+import {
+  BACKGROUND_IMAGE_ACCEPT,
+  TRANSPARENT_CHECKERBOARD_BACKGROUND,
+  UPLOADED_BG_ID,
+  prepareBackgroundImage,
+} from '@/lib/canvasBackground';
+import {
+  CANVAS_BG_PRESETS,
+  CANVAS_BG_PRESET_GROUPS,
+  getCanvasBgPresetThumb,
+  presetRenderSize,
+  renderCanvasBgPreset,
+  type CanvasBgPreset,
+} from '@/data/canvasBackgroundPresets';
 import ColorPicker from './ColorPicker';
 import { ResponsiveDrawerWrapper } from './ResponsiveDrawerWrapper';
 import {
@@ -57,8 +71,84 @@ function normalizeConfig(config: CanvasBgConfig): CanvasBgConfig {
       y: config.gradientOrigin?.y ?? 0.5,
     },
     radialRadius: config.radialRadius ?? 540,
+    imageId: config.imageId,
+    imageName: config.imageName,
+    imageFit: config.imageFit === 'contain' ? 'contain' : 'cover',
   };
 }
+
+const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+
+/** Preset thumbnail card. The thumbnail is painted lazily, only once the card nears the viewport. */
+const PresetCard = memo(function PresetCard({
+  preset,
+  active,
+  busy,
+  disabled,
+  onPick,
+}: {
+  preset: CanvasBgPreset;
+  active: boolean;
+  busy: boolean;
+  disabled: boolean;
+  onPick: (id: string) => void;
+}) {
+  const ref = useRef<HTMLButtonElement | null>(null);
+  const [thumb, setThumb] = useState<string | null>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || thumb) return;
+    let timer = 0;
+    const paint = () => {
+      // A tick later so opening the panel is never blocked by thumbnail painting.
+      timer = window.setTimeout(() => setThumb(getCanvasBgPresetThumb(preset.id)), 0);
+    };
+    if (typeof IntersectionObserver === 'undefined') {
+      paint();
+      return () => window.clearTimeout(timer);
+    }
+    const io = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) { io.disconnect(); paint(); }
+    }, { rootMargin: '120px' });
+    io.observe(el);
+    return () => { io.disconnect(); window.clearTimeout(timer); };
+  }, [preset.id, thumb]);
+  return (
+    <button
+      ref={ref}
+      type="button"
+      onClick={() => onPick(preset.id)}
+      disabled={disabled}
+      aria-label={`Use ${preset.name} as canvas background`}
+      aria-pressed={active}
+      data-testid={`canvas-bg-preset-${preset.id}`}
+      className="flex min-w-0 flex-col gap-1.5 rounded-xl p-1.5 text-left transition-transform active:scale-95 disabled:opacity-60"
+      style={{
+        background: active ? 'rgba(0,245,255,0.1)' : 'rgba(255,255,255,0.03)',
+        border: `1px solid ${active || busy ? '#00F5FF' : 'rgba(255,255,255,0.08)'}`,
+        touchAction: 'manipulation',
+        WebkitTapHighlightColor: 'transparent',
+      }}
+    >
+      <span className="relative block w-full overflow-hidden rounded-lg" style={{ aspectRatio: '4 / 3', background: '#161B22' }}>
+        {thumb && (
+          <img src={thumb} alt="" draggable={false} decoding="async" className="h-full w-full select-none object-cover" aria-hidden="true" />
+        )}
+        {busy && (
+          <span className="absolute inset-0 flex items-center justify-center" style={{ background: 'rgba(13,17,23,0.6)' }}>
+            <Loader2 size={18} className="animate-spin" style={{ color: '#00F5FF' }} />
+          </span>
+        )}
+      </span>
+      <span
+        className="block w-full break-words text-[10px] font-medium leading-tight"
+        style={{ color: active ? '#00F5FF' : '#c9d1d9', minHeight: '2.5em' }}
+      >
+        {preset.name}
+      </span>
+    </button>
+  );
+});
 
 function Tab({ active, onClick, children }: {
   active: boolean;
@@ -104,6 +194,7 @@ export default function CanvasBgDialog({
   sampledColorCommitted,
 }: CanvasBgDialogProps) {
   const { state, dispatch } = useEditor();
+  const { toast } = useToast();
   const isOpen = state.activePanel === 'canvasBg';
   // The editor store is the single source of truth. `cfgRef` mirrors it and is
   // advanced synchronously on every edit so rapid drag events never build on a
@@ -121,6 +212,12 @@ export default function CanvasBgDialog({
   const selectedStop = Math.max(0, Math.min(selectedStopRaw, cfg.gradientStops.length - 1));
   const eyedropperReturnContextRef = useRef<BackgroundEyedropperContext | null>(null);
   const commitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The Image tab can be open before any image has been applied.
+  const [imageTabOpen, setImageTabOpen] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const canvasSizeRef = useRef(state.canvasSize);
+  canvasSizeRef.current = state.canvasSize;
 
   const setSelectedStop = useCallback((index: number) => {
     selectedStopRef.current = index;
@@ -212,7 +309,55 @@ export default function CanvasBgDialog({
     pushHistory(entry);
   }, [preview, pushHistory, setSelectedStop]);
 
+  useEffect(() => {
+    if (!isOpen) setImageTabOpen(false);
+  }, [isOpen]);
+
+  /** Bake a preset at the artboard's aspect ratio (<= 2048px) and place it as the background. */
+  const applyPreset = useCallback(async (id: string) => {
+    if (busyId) return;
+    setBusyId(id);
+    try {
+      await nextFrame();
+      const { width, height } = presetRenderSize(canvasSizeRef.current.width, canvasSizeRef.current.height);
+      const bitmap = renderCanvasBgPreset(id, width, height);
+      if (!bitmap) throw new Error('This background could not be rendered.');
+      const ok = await controller.setCanvasBackgroundImage(bitmap.toDataURL('image/jpeg', 0.92), {
+        id,
+        fit: 'cover',
+        color: cfgRef.current.color,
+      });
+      if (!ok) throw new Error('This background could not be applied.');
+      preview({ ...cfgRef.current, type: 'image', imageId: id, imageName: undefined, imageFit: 'cover' });
+    } catch (error) {
+      toast({ title: 'Background failed', description: error instanceof Error ? error.message : 'Something went wrong.', variant: 'destructive' });
+    } finally {
+      setBusyId(null);
+    }
+  }, [busyId, controller, preview, toast]);
+
+  const handleFile = useCallback(async (file: File | undefined) => {
+    if (!file) return;
+    setBusyId(UPLOADED_BG_ID);
+    try {
+      const prepared = await prepareBackgroundImage(file);
+      const ok = await controller.setCanvasBackgroundImage(prepared.dataUrl, {
+        id: UPLOADED_BG_ID,
+        fit: 'cover',
+        color: cfgRef.current.color,
+      });
+      if (!ok) throw new Error('That image could not be applied.');
+      preview({ ...cfgRef.current, type: 'image', imageId: UPLOADED_BG_ID, imageName: prepared.name, imageFit: 'cover' });
+    } catch (error) {
+      toast({ title: 'Image not applied', description: error instanceof Error ? error.message : 'Something went wrong.', variant: 'destructive' });
+    } finally {
+      setBusyId(null);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  }, [controller, preview, toast]);
+
   const setType = (type: CanvasBgConfig['type']) => {
+    setImageTabOpen(false);
     const current = cfgRef.current;
     if (type === 'gradient') {
       preview({ ...current, type, gradientStops: current.gradientStops.length >= 2 ? current.gradientStops : DEFAULT_STOPS });
@@ -265,6 +410,9 @@ export default function CanvasBgDialog({
 
   const currentStopColor = cfg.gradientStops[selectedStop]?.color ?? '#00F5FF';
   const isGradient = cfg.type === 'gradient';
+  const showImageTab = imageTabOpen || cfg.type === 'image';
+  const hasImage = cfg.type === 'image';
+  const isUpload = hasImage && cfg.imageId === UPLOADED_BG_ID;
 
   return (
     <Sheet open={isOpen} onOpenChange={(open) => !open && dispatch({ type: 'CLOSE_PANEL' })}>
@@ -276,7 +424,7 @@ export default function CanvasBgDialog({
         <SheetHeader className="px-4 pt-4 pb-3">
           <div className="flex items-center justify-between" style={{ paddingRight: '2.75rem' }}>
             <SheetTitle className="text-sm font-semibold">Canvas Background</SheetTitle>
-            <button
+            {!showImageTab && <button
               type="button"
               onClick={() => {
                 const context = {
@@ -295,25 +443,105 @@ export default function CanvasBgDialog({
             >
               <Pipette size={13} />
               <span>Eyedropper</span>
-            </button>
+            </button>}
           </div>
         </SheetHeader>
 
         <div className="px-4 space-y-4 pb-10">
           <div className="flex gap-1.5">
-            <Tab active={cfg.type === 'transparent'} onClick={() => setType('transparent')}>Transparent</Tab>
-            <Tab active={cfg.type === 'solid'} onClick={() => setType('solid')}>Solid</Tab>
-            <Tab active={cfg.type === 'gradient'} onClick={() => setType('gradient')}>Gradient</Tab>
+            <Tab active={!showImageTab && cfg.type === 'transparent'} onClick={() => setType('transparent')}>Transparent</Tab>
+            <Tab active={!showImageTab && cfg.type === 'solid'} onClick={() => setType('solid')}>Solid</Tab>
+            <Tab active={!showImageTab && cfg.type === 'gradient'} onClick={() => setType('gradient')}>Gradient</Tab>
+            <Tab active={showImageTab} onClick={() => setImageTabOpen(true)}>Image</Tab>
           </div>
 
-          {cfg.type === 'transparent' && (
+          {showImageTab && (
+            <div className="space-y-4" data-testid="canvas-bg-image-section">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept={BACKGROUND_IMAGE_ACCEPT}
+                className="hidden"
+                data-testid="canvas-bg-file-input"
+                onChange={(event) => { void handleFile(event.target.files?.[0]); }}
+              />
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={busyId !== null}
+                className="flex w-full items-center justify-center gap-2 rounded-xl px-3 py-3 text-xs font-semibold disabled:opacity-60"
+                style={{ background: 'rgba(0,245,255,0.08)', color: '#00F5FF', border: '1px solid rgba(0,245,255,0.35)', touchAction: 'manipulation' }}
+                data-testid="canvas-bg-upload-button"
+              >
+                {busyId === UPLOADED_BG_ID ? <Loader2 size={15} className="animate-spin" /> : <ImagePlus size={15} />}
+                <span>{busyId === UPLOADED_BG_ID ? 'Applying…' : 'Upload / Pick Image From Device'}</span>
+              </button>
+              <p className="text-[10px] leading-snug text-muted-foreground">JPG, PNG or WebP from your gallery or files. Large photos are optimised to 2048px.</p>
+
+              {hasImage && (
+                <div className="space-y-3 rounded-xl p-3" style={{ background: '#161B22', border: '1px solid rgba(255,255,255,0.08)' }}>
+                  <div className="flex items-center gap-2">
+                    <span className="min-w-0 flex-1 break-words text-xs font-medium" style={{ color: '#c9d1d9' }}>
+                      {isUpload
+                        ? `Photo: ${cfg.imageName ?? 'Uploaded image'}`
+                        : (CANVAS_BG_PRESETS.find((p) => p.id === cfg.imageId)?.name ?? 'Image background')}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => preview({ ...cfgRef.current, type: 'solid' })}
+                      className="flex flex-shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs"
+                      style={{ background: 'rgba(239,68,68,0.08)', color: '#f87171', border: '1px solid rgba(239,68,68,0.25)' }}
+                      data-testid="canvas-bg-clear-image"
+                    >
+                      <Trash2 size={13} />
+                      <span>Remove</span>
+                    </button>
+                  </div>
+                  {isUpload && (
+                    <>
+                      <div className="flex gap-1.5">
+                        <Tab active={cfg.imageFit === 'cover'} onClick={() => preview({ ...cfgRef.current, imageFit: 'cover' })}>Fill</Tab>
+                        <Tab active={cfg.imageFit === 'contain'} onClick={() => preview({ ...cfgRef.current, imageFit: 'contain' })}>Fit</Tab>
+                      </div>
+                      {cfg.imageFit === 'contain' && (
+                        <>
+                          <p className="text-[10px] text-muted-foreground">Colour behind the image</p>
+                          <ColorPicker value={cfg.color} onChange={(color) => preview({ ...cfgRef.current, color }, true)} />
+                        </>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
+
+              {CANVAS_BG_PRESET_GROUPS.map((group) => (
+                <section key={group.id}>
+                  <p className="mb-2 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">{group.label}</p>
+                  <div className="grid grid-cols-3 gap-2">
+                    {CANVAS_BG_PRESETS.filter((p) => p.group === group.id).map((preset) => (
+                      <PresetCard
+                        key={preset.id}
+                        preset={preset}
+                        active={hasImage && cfg.imageId === preset.id}
+                        busy={busyId === preset.id}
+                        disabled={busyId !== null}
+                        onPick={applyPreset}
+                      />
+                    ))}
+                  </div>
+                </section>
+              ))}
+            </div>
+          )}
+
+          {!showImageTab && cfg.type === 'transparent' && (
             <div
               className="rounded-2xl overflow-hidden border border-border"
               style={{ height: 178, background: TRANSPARENT_CHECKERBOARD_BACKGROUND }}
             />
           )}
 
-          {cfg.type === 'solid' && (
+          {!showImageTab && cfg.type === 'solid' && (
             <>
               <ColorPicker value={cfg.color} onChange={(color) => preview({ ...cfgRef.current, color }, true)} showAlpha />
               <ColorHistory
@@ -329,7 +557,7 @@ export default function CanvasBgDialog({
             </>
           )}
 
-          {isGradient && (
+          {!showImageTab && isGradient && (
             <>
               <div className="flex gap-1.5">
                 {(['linear', 'radial', 'angular'] as const).map((mode) => (

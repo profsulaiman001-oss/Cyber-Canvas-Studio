@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CanvasController, CanvasHistoryState } from '@/hooks/useFabricCanvas';
 import { useEditor, type CanvasBgConfig, type PageMeta } from '@/store/editorStore';
+import { resolveCanvasBackground } from '@/lib/canvasBackground';
 import { useToast } from '@/hooks/use-toast';
 import { renderPageToDataUrl } from '@/lib/renderProjectImage';
 import {
@@ -423,6 +424,9 @@ export function usePageManager({ controller, resetTools, onStructureChanged }: U
       && known.pages.every((p, i) => p.id === stored.pages[i].id);
     const base = stateRef.current.canvasBg;
     const fallbackBg = (data: Json | null): CanvasBgConfig => {
+      // A page saved without its config but carrying an artboard image.
+      const withImage = data ? resolveCanvasBackground(base, data) : null;
+      if (withImage?.type === 'image') return withImage;
       const bg = data?.background;
       return typeof bg === 'string' && bg
         ? { ...base, type: 'solid', color: bg }

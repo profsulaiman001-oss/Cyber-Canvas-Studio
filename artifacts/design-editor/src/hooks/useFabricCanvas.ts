@@ -32,7 +32,7 @@ import {
   appendCornerRadiusPath,
   buildCornerRadiusPathData,
 } from '@/lib/radiusUtils';
-import { repaintCanvasSurface } from '@/lib/canvasBackground';
+import { computeBackgroundFit, loadImageElement, repaintCanvasSurface, type CanvasBgFit } from '@/lib/canvasBackground';
 import { buildGradientLut, gradientSignature, normalizeStops, smoothStops } from '@/lib/gradientUtils';
 import { describeNodeSmoothness, smoothNode, type PathCommand } from '@/lib/vectorSmooth';
 import { getCardinalAngleSnap, resolveAxisSnap, type SnapAxisLock } from '@/lib/snapEngine';
@@ -373,13 +373,26 @@ export interface LayerOrderNode {
 }
 
 export interface CanvasBgConfig {
-  type: 'solid' | 'transparent' | 'gradient';
+  /** `image` paints a photo / textured artwork as the artboard background. */
+  type: 'solid' | 'transparent' | 'gradient' | 'image';
+  /** Solid colour. For `image` it is the fill shown behind a letterboxed ("Fit") image. */
   color: string;
   gradientType: 'linear' | 'radial' | 'angular';
   gradientStops: { offset: number; color: string }[];
   gradientAngle: number;
   gradientOrigin: { x: number; y: number };
   radialRadius: number;
+  /**
+   * Image backgrounds only (all optional, so older projects and `.spx` files
+   * load unchanged). The pixels themselves live on the Fabric canvas as its
+   * `backgroundImage`; the config only records which artwork it is and how it fits.
+   */
+  /** A preset id from the artwork library, or `upload` for a photo picked from the device. */
+  imageId?: string;
+  /** Display name of an uploaded photo. */
+  imageName?: string;
+  /** `cover` fills the artboard (cropped); `contain` shows the whole image. */
+  imageFit?: 'cover' | 'contain';
 }
 
 export type AlignType = 'left' | 'right' | 'top' | 'bottom' | 'centerH' | 'centerV';
@@ -459,6 +472,66 @@ interface UseFabricCanvasOptions {
   onSelectionChange: (ids: string[]) => void;
   onCanvasChanged: () => void;
   onUndoRedoChange: (canUndo: boolean, canRedo: boolean) => void;
+  /**
+   * Fired after Undo / Redo has restored a snapshot, with a description of the
+   * artboard background that is now painted, so the editor's background config
+   * (and the Canvas Background panel) can follow it.
+   */
+  onBackgroundRestored?: (painted: PaintedBackground) => void;
+}
+
+/** What the artboard background currently paints, in the shape of a serialized canvas. */
+export interface PaintedBackground {
+  background: unknown;
+  backgroundImage?: { _bgImageId?: string; _bgFit?: CanvasBgFit };
+}
+
+type BackgroundImageObject = FabricImage & { _bgImageId?: string; _bgFit?: CanvasBgFit };
+
+function getBackgroundImage(c: Canvas): BackgroundImageObject | null {
+  return ((c as unknown as { backgroundImage?: BackgroundImageObject }).backgroundImage) ?? null;
+}
+
+/** Cover / contain the artboard with the background image, centred. */
+function fitBackgroundImage(c: Canvas, width: number, height: number, fit: CanvasBgFit): void {
+  const img = getBackgroundImage(c);
+  if (!img) return;
+  const { scale, left, top } = computeBackgroundFit(img.width || 1, img.height || 1, width, height, fit);
+  img.set({
+    originX: 'center',
+    originY: 'center',
+    left,
+    top,
+    scaleX: scale,
+    scaleY: scale,
+    angle: 0,
+    flipX: false,
+    flipY: false,
+    selectable: false,
+    evented: false,
+    objectCaching: false,
+  });
+  img._bgFit = fit;
+  img.setCoords();
+}
+
+function describePaintedBackground(c: Canvas): PaintedBackground {
+  const fill = (c as unknown as { backgroundColor?: unknown }).backgroundColor;
+  let background: unknown = null;
+  if (typeof fill === 'string') {
+    background = fill;
+  } else if (fill && typeof fill === 'object') {
+    const g = fill as { type?: string; coords?: unknown; colorStops?: unknown };
+    // Patterns (angular gradients) cannot be described; Fabric gradients can.
+    background = g.type === 'linear' || g.type === 'radial'
+      ? { type: g.type, coords: g.coords, colorStops: g.colorStops }
+      : { type: 'pattern' };
+  }
+  const img = getBackgroundImage(c);
+  return {
+    background,
+    backgroundImage: img ? { _bgImageId: img._bgImageId, _bgFit: img._bgFit } : undefined,
+  };
 }
 
 export interface PenPoint {
@@ -550,6 +623,9 @@ const EXTRA_PROPS = [
   // Mockup frames: frame state on the group, role on every child part/image.
   '_mockup',
   '_mockupRole',
+  // Canvas Background image (serialized on Fabric's `backgroundImage`).
+  '_bgImageId',
+  '_bgFit',
 ];
 export const FABRIC_EDITOR_CLONE_PROPS = EXTRA_PROPS;
 function autoLayerName(obj: FabricObject, kind = obj.type): string {
@@ -2906,6 +2982,18 @@ export function useFabricCanvas(
   const setCanvasBackground = useCallback((cfg: CanvasBgConfig) => {
     const c = canvasRef.current;
     if (!c) return;
+    if (cfg.type === 'image') {
+      // The pixels already live on the canvas as `backgroundImage` (placed by
+      // setCanvasBackgroundImage, or loaded from a saved project / history), so
+      // this only refreshes the letterbox colour and the fit. Never clear it
+      // here: a page switch dispatches this config before its JSON finishes loading.
+      (c as Canvas & { backgroundColor: string }).backgroundColor = cfg.color || '#ffffff';
+      fitBackgroundImage(c, designWidth.current, designHeight.current, cfg.imageFit ?? 'cover');
+      c.requestRenderAll();
+      return;
+    }
+    // Any other background type replaces an artboard image.
+    if (getBackgroundImage(c)) (c as unknown as { backgroundImage?: undefined }).backgroundImage = undefined;
     if (cfg.type === 'transparent') {
       (c as Canvas & { backgroundColor: string }).backgroundColor = '';
     } else if (cfg.type === 'solid') {
@@ -2962,6 +3050,50 @@ export function useFabricCanvas(
       }
     }
     c.requestRenderAll();
+  }, []);
+
+  /**
+   * Paints an image (photo or generated artwork) as the true artboard
+   * background: Fabric's `backgroundImage`, not a layer. It is serialized with
+   * the canvas, so undo / redo, per-page data, `.spx` packing and every export
+   * path carry it with no special handling. The caller commits the undo step.
+   */
+  const setCanvasBackgroundImage = useCallback(async (
+    src: string,
+    opts: { id: string; fit: CanvasBgFit; color?: string },
+  ): Promise<boolean> => {
+    const c = canvasRef.current;
+    if (!c) return false;
+    let element: HTMLImageElement;
+    try {
+      element = await loadImageElement(src);
+    } catch {
+      return false;
+    }
+    if (canvasRef.current !== c) return false;
+    const img = new FabricImage(element) as BackgroundImageObject;
+    img._bgImageId = opts.id;
+    (c as unknown as { backgroundImage?: FabricObject }).backgroundImage = img;
+    fitBackgroundImage(c, designWidth.current, designHeight.current, opts.fit);
+    if (opts.color !== undefined) (c as Canvas & { backgroundColor: string }).backgroundColor = opts.color;
+    c.requestRenderAll();
+    return true;
+  }, []);
+
+  /** Re-centres the artboard image after the design size changed or a document was loaded. */
+  const refitBackgroundImage = useCallback(() => {
+    const c = canvasRef.current;
+    if (!c) return;
+    const img = getBackgroundImage(c);
+    if (!img) return;
+    fitBackgroundImage(c, designWidth.current, designHeight.current, img._bgFit ?? 'cover');
+    c.requestRenderAll();
+  }, []);
+
+  /** Describes what the artboard background paints right now (image id + fit, colour or gradient). */
+  const getPaintedBackground = useCallback((): PaintedBackground | null => {
+    const c = canvasRef.current;
+    return c ? describePaintedBackground(c) : null;
   }, []);
 
   /* ─── Shape center helper ─── */
@@ -4789,6 +4921,7 @@ export function useFabricCanvas(
       // keeping the previous frame visible prevents flashing and keeps a
       // failed async restore non-destructive.
       await (c as any).loadFromJSON(expandHistorySnapshot(snapshot));
+      refitBackgroundImage();
       return true;
     } catch (error) {
       console.error('[history] Unable to restore snapshot', error);
@@ -4798,7 +4931,7 @@ export function useFabricCanvas(
       if (previousRenderOnAddRemove) c.requestRenderAll();
       isHistoryProcessingRef.current = false;
     }
-  }, [expandHistorySnapshot]);
+  }, [expandHistorySnapshot, refitBackgroundImage]);
 
   const undo = useCallback(async () => {
     const c = canvasRef.current;
@@ -4816,6 +4949,7 @@ export function useFabricCanvas(
     lastCommittedSnapshotRef.current = prev;
     pruneHistoryAssets();
     options.onUndoRedoChange(undoStack.current.length > 0, redoStack.current.length > 0);
+    options.onBackgroundRestored?.(describePaintedBackground(c));
     syncObjects(); setSelectedObject(null); options.onSelectionChange([]);
   }, [getHistorySnapshot, options, pruneHistoryAssets, restoreHistorySnapshot, syncObjects]);
 
@@ -4835,6 +4969,7 @@ export function useFabricCanvas(
     lastCommittedSnapshotRef.current = next;
     pruneHistoryAssets();
     options.onUndoRedoChange(undoStack.current.length > 0, redoStack.current.length > 0);
+    options.onBackgroundRestored?.(describePaintedBackground(c));
     syncObjects(); setSelectedObject(null); options.onSelectionChange([]);
   }, [getHistorySnapshot, options, pruneHistoryAssets, restoreHistorySnapshot, syncObjects]);
 
@@ -4874,6 +5009,7 @@ export function useFabricCanvas(
     const savedVpTransform = c.viewportTransform;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const savedBackground = (c as any).backgroundColor;
+    const savedBackgroundImage = getBackgroundImage(c);
 
     // Clear selection UI artifacts from the export render
     c.discardActiveObject();
@@ -4883,6 +5019,8 @@ export function useFabricCanvas(
     c.setDimensions({ width: designWidth.current, height: designHeight.current });
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     if (transparent) (c as any).backgroundColor = '';
+    // A transparent export drops the artboard image too.
+    if (transparent && savedBackgroundImage) (c as unknown as { backgroundImage?: undefined }).backgroundImage = undefined;
     // Flush object/image caches before export. This is important for
     // WebView and Electron, where a queued render can otherwise lag one
     // opacity-slider frame behind the exported bitmap.
@@ -4893,6 +5031,9 @@ export function useFabricCanvas(
     } finally {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       if (transparent) (c as any).backgroundColor = savedBackground;
+      if (transparent && savedBackgroundImage) {
+        (c as unknown as { backgroundImage?: FabricObject }).backgroundImage = savedBackgroundImage;
+      }
       // Seamlessly restore view matrix to UI working states
       if (savedVpTransform) c.setViewportTransform(savedVpTransform);
       if (activeObj) c.setActiveObject(activeObj);
@@ -4953,6 +5094,7 @@ export function useFabricCanvas(
     try {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       await (c as any).loadFromJSON(json);
+      refitBackgroundImage();
       undoStack.current = [];
       redoStack.current = [];
       historyAssetRefToSourceRef.current.clear();
@@ -4966,12 +5108,13 @@ export function useFabricCanvas(
       isHistoryProcessingRef.current = false;
     }
     syncObjects();
-  }, [getHistorySnapshot, options, syncObjects]);
+  }, [getHistorySnapshot, options, refitBackgroundImage, syncObjects]);
 
   /* ─── Canvas / layer ops ─── */
   const setCanvasSize = useCallback((width: number, height: number) => {
     designWidth.current = width; designHeight.current = height; fitToContainer();
-  }, [fitToContainer]);
+    refitBackgroundImage();
+  }, [fitToContainer, refitBackgroundImage]);
 
   const cloneObjectWithEditorState = useCallback(async (source: FabricObject): Promise<FabricObject> => {
     const cloned = await source.clone(EXTRA_PROPS);
@@ -5854,7 +5997,7 @@ export function useFabricCanvas(
     // Per-document history transfer (document tabs)
     captureHistory, restoreHistory,
     // Canvas ops
-    setCanvasSize, setCanvasBackground, setGridOptions,
+    setCanvasSize, setCanvasBackground, setCanvasBackgroundImage, getPaintedBackground, setGridOptions,
     // Pan + Zoom
     setPanMode, setZoomLevel, zoomIn, zoomOut, resetZoom, centerCanvas,
     // Selection mode (single / multi)

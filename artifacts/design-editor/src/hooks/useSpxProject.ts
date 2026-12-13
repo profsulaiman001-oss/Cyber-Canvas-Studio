@@ -3,6 +3,7 @@ import localforage from 'localforage';
 import type { CanvasController } from '@/hooks/useFabricCanvas';
 import { createProject, deleteProjectById, setActiveProjectId } from '@/hooks/useProjects';
 import { useEditor, type CanvasBgConfig } from '@/store/editorStore';
+import { resolveCanvasBackground } from '@/lib/canvasBackground';
 import { useToast } from '@/hooks/use-toast';
 import { ToastAction, type ToastActionElement } from '@/components/ui/toast';
 import { FONTS_STORE_KEY, type StoredFont } from '@/components/editor/FontUploader';
@@ -22,34 +23,6 @@ interface UseSpxProjectParams {
   resetTools: () => void;
   /** Desktop document tabs: open a stored project in its own tab. */
   openInTab: (id: string, canvasBg: CanvasBgConfig | null) => Promise<boolean>;
-}
-
-/**
- * The editor's background config can lag behind what is actually painted (a
- * gradient design reopened from Home), so the serialized canvas wins when the
- * two disagree. Returns null when no config can describe the canvas.
- */
-function resolveBackground(config: CanvasBgConfig, painted: unknown): CanvasBgConfig | null {
-  if (typeof painted === 'string') {
-    return painted ? { ...config, type: 'solid', color: painted } : { ...config, type: 'transparent' };
-  }
-  if (painted == null) return { ...config, type: 'transparent' };
-  if (config.type === 'gradient') return config;
-  const g = painted as {
-    type?: string;
-    coords?: { x1: number; y1: number; x2: number; y2: number; r2?: number };
-    colorStops?: { offset: number; color: string }[];
-  };
-  if ((g.type !== 'linear' && g.type !== 'radial') || !g.coords || !g.colorStops) return null;
-  const { x1, y1, x2, y2, r2 } = g.coords;
-  return {
-    ...config,
-    type: 'gradient',
-    gradientType: g.type,
-    gradientStops: g.colorStops.map(({ offset, color }) => ({ offset, color })),
-    gradientAngle: (Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI,
-    radialRadius: r2 ?? config.radialRadius,
-  };
 }
 
 export function useSpxProject(params: UseSpxProjectParams) {
@@ -85,7 +58,7 @@ export function useSpxProject(params: UseSpxProjectParams) {
         name: projectName,
         width: canvasSize.width,
         height: canvasSize.height,
-        background: resolveBackground(canvasBg, (canvasData as { background?: unknown }).background),
+        background: resolveCanvasBackground(canvasBg, canvasData),
         canvasData,
         previewDataUrl: controller.exportCanvas('png', 1, Math.min(1, 512 / Math.max(canvasSize.width, canvasSize.height))),
         fonts: (await localforage.getItem<StoredFont[]>(FONTS_STORE_KEY)) || [],

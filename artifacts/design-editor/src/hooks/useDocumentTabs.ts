@@ -10,6 +10,7 @@ import {
   useProjects,
 } from '@/hooks/useProjects';
 import { useEditor, type CanvasBgConfig } from '@/store/editorStore';
+import { readBackgroundImageMeta, resolveCanvasBackground } from '@/lib/canvasBackground';
 import { createBlankProject } from '@/lib/projectLaunch';
 
 /** Name a design has until the user renames it. Tabs show "Design N" for it. */
@@ -69,7 +70,7 @@ function nextOrdinal(tabs: DocumentTab[]): number {
 function isBgConfig(value: unknown): value is CanvasBgConfig {
   if (typeof value !== 'object' || value === null) return false;
   const v = value as Partial<CanvasBgConfig>;
-  return (v.type === 'solid' || v.type === 'transparent' || v.type === 'gradient')
+  return (v.type === 'solid' || v.type === 'transparent' || v.type === 'gradient' || v.type === 'image')
     && typeof v.color === 'string'
     && Array.isArray(v.gradientStops);
 }
@@ -250,6 +251,9 @@ export function useDocumentTabs({
     const background = (project.canvasJSON as { background?: unknown }).background;
     const base = stateRef.current.canvasBg;
     const canvasBg = backgroundsRef.current[id]
+      ?? (readBackgroundImageMeta(project.canvasJSON)
+        ? (resolveCanvasBackground(base, project.canvasJSON) ?? base)
+        : null)
       ?? (typeof background === 'string' && background
         ? { ...base, type: 'solid' as const, color: background }
         : { ...base, type: 'solid' as const, color: '#ffffff' });

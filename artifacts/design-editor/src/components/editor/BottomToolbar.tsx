@@ -6,6 +6,7 @@ import {
   Droplet, Sparkles, SquareRoundCorner, Maximize2, Grip, Eraser, Scissors,
 } from 'lucide-react';
 import { useEditor, ActivePanel } from '@/store/editorStore';
+import { haptic } from '@/lib/haptics';
 import SelectionQuickStrip from '@/components/editor/SelectionQuickStrip';
 import { usePersistentScrollLeft } from '@/hooks/usePersistentScrollLeft';
 import PerspectiveIcon from '@/components/icons/PerspectiveIcon';
@@ -91,7 +92,7 @@ export default function BottomToolbar({
       dispatch({ type: 'SET_TOOL', payload: 'select' });
       dispatch({ type: 'CLOSE_PANEL' });
       dispatch({ type: 'SET_SELECTION_STRIP', payload: true });
-      try { navigator.vibrate?.(12); } catch { /* optional haptic */ }
+      haptic('light');
     }, SELECT_LONG_PRESS_MS);
   };
 

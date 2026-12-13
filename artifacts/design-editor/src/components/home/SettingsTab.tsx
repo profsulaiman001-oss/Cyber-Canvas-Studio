@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
-import { ArrowLeftRight, HardDrive, RotateCcw, Trash2 } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { useState } from 'react';
+import { FileOutput, Palette, RotateCcw } from 'lucide-react';
+import { CsLogoMark } from '@/components/CyberStudioLogo';
 import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
 import {
@@ -13,79 +13,63 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { clearAllProjects, type Project } from '@/hooks/useProjects';
+import type { Project } from '@/hooks/useProjects';
+import { useIsDesktop } from '@/hooks/useIsDesktop';
 import { useToast } from '@/hooks/use-toast';
-import {
-  GRID_SIZE_OPTIONS,
-  MAX_CANVAS_PX,
-  MIN_CANVAS_PX,
-  clampCanvasDimension,
-  type AppSettings,
-  type ExportScale,
-} from '@/lib/appSettings';
+import { SURFACES } from '@/lib/appearance';
+import type { AppSettings, AppSurface, ExportFormat, ExportScale, PreviewQuality } from '@/lib/appSettings';
+import { useCreatorProfile } from '@/lib/creatorProfile';
+import { haptic, hapticsSupported } from '@/lib/haptics';
 import { HOME_COLORS, panelStyle } from './shared';
+import ProfileCard from './settings/ProfileCard';
+import StatsCard from './settings/StatsCard';
+import StorageCard from './settings/StorageCard';
+import { Divider, Field, Segmented, SettingsCard, ToggleRow, insetStyle } from './settings/ui';
 
 interface SettingsTabProps {
   settings: AppSettings;
   onUpdate: (patch: Partial<AppSettings>) => void;
   onReset: () => void;
   projects: Project[];
+  /** Reload the project list (after import / delete). */
   onProjectsCleared: () => Promise<void> | void;
+  /** Reload and rebuild previews after the thumbnail cache was cleared. */
+  onThumbnailsCleared: () => Promise<void> | void;
 }
 
-function formatBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return '0 MB';
-  const mb = bytes / (1024 * 1024);
-  return mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${mb < 10 ? mb.toFixed(1) : Math.round(mb)} MB`;
-}
+const APP_VERSION = (import.meta.env.VITE_APP_VERSION as string | undefined) || '1.0';
 
-function Group({ title, description, children }: { title: string; description?: string; children: React.ReactNode }) {
+function SurfacePicker({ value, onChange }: { value: AppSurface; onChange: (surface: AppSurface) => void }) {
   return (
-    <section className="rounded-2xl p-4" style={panelStyle}>
-      <h2 className="text-sm font-semibold text-foreground">{title}</h2>
-      {description && <p className="mt-0.5 text-[11px]" style={{ color: HOME_COLORS.muted }}>{description}</p>}
-      <div className="mt-3 space-y-4">{children}</div>
-    </section>
-  );
-}
-
-function Row({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
-  return (
-    <div className="flex items-center justify-between gap-4">
-      <div className="min-w-0">
-        <p className="text-sm text-foreground">{label}</p>
-        {hint && <p className="text-[11px]" style={{ color: HOME_COLORS.muted }}>{hint}</p>}
-      </div>
-      <div className="shrink-0">{children}</div>
-    </div>
-  );
-}
-
-function Segmented<T extends string | number>({
-  value,
-  options,
-  onChange,
-  label,
-}: {
-  value: T;
-  options: { value: T; label: string }[];
-  onChange: (value: T) => void;
-  label: string;
-}) {
-  return (
-    <div className="flex rounded-lg p-0.5" style={{ background: '#0B0E13', border: `1px solid ${HOME_COLORS.borderSoft}` }} role="group" aria-label={label}>
-      {options.map((option) => {
-        const active = option.value === value;
+    <div className="grid grid-cols-3 gap-2" role="group" aria-label="Studio surface">
+      {SURFACES.map((surface) => {
+        const active = surface.id === value;
         return (
           <button
-            key={String(option.value)}
+            key={surface.id}
             type="button"
-            onClick={() => onChange(option.value)}
             aria-pressed={active}
-            className="min-h-[32px] rounded-md px-3 text-xs font-medium transition-colors"
-            style={{ background: active ? 'rgba(0,245,255,0.16)' : 'transparent', color: active ? HOME_COLORS.accent : '#cbd5e1' }}
+            onClick={() => { if (!active) { onChange(surface.id); haptic('light'); } }}
+            className="flex min-w-0 flex-col items-center gap-2 rounded-xl p-2 pb-2.5 transition-[box-shadow,background] duration-150 active:scale-[0.98]"
+            style={{
+              ...insetStyle,
+              boxShadow: active ? 'inset 0 0 0 1px rgba(0,245,255,0.5), 0 0 16px -6px rgba(0,245,255,0.55)' : insetStyle.boxShadow,
+              background: active ? 'rgba(0,245,255,0.06)' : HOME_COLORS.inset,
+            }}
+            data-testid={`surface-${surface.id}`}
           >
-            {option.label}
+            <span
+              className="relative block h-[46px] w-full overflow-hidden rounded-lg"
+              style={{ background: surface.bg, boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.1)' }}
+              aria-hidden="true"
+            >
+              <span className="absolute inset-x-1.5 bottom-1.5 top-4 rounded-[5px]" style={{ background: surface.panel, boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.07)' }} />
+              <span className="absolute left-2.5 top-[22px] h-1 w-8 rounded-full" style={{ background: surface.raised }} />
+              <span className="absolute left-2.5 top-[30px] h-1 w-5 rounded-full" style={{ background: active ? HOME_COLORS.accent : surface.raised }} />
+            </span>
+            <span className="whitespace-nowrap text-[12px] font-medium leading-none" style={{ color: active ? HOME_COLORS.accent : '#b6c1d1' }}>
+              {surface.label}
+            </span>
           </button>
         );
       })}
@@ -93,190 +77,172 @@ function Segmented<T extends string | number>({
   );
 }
 
-function DimensionInput({ value, label, onCommit }: { value: number; label: string; onCommit: (n: number) => void }) {
-  const [draft, setDraft] = useState(String(value));
-  useEffect(() => { setDraft(String(value)); }, [value]);
-  const commit = () => {
-    const n = parseInt(draft, 10);
-    const next = clampCanvasDimension(Number.isFinite(n) ? n : value);
-    setDraft(String(next));
-    if (next !== value) onCommit(next);
-  };
-  return (
-    <input
-      inputMode="numeric"
-      pattern="[0-9]*"
-      value={draft}
-      onChange={(e) => setDraft(e.target.value.replace(/[^0-9]/g, '').slice(0, 5))}
-      onBlur={commit}
-      onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
-      aria-label={label}
-      className="h-10 w-24 rounded-lg px-3 text-base outline-none focus:ring-1"
-      style={{ background: '#0B0E13', border: `1px solid ${HOME_COLORS.borderSoft}`, color: '#fff', '--tw-ring-color': HOME_COLORS.accent } as React.CSSProperties}
-    />
-  );
-}
-
-export default function SettingsTab({ settings, onUpdate, onReset, projects, onProjectsCleared }: SettingsTabProps) {
+export default function SettingsTab({ settings, onUpdate, onReset, projects, onProjectsCleared, onThumbnailsCleared }: SettingsTabProps) {
+  const isDesktop = useIsDesktop();
   const { toast } = useToast();
-  const [usage, setUsage] = useState<{ used: number; quota: number } | null>(null);
-  const [persisted, setPersisted] = useState<boolean | null>(null);
-  const [confirmClear, setConfirmClear] = useState(false);
-  const [clearing, setClearing] = useState(false);
+  const { profile, update: updateProfile } = useCreatorProfile();
+  const [confirmReset, setConfirmReset] = useState(false);
+  const surface = SURFACES.find((s) => s.id === settings.surface) ?? SURFACES[0];
+  const lossy = settings.exportFormat === 'jpeg' || settings.exportFormat === 'webp';
 
-  const loadStorageStatus = useCallback(async () => {
-    try {
-      const estimate = await navigator.storage?.estimate?.();
-      if (estimate && typeof estimate.usage === 'number') setUsage({ used: estimate.usage, quota: estimate.quota ?? 0 });
-      else setUsage(null);
-    } catch { setUsage(null); }
-    try {
-      setPersisted((await navigator.storage?.persisted?.()) ?? null);
-    } catch { setPersisted(null); }
-  }, []);
-
-  useEffect(() => { void loadStorageStatus(); }, [loadStorageStatus, projects.length]);
-
-  const handleClear = async () => {
-    setConfirmClear(false);
-    setClearing(true);
-    try {
-      await clearAllProjects();
-      await onProjectsCleared();
-      await loadStorageStatus();
-      toast({ title: 'Local projects deleted', description: 'All saved designs were removed from this device.' });
-    } catch {
-      toast({ title: 'Couldn’t delete projects', description: 'Local storage could not be updated.', variant: 'destructive' });
-    } finally {
-      setClearing(false);
-    }
+  const handleReset = () => {
+    setConfirmReset(false);
+    onReset();
+    haptic('medium');
+    toast({ title: 'Preferences reset', description: 'App preferences are back to their defaults. Your designs and profile are untouched.' });
   };
 
   return (
-    <div className="space-y-4">
-      <Group title="Default canvas size" description="Used to pre-fill the Create launchpad.">
-        <div className="flex items-end gap-2">
-          <label>
-            <span className="mb-1 block text-[11px]" style={{ color: HOME_COLORS.muted }}>Width (px)</span>
-            <DimensionInput value={settings.defaultWidth} label="Default width in pixels" onCommit={(n) => onUpdate({ defaultWidth: n })} />
-          </label>
-          <button
-            type="button"
-            onClick={() => onUpdate({ defaultWidth: settings.defaultHeight, defaultHeight: settings.defaultWidth })}
-            className="mb-0.5 flex h-9 w-9 items-center justify-center rounded-lg"
-            style={{ border: `1px solid ${HOME_COLORS.borderSoft}`, color: HOME_COLORS.accent }}
-            aria-label="Swap default width and height"
-          >
-            <ArrowLeftRight size={15} />
-          </button>
-          <label>
-            <span className="mb-1 block text-[11px]" style={{ color: HOME_COLORS.muted }}>Height (px)</span>
-            <DimensionInput value={settings.defaultHeight} label="Default height in pixels" onCommit={(n) => onUpdate({ defaultHeight: n })} />
-          </label>
+    <div className="space-y-4 pb-8 md:space-y-5" data-testid="settings-tab">
+      <ProfileCard profile={profile} onChange={updateProfile} />
+      <StatsCard projects={projects} />
+
+      <div className="grid gap-4 md:gap-5 lg:grid-cols-2 lg:items-start">
+        <div className="min-w-0 space-y-4 md:space-y-5">
+          <SettingsCard icon={Palette} title="Workspace & Appearance" description="How Spiexel looks and feels" testId="settings-appearance">
+            <Field label="Studio surface" hint={surface.hint}>
+              <SurfacePicker value={settings.surface} onChange={(next) => onUpdate({ surface: next })} />
+            </Field>
+
+            <Divider />
+
+            <ToggleRow
+              label="Haptic feedback"
+              hint={hapticsSupported() ? 'Subtle taps on controls and long-presses.' : 'This device doesn’t report haptic support.'}
+            >
+              <Switch
+                checked={settings.haptics}
+                onCheckedChange={(haptics) => { onUpdate({ haptics }); if (haptics) haptic('light'); }}
+                aria-label="Haptic feedback"
+                data-testid="switch-haptics"
+              />
+            </ToggleRow>
+
+            <Divider />
+
+            <Field
+              label="Canvas preview quality"
+              hint={settings.previewQuality === 'high' ? 'Sharpest canvas, rendered at your screen’s full density.' : 'Lighter on older devices. Applies the next time you open a design.'}
+            >
+              <Segmented<PreviewQuality>
+                label="Canvas preview quality"
+                value={settings.previewQuality}
+                options={[{ value: 'standard', label: 'Standard' }, { value: 'high', label: 'High DPI' }]}
+                onChange={(previewQuality) => onUpdate({ previewQuality })}
+              />
+            </Field>
+          </SettingsCard>
+
+          <SettingsCard icon={FileOutput} title="Export Defaults" description="Pre-selected in the Export dialog" testId="settings-export">
+            <Field label="Format">
+              <Segmented<ExportFormat>
+                label="Export format"
+                value={settings.exportFormat}
+                options={[
+                  { value: 'png', label: 'PNG' },
+                  { value: 'jpeg', label: 'JPEG' },
+                  { value: 'webp', label: 'WEBP' },
+                  { value: 'svg', label: 'SVG' },
+                  { value: 'pdf', label: 'PDF' },
+                ]}
+                onChange={(exportFormat) => onUpdate({ exportFormat })}
+              />
+            </Field>
+            <Field label="Resolution">
+              <Segmented<ExportScale>
+                label="Export scale"
+                value={settings.exportScale}
+                options={[{ value: '1', label: '1×' }, { value: '2', label: '2×' }, { value: '3', label: '3×' }, { value: '4', label: '4×' }]}
+                onChange={(exportScale) => onUpdate({ exportScale })}
+              />
+            </Field>
+            {lossy && (
+              <div>
+                <div className="mb-3 flex items-center justify-between gap-3">
+                  <p className="text-[13px] font-medium" style={{ color: HOME_COLORS.text }}>{settings.exportFormat === 'webp' ? 'WEBP' : 'JPEG'} quality</p>
+                  <span className="rounded-full px-2 py-0.5 text-[11.5px] font-medium tabular-nums" style={{ background: 'rgba(0,245,255,0.1)', color: HOME_COLORS.accent }}>
+                    {settings.exportQuality}%
+                  </span>
+                </div>
+                <Slider
+                  value={[settings.exportQuality]}
+                  min={1}
+                  max={100}
+                  step={1}
+                  onValueChange={([v]) => onUpdate({ exportQuality: v })}
+                  aria-label="Export quality"
+                />
+              </div>
+            )}
+          </SettingsCard>
         </div>
-        <p className="text-[11px]" style={{ color: HOME_COLORS.muted }}>{MIN_CANVAS_PX}–{MAX_CANVAS_PX} px per side.</p>
-      </Group>
 
-      <Group title="Editor defaults" description="Applied when you start a new design.">
-        <Row label="Show grid">
-          <Switch checked={settings.gridEnabled} onCheckedChange={(checked) => onUpdate({ gridEnabled: checked })} aria-label="Show grid by default" />
-        </Row>
-        <Row label="Snap to grid">
-          <Switch checked={settings.snapToGrid} onCheckedChange={(checked) => onUpdate({ snapToGrid: checked })} aria-label="Snap to grid by default" />
-        </Row>
-        <Row label="Grid size" hint="Pixels between grid lines">
-          <Segmented
-            label="Grid size"
-            value={settings.gridSize}
-            options={GRID_SIZE_OPTIONS.map((n) => ({ value: n as number, label: String(n) }))}
-            onChange={(n) => onUpdate({ gridSize: n })}
+        <div className="min-w-0 space-y-4 md:space-y-5">
+          <StorageCard
+            settings={settings}
+            onUpdate={onUpdate}
+            projects={projects}
+            isDesktop={isDesktop}
+            onProjectsCleared={onProjectsCleared}
+            onThumbnailsCleared={onThumbnailsCleared}
           />
-        </Row>
-      </Group>
 
-      <Group title="Export defaults" description="Pre-selected in the Export dialog.">
-        <Row label="Format">
-          <Segmented
-            label="Export format"
-            value={settings.exportFormat}
-            options={[{ value: 'png', label: 'PNG' }, { value: 'jpeg', label: 'JPEG' }, { value: 'webp', label: 'WEBP' }, { value: 'svg', label: 'SVG' }, { value: 'pdf', label: 'PDF' }]}
-            onChange={(v) => onUpdate({ exportFormat: v })}
-          />
-        </Row>
-        <Row label="Resolution">
-          <Segmented<ExportScale>
-            label="Export scale"
-            value={settings.exportScale}
-            options={[{ value: '1', label: '1×' }, { value: '2', label: '2×' }, { value: '3', label: '3×' }, { value: '4', label: '4×' }]}
-            onChange={(v) => onUpdate({ exportScale: v })}
-          />
-        </Row>
-        {(settings.exportFormat === 'jpeg' || settings.exportFormat === 'webp') && (
-          <div>
-            <div className="mb-2 flex items-center justify-between">
-              <p className="text-sm text-foreground">{settings.exportFormat === 'webp' ? 'WEBP' : 'JPEG'} quality</p>
-              <span className="text-xs tabular-nums" style={{ color: HOME_COLORS.accent }}>{settings.exportQuality}%</span>
+          <section
+            className="relative min-w-0 overflow-hidden rounded-[20px] p-5"
+            style={{
+              ...panelStyle,
+              background: `radial-gradient(110% 80% at 100% 0%, rgba(0,245,255,0.08) 0%, rgba(0,245,255,0) 60%), linear-gradient(180deg, rgba(255,255,255,0.03) 0%, rgba(255,255,255,0) 40%), ${HOME_COLORS.panel}`,
+              border: `1px solid ${HOME_COLORS.border}`,
+            }}
+            data-testid="settings-about"
+          >
+            <div className="pointer-events-none absolute inset-x-6 top-0 h-px" style={{ background: 'linear-gradient(90deg, transparent, rgba(0,245,255,0.5), transparent)' }} />
+            <div className="flex items-center gap-3.5">
+              <span
+                className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl"
+                style={{ background: 'rgba(0,245,255,0.07)', boxShadow: 'inset 0 0 0 1px rgba(0,245,255,0.22), 0 0 24px -8px rgba(0,245,255,0.5)' }}
+              >
+                <CsLogoMark size={26} />
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-[16px] font-semibold leading-tight tracking-tight" style={{ color: HOME_COLORS.text }}>Spiexel</h2>
+                  <span
+                    className="rounded-full px-2 py-0.5 text-[10.5px] font-semibold tabular-nums tracking-wide"
+                    style={{ background: 'rgba(0,245,255,0.1)', color: HOME_COLORS.accent, boxShadow: 'inset 0 0 0 1px rgba(0,245,255,0.22)' }}
+                    data-testid="app-version"
+                  >
+                    v{APP_VERSION}
+                  </span>
+                </div>
+                <p className="mt-0.5 text-[11.5px] leading-snug" style={{ color: HOME_COLORS.muted }}>Shape your vision. Fully offline, always on this device.</p>
+              </div>
             </div>
-            <Slider
-              value={[settings.exportQuality]}
-              min={1}
-              max={100}
-              step={1}
-              onValueChange={([v]) => onUpdate({ exportQuality: v })}
-              aria-label="Export quality"
-            />
-          </div>
-        )}
-      </Group>
 
-      <Group title="Local storage" description="Designs and settings never leave this device.">
-        <div className="flex items-start gap-3 rounded-xl p-3" style={{ background: '#0B0E13', border: `1px solid ${HOME_COLORS.borderSoft}` }}>
-          <HardDrive size={18} className="mt-0.5 shrink-0" style={{ color: HOME_COLORS.accent }} />
-          <dl className="grid flex-1 grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs">
-            <dt style={{ color: HOME_COLORS.muted }}>Saved projects</dt>
-            <dd className="text-right text-foreground" data-testid="storage-project-count">{projects.length}</dd>
-            <dt style={{ color: HOME_COLORS.muted }}>Storage used</dt>
-            <dd className="text-right text-foreground">
-              {usage ? `${formatBytes(usage.used)}${usage.quota ? ` of ${formatBytes(usage.quota)}` : ''}` : 'Not reported'}
-            </dd>
-            <dt style={{ color: HOME_COLORS.muted }}>Persistent storage</dt>
-            <dd className="text-right text-foreground">{persisted === null ? 'Unknown' : persisted ? 'Protected' : 'Standard'}</dd>
-          </dl>
+            <button
+              type="button"
+              onClick={() => setConfirmReset(true)}
+              className="mt-5 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl text-[13px] font-medium transition-[background,transform] duration-150 active:scale-[0.99] md:hover:bg-white/[0.04]"
+              style={{ border: `1px solid ${HOME_COLORS.borderSoft}`, color: HOME_COLORS.text }}
+              data-testid="button-reset-settings"
+            >
+              <RotateCcw size={15} style={{ color: HOME_COLORS.accent }} /> Reset App Preferences
+            </button>
+          </section>
         </div>
-        <div className="flex flex-col gap-2 sm:flex-row">
-          <Button
-            variant="outline"
-            className="h-10 flex-1 gap-2"
-            onClick={() => { onReset(); toast({ title: 'Preferences reset', description: 'Settings are back to their defaults.' }); }}
-            data-testid="button-reset-settings"
-          >
-            <RotateCcw size={15} /> Reset preferences
-          </Button>
-          <Button
-            variant="outline"
-            className="h-10 flex-1 gap-2 border-red-500/40 text-red-400 hover:bg-red-500/10 hover:text-red-400"
-            onClick={() => setConfirmClear(true)}
-            disabled={clearing || projects.length === 0}
-            data-testid="button-delete-all-projects"
-          >
-            <Trash2 size={15} /> Delete all projects
-          </Button>
-        </div>
-      </Group>
+      </div>
 
-      <AlertDialog open={confirmClear} onOpenChange={setConfirmClear}>
+      <AlertDialog open={confirmReset} onOpenChange={setConfirmReset}>
         <AlertDialogContent className="max-w-sm">
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete all projects?</AlertDialogTitle>
+            <AlertDialogTitle>Reset app preferences?</AlertDialogTitle>
             <AlertDialogDescription>
-              This permanently removes {projects.length} saved design{projects.length === 1 ? '' : 's'} from this device. Your preferences are kept. This can’t be undone.
+              Studio surface, haptics, preview quality, auto-save and export defaults go back to their original values. Your designs, creator profile and stats are not affected.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={() => void handleClear()} className="bg-red-600 text-white hover:bg-red-700" data-testid="button-confirm-delete-all">
-              Delete all
-            </AlertDialogAction>
+            <AlertDialogAction onClick={handleReset} data-testid="button-confirm-reset">Reset</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

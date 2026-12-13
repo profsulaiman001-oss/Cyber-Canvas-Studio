@@ -4,9 +4,12 @@ import type { Project } from '@/hooks/useProjects';
 import { templatePreviewDataUrl, type StarterTemplate } from '@/data/templates';
 
 export const HOME_COLORS = {
-  bg: '#090c11',
-  panel: '#0e1218',
-  panelRaised: '#141a23',
+  // Surfaces follow Settings → Studio Surface through CSS variables (index.css);
+  // the fallbacks are the Obsidian defaults.
+  bg: 'var(--sx-bg, #090c11)',
+  panel: 'var(--sx-panel, #0e1218)',
+  panelRaised: 'var(--sx-raised, #141a23)',
+  inset: 'var(--sx-inset, #0B0E13)',
   border: 'rgba(0,245,255,0.12)',
   borderSoft: 'rgba(255,255,255,0.07)',
   hairline: 'rgba(255,255,255,0.06)',

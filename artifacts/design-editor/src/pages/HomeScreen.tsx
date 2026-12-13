@@ -71,6 +71,13 @@ export default function HomeScreen({ tab, onTabChange, onOpenProject }: HomeScre
     return () => { cancelled = true; };
   }, [status, projects]);
 
+  // After "Clear Thumbnail Cache": forget earlier attempts so every cleared
+  // preview is rebuilt in the background by the idle upgrade pass above.
+  const handleThumbnailsCleared = useCallback(async () => {
+    upgradeAttemptedRef.current.clear();
+    await refresh();
+  }, [refresh]);
+
   /** Create a project record, then hand it to the editor. Guards against double taps. */
   const launch = useCallback(async (factory: () => Promise<Project>) => {
     if (busyRef.current) return;
@@ -143,7 +150,14 @@ export default function HomeScreen({ tab, onTabChange, onOpenProject }: HomeScre
         />
       )}
       {tab === 'settings' && (
-        <SettingsTab settings={settings} onUpdate={update} onReset={reset} projects={projects} onProjectsCleared={refresh} />
+        <SettingsTab
+          settings={settings}
+          onUpdate={update}
+          onReset={reset}
+          projects={projects}
+          onProjectsCleared={refresh}
+          onThumbnailsCleared={handleThumbnailsCleared}
+        />
       )}
     </div>
   );

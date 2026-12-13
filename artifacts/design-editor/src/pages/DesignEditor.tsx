@@ -3,6 +3,7 @@ import { useRef, useState, useEffect, useCallback, useMemo } from 'react';
 import { useFabricCanvas } from '@/hooks/useFabricCanvas';
 import { getActiveProjectId, loadProjectById, useProjects } from '@/hooks/useProjects';
 import { captureArtboardThumbnail } from '@/lib/thumbnails';
+import { AUTO_SAVE_DELAYS, loadAppSettings } from '@/lib/appSettings';
 import { isModalPanel, useEditor } from '@/store/editorStore';
 import { loadStoredFonts } from '@/components/editor/FontUploader';
 import CanvasWorkspace from '@/components/editor/Canvas';
@@ -239,10 +240,25 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
   const handleCanvasChanged = useCallback(() => {
     dispatch({ type: 'SET_DIRTY', payload: true });
     scheduleThumbnailRef.current();
-    if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
+    // Settings → Auto-Save Interval. "Instant" is a short debounce (waits for a
+    // pause); 30s / 2m write at most once per interval even during continuous
+    // editing; "Off" leaves saving to the Save button and the Home exit prompt.
+    const mode = loadAppSettings().autoSave;
+    const delay = AUTO_SAVE_DELAYS[mode];
+    if (delay === null) {
+      if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
+      autoSaveTimerRef.current = null;
+      return;
+    }
+    if (mode === 'instant' || !autoSaveTimerRef.current) {
+      if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
+    } else {
+      return; // an interval save is already pending
+    }
     const projectId = currentProjectIdRef.current;
     if (!projectId) return;
     autoSaveTimerRef.current = setTimeout(async () => {
+      autoSaveTimerRef.current = null;
       const activeController = controllerRef.current;
       const latestState = editorStateRef.current;
       if (!activeController || (projectId !== null && currentProjectIdRef.current !== projectId)) return;
@@ -266,7 +282,7 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
       } catch {
         // Manual Save remains available if a browser storage write fails.
       }
-    }, 3000);
+    }, delay);
   }, [dispatch, persistProject]);
 
   const handleUndoRedoChange = useCallback(

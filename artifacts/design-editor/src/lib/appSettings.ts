@@ -1,9 +1,14 @@
 import { useCallback, useRef, useState } from 'react';
+import { applySurface } from '@/lib/appearance';
 
 /**
  * App-level preferences for Spiexel, persisted in localStorage so they work
  * offline and survive restarts. Everything is validated on read, so a missing,
  * hand-edited or corrupt entry silently falls back to the defaults.
+ *
+ * Per-design editor options (grid, snapping, canvas size) are deliberately NOT
+ * stored here — they live in the editor. Older saved entries that still carry
+ * those keys are simply ignored and dropped on the next write.
  */
 export const APP_SETTINGS_KEY = 'spiexel_app_settings';
 
@@ -14,32 +19,50 @@ export type ExportFormat = 'png' | 'jpeg' | 'webp' | 'svg' | 'pdf';
 export type ExportScale = '1' | '2' | '3' | '4';
 export const EXPORT_FORMATS: readonly ExportFormat[] = ['png', 'jpeg', 'webp', 'svg', 'pdf'];
 
+export type AppSurface = 'obsidian' | 'oled' | 'slate';
+export const APP_SURFACES: readonly AppSurface[] = ['obsidian', 'oled', 'slate'];
+
+export type PreviewQuality = 'standard' | 'high';
+
+export type AutoSaveMode = 'instant' | '30s' | '2m' | 'off';
+export const AUTO_SAVE_MODES: readonly AutoSaveMode[] = ['instant', '30s', '2m', 'off'];
+/** Quiet time (ms) before a change is written. `null` means manual saving only. */
+export const AUTO_SAVE_DELAYS: Record<AutoSaveMode, number | null> = {
+  instant: 1500,
+  '30s': 30_000,
+  '2m': 120_000,
+  off: null,
+};
+
 export interface AppSettings {
   /** Size (px) pre-filled in the Create launchpad and used for new blank designs. */
   defaultWidth: number;
   defaultHeight: number;
-  /** Editor grid / snap defaults, applied whenever a new design is opened. */
-  gridEnabled: boolean;
-  snapToGrid: boolean;
-  gridSize: number;
   /** Export dialog defaults. */
   exportFormat: ExportFormat;
   exportQuality: number; // 1–100, JPEG / WEBP (and PDF page image)
   exportScale: ExportScale;
+  /** Studio surface theme (applied live through CSS variables). */
+  surface: AppSurface;
+  /** Light haptic ticks on touch devices that support them. */
+  haptics: boolean;
+  /** `high` renders the editor canvas at the device pixel ratio; `standard` at 1×. */
+  previewQuality: PreviewQuality;
+  /** How soon edits are written to local storage. */
+  autoSave: AutoSaveMode;
 }
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
   defaultWidth: 1080,
   defaultHeight: 1080,
-  gridEnabled: false,
-  snapToGrid: false,
-  gridSize: 20,
   exportFormat: 'png',
   exportQuality: 95,
   exportScale: '2',
+  surface: 'obsidian',
+  haptics: true,
+  previewQuality: 'high',
+  autoSave: 'instant',
 };
-
-export const GRID_SIZE_OPTIONS = [10, 20, 25, 40, 50] as const;
 
 export function clampCanvasDimension(value: number): number {
   if (!Number.isFinite(value)) return DEFAULT_APP_SETTINGS.defaultWidth;
@@ -58,25 +81,40 @@ function sanitizeSettings(raw: unknown): AppSettings {
   return {
     defaultWidth: clampCanvasDimension(num(raw.defaultWidth, d.defaultWidth)),
     defaultHeight: clampCanvasDimension(num(raw.defaultHeight, d.defaultHeight)),
-    gridEnabled: bool(raw.gridEnabled, d.gridEnabled),
-    snapToGrid: bool(raw.snapToGrid, d.snapToGrid),
-    gridSize: Math.min(200, Math.max(2, Math.round(num(raw.gridSize, d.gridSize)))),
     exportFormat: EXPORT_FORMATS.includes(raw.exportFormat as ExportFormat) ? (raw.exportFormat as ExportFormat) : 'png',
     exportQuality: Math.min(100, Math.max(1, Math.round(num(raw.exportQuality, d.exportQuality)))),
     exportScale: raw.exportScale === '1' || raw.exportScale === '3' || raw.exportScale === '4' ? raw.exportScale : '2',
+    surface: APP_SURFACES.includes(raw.surface as AppSurface) ? (raw.surface as AppSurface) : d.surface,
+    haptics: bool(raw.haptics, d.haptics),
+    previewQuality: raw.previewQuality === 'standard' ? 'standard' : 'high',
+    autoSave: AUTO_SAVE_MODES.includes(raw.autoSave as AutoSaveMode) ? (raw.autoSave as AutoSaveMode) : d.autoSave,
   };
 }
 
+/** In-memory copy so hot paths (every canvas change) never re-parse localStorage. */
+let cached: AppSettings | null = null;
+
+if (typeof window !== 'undefined') {
+  // Another tab / window changed the preferences.
+  window.addEventListener('storage', (event) => {
+    if (event.key === APP_SETTINGS_KEY || event.key === null) cached = null;
+  });
+}
+
 export function loadAppSettings(): AppSettings {
-  try {
-    const stored = localStorage.getItem(APP_SETTINGS_KEY);
-    return sanitizeSettings(stored ? JSON.parse(stored) : null);
-  } catch {
-    return { ...DEFAULT_APP_SETTINGS };
+  if (!cached) {
+    try {
+      const stored = localStorage.getItem(APP_SETTINGS_KEY);
+      cached = sanitizeSettings(stored ? JSON.parse(stored) : null);
+    } catch {
+      cached = { ...DEFAULT_APP_SETTINGS };
+    }
   }
+  return { ...cached };
 }
 
 export function saveAppSettings(settings: AppSettings): void {
+  cached = { ...settings };
   try {
     localStorage.setItem(APP_SETTINGS_KEY, JSON.stringify(settings));
   } catch {
@@ -93,6 +131,7 @@ export function useAppSettings() {
     latest.current = next;
     setSettings(next);
     saveAppSettings(next);
+    applySurface(next.surface);
   }, []);
 
   const reset = useCallback(() => {
@@ -100,6 +139,7 @@ export function useAppSettings() {
     latest.current = next;
     setSettings(next);
     saveAppSettings(next);
+    applySurface(next.surface);
   }, []);
 
   return { settings, update, reset };

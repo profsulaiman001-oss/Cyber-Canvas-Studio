@@ -2,8 +2,13 @@ import { updateProjectThumbnail, type Project } from '@/hooks/useProjects';
 import { renderProjectToDataUrl } from '@/lib/renderProjectImage';
 import { THUMB_LONG_SIDE, THUMB_QUALITY, THUMB_VERSION } from '@/lib/thumbnails';
 
-/** Projects saved by older builds carry a soft 200px JPEG; SVG starters are already crisp. */
+/**
+ * Projects saved by older builds carry a soft 200px JPEG, and a cleared
+ * thumbnail cache leaves an empty preview; both are re-rendered. SVG starters
+ * are already crisp.
+ */
 export function needsThumbnailUpgrade(project: Project): boolean {
+  if (!project.thumbnail) return true;
   return project.thumbVersion !== THUMB_VERSION && project.thumbnail.startsWith('data:image/jpeg');
 }
 

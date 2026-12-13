@@ -1,5 +1,6 @@
 import { Capacitor } from '@capacitor/core';
 import { saveExportedFile } from './saveExportedFile';
+import { recordExport } from './activity';
 
 /** Saves an exported image: Gallery on Android (Capacitor), a download elsewhere. */
 export async function saveExportedImage(dataUrl: string, filename: string): Promise<'gallery' | 'download'> {
@@ -36,6 +37,7 @@ export async function saveExportedImage(dataUrl: string, filename: string): Prom
       albumIdentifier: album.identifier,
       fileName: filename.replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9_-]+/g, '_'),
     });
+    recordExport();
     return 'gallery';
   }
 
@@ -45,5 +47,6 @@ export async function saveExportedImage(dataUrl: string, filename: string): Prom
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
+  recordExport();
   return 'download';
 }

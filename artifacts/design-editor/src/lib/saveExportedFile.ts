@@ -1,4 +1,5 @@
 import { Capacitor } from '@capacitor/core';
+import { recordExport } from './activity';
 
 export type SaveFileResult = 'download' | 'share';
 
@@ -47,6 +48,7 @@ export async function saveExportedFile(
     });
     const { uri } = await Filesystem.getUri({ path, directory: Directory.Cache });
     await Share.share({ title: filename, files: [uri], dialogTitle: 'Save or share export' });
+    recordExport();
     return 'share';
   }
 
@@ -57,5 +59,6 @@ export async function saveExportedFile(
   } finally {
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
   }
+  recordExport();
   return 'download';
 }

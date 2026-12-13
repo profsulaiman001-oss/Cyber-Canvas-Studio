@@ -6,9 +6,10 @@ import DesignEditor from '@/pages/DesignEditor';
 import HomeScreen, { type HomeTab, type OpenProjectOptions } from '@/pages/HomeScreen';
 import { EditorProvider, useEditor, type CanvasBgConfig } from '@/store/editorStore';
 import { setActiveProjectId, type Project } from '@/hooks/useProjects';
-import { loadAppSettings } from '@/lib/appSettings';
 
 type View = 'home' | 'editor';
+
+const EDITOR_GRID_DEFAULTS = { gridEnabled: false, snapToGrid: false, gridSize: 20 } as const;
 
 /**
  * Top-level navigation: the app opens on the tabbed Home screen. Opening or
@@ -49,14 +50,14 @@ function AppShell() {
           : { ...current.canvasBg, type: 'solid', color: '#ffffff' },
     });
 
-    // Grid / snap defaults from Settings: for every new design, and once per
-    // session for existing ones (so a mid-session toggle is never overridden).
+    // Grid / snap are per-design editor options (no longer an app setting):
+    // every new design, and the first design of a session, starts from the
+    // editor's own defaults, so a mid-session toggle is never overridden.
     if (isNew || !sessionDefaultsApplied.current) {
       sessionDefaultsApplied.current = true;
-      const prefs = loadAppSettings();
-      if (current.gridEnabled !== prefs.gridEnabled) dispatch({ type: 'TOGGLE_GRID' });
-      if (current.snapToGrid !== prefs.snapToGrid) dispatch({ type: 'TOGGLE_SNAP' });
-      if (current.gridSize !== prefs.gridSize) dispatch({ type: 'SET_GRID_SIZE', payload: prefs.gridSize });
+      if (current.gridEnabled !== EDITOR_GRID_DEFAULTS.gridEnabled) dispatch({ type: 'TOGGLE_GRID' });
+      if (current.snapToGrid !== EDITOR_GRID_DEFAULTS.snapToGrid) dispatch({ type: 'TOGGLE_SNAP' });
+      if (current.gridSize !== EDITOR_GRID_DEFAULTS.gridSize) dispatch({ type: 'SET_GRID_SIZE', payload: EDITOR_GRID_DEFAULTS.gridSize });
     }
 
     // DesignEditor restores this project from storage when it mounts.

@@ -1,6 +1,11 @@
 import { createRoot } from "react-dom/client";
 import StartupSplash from "@/components/StartupSplash";
+import { applySurface } from "@/lib/appearance";
+import { loadAppSettings } from "@/lib/appSettings";
 import "./index.css";
+
+// Apply the saved Studio Surface before the first paint of the app.
+applySurface(loadAppSettings().surface);
 
 // ---------------------------------------------------------------------------
 // Animated "S" startup splash

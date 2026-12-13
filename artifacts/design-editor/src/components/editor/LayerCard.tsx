@@ -15,6 +15,7 @@ import {
   FolderOpen,
   GripVertical,
   Layers2,
+  Lock,
   MoreHorizontal,
   Pencil,
   Target,
@@ -98,25 +99,26 @@ function LayerThumb({
   thumbnailSrc?: string;
 }) {
   const thumbColor = fill || stroke || '#9CA3AF';
+  const frameClass = 'relative flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg';
   const surface = {
-    background: '#0D1117',
-    border: '1px solid rgba(255,255,255,0.08)',
+    background: '#0B1115',
+    boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.07)',
   };
 
   if (thumbnailSrc || imgSrc) {
     return (
       <div
-        className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl"
+        className={frameClass}
         style={{
-          ...surface,
-          background: 'repeating-conic-gradient(#151922 0% 25%, #10131a 0% 50%) 50% / 8px 8px',
+          background: 'repeating-conic-gradient(#1a222b 0% 25%, #11181f 0% 50%) 50% / 8px 8px',
+          boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.08)',
         }}
       >
         <img
           src={thumbnailSrc || imgSrc}
           alt=""
           draggable={false}
-          className="h-full w-full object-contain p-1"
+          className="h-full w-full object-contain p-0.5"
           style={{ opacity: thumbnailSrc ? 1 : opacity ?? 1 }}
         />
       </div>
@@ -127,19 +129,20 @@ function LayerThumb({
     const FolderIcon = collapsed ? Folder : FolderOpen;
     return (
       <div
-        className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
+        className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-lg"
         style={{
-          background: 'linear-gradient(145deg, rgba(0,242,254,0.20), rgba(0,242,254,0.05))',
-          border: '1px solid rgba(0,242,254,0.45)',
-          boxShadow: collapsed ? 'none' : '0 0 10px rgba(0,242,254,0.18)',
-          color: '#00f2fe',
+          background: 'linear-gradient(145deg, rgba(0,245,255,0.16), rgba(0,245,255,0.04))',
+          boxShadow: collapsed
+            ? 'inset 0 0 0 1px rgba(0,245,255,0.32)'
+            : 'inset 0 0 0 1px rgba(0,245,255,0.38), 0 0 10px rgba(0,245,255,0.14)',
+          color: '#00F5FF',
         }}
         data-testid="layer-folder-badge"
       >
-        <FolderIcon size={21} style={{ filter: 'drop-shadow(0 0 4px rgba(0,242,254,0.55))' }} />
+        <FolderIcon size={20} style={{ filter: 'drop-shadow(0 0 4px rgba(0,245,255,0.5))' }} />
         <span
-          className="absolute -right-1.5 -top-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[9px] font-bold leading-none"
-          style={{ background: '#00f2fe', color: '#0d1117', border: '1.5px solid #0d1117' }}
+          className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[9px] font-bold leading-none"
+          style={{ background: '#00F5FF', color: '#0B1115', border: '1.5px solid #0d1117' }}
           aria-label={`${childCount} items`}
         >
           {childCount}
@@ -150,7 +153,7 @@ function LayerThumb({
 
   if (type === 'circle') {
     return (
-      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl" style={surface}>
+      <div className={frameClass} style={surface}>
         <div className="h-6 w-6 rounded-full" style={{ background: thumbColor, opacity: opacity ?? 1 }} />
       </div>
     );
@@ -158,7 +161,7 @@ function LayerThumb({
 
   if (type === 'triangle') {
     return (
-      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl" style={surface}>
+      <div className={frameClass} style={surface}>
         <div
           style={{
             width: 0,
@@ -175,22 +178,22 @@ function LayerThumb({
 
   if (type === 'i-text' || type === 'text' || type === 'textbox') {
     return (
-      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl" style={surface}>
-        <span style={{ color: thumbColor, fontSize: 22, fontWeight: 700, lineHeight: 1, opacity: opacity ?? 1 }}>T</span>
+      <div className={frameClass} style={surface}>
+        <span style={{ color: thumbColor, fontSize: 21, fontWeight: 700, lineHeight: 1, opacity: opacity ?? 1 }}>T</span>
       </div>
     );
   }
 
   if (type === 'line' || type === 'path') {
     return (
-      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl" style={surface}>
+      <div className={frameClass} style={surface}>
         <div className="h-1 w-7 rounded-full" style={{ background: thumbColor, opacity: opacity ?? 1 }} />
       </div>
     );
   }
 
   return (
-    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl p-1.5" style={surface}>
+    <div className={`${frameClass} p-1.5`} style={surface}>
       <div className="h-full w-full rounded-md" style={{ background: thumbColor, opacity: opacity ?? 1 }} />
     </div>
   );
@@ -211,7 +214,7 @@ function ColorTagSelector({
     <div className="flex min-w-0 flex-wrap items-center gap-1.5">
       <button
         type="button"
-        className="flex h-7 shrink-0 items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.035] px-2 text-[10px] text-slate-300 transition-colors hover:bg-white/[0.08]"
+        className="flex h-7 shrink-0 items-center gap-1.5 rounded-lg border border-white/[0.07] bg-[#0B1115] px-2 text-[10px] font-medium text-slate-300 transition-colors hover:border-primary/25 hover:text-primary"
         onClick={() => setOpen((current) => !current)}
         aria-label={`Color tag for ${name}`}
         aria-expanded={open}
@@ -277,8 +280,8 @@ function ShelfButton({
       disabled={disabled}
       title={label}
       aria-label={label}
-      className={`flex min-w-0 flex-col items-center justify-center gap-1 rounded-lg border border-white/[0.06] bg-white/[0.025] px-1 py-1.5 text-[9px] leading-tight transition-colors hover:border-cyan-300/20 hover:bg-cyan-300/[0.07] disabled:cursor-not-allowed disabled:opacity-35 ${
-        destructive ? 'text-rose-300 hover:border-rose-300/20 hover:bg-rose-300/[0.07]' : 'text-slate-300 hover:text-cyan-100'
+      className={`flex min-w-0 flex-col items-center justify-center gap-1 rounded-lg border border-white/[0.06] bg-[#0B1115] px-1 py-1.5 text-[9px] font-medium leading-tight transition-colors hover:border-primary/25 hover:bg-primary/[0.07] disabled:cursor-not-allowed disabled:opacity-35 ${
+        destructive ? 'text-rose-300 hover:border-rose-300/25 hover:bg-rose-300/[0.07]' : 'text-slate-300 hover:text-primary'
       }`}
     >
       {children}
@@ -327,42 +330,56 @@ export default function LayerCard({
   const isText = obj.type === 'textbox' || obj.type === 'i-text' || obj.type === 'text';
   const childCount = obj.children?.length || 0;
   const effectiveDepth = Math.min(depth, 4);
-  const guideColor = 'rgba(0,242,254,0.28)';
-  const typeLabel = isGroup ? 'FOLDER' : isText ? 'TEXT' : obj.type.toUpperCase();
+  const guideColor = 'rgba(0,245,255,0.22)';
+  const isShape = ['rect', 'circle', 'ellipse', 'triangle', 'polygon', 'polyline'].includes(obj.type);
+  const typeLabel = isGroup
+    ? 'GROUP'
+    : isText
+      ? 'TEXT'
+      : isShape
+        ? 'SHAPE'
+        : obj.type.toUpperCase();
+  const isLocked = lockMode !== 'unlocked';
+  const accentColor = obj.tag ? TAG_COLORS[obj.tag] : '#00F5FF';
+  const showAccent = Boolean(obj.tag) || selected || isGroup;
 
   return (
     <div
       ref={cardRef}
       onClick={onSelect}
-      className="relative mb-2 rounded-xl p-2 transition-[background-color,border-color,box-shadow,opacity] duration-200"
+      className="relative mb-1.5 rounded-xl py-1.5 pl-2.5 pr-1.5 transition-[background-color,border-color,box-shadow,opacity] duration-200"
       style={{
         marginLeft: effectiveDepth * 16,
         background: selected
-          ? 'rgba(0,242,254,0.055)'
+          ? 'linear-gradient(90deg, rgba(0,245,255,0.075), rgba(0,245,255,0.03) 70%)'
           : isGroup
-            ? 'linear-gradient(135deg, rgba(0,242,254,0.075), #161b22 60%)'
+            ? 'linear-gradient(135deg, rgba(0,245,255,0.06), #10171E 60%)'
             : depth > 0
-              ? '#141920'
-              : '#161b22',
+              ? '#0E141A'
+              : '#10171E',
         border: selected
-          ? '1.5px solid #00f2fe'
+          ? '1px solid rgba(0,245,255,0.50)'
           : isGroup
-            ? '1px solid rgba(0,242,254,0.30)'
-            : '1px solid #21262d',
+            ? '1px solid rgba(0,245,255,0.20)'
+            : '1px solid rgba(255,255,255,0.06)',
         boxShadow: dropTarget && dragging
-          ? '0 0 0 1px rgba(0,242,254,0.55), inset 0 2px 0 rgba(0,242,254,0.75)'
+          ? '0 0 0 1px rgba(0,245,255,0.55), inset 0 2px 0 rgba(0,245,255,0.75)'
           : selected
-            ? '0 0 12px rgba(0,242,254,0.18)'
-            : '0 2px 8px rgba(0,0,0,0.14)',
+            ? '0 0 0 1px rgba(0,245,255,0.06), 0 0 14px rgba(0,245,255,0.12)'
+            : '0 1px 4px rgba(0,0,0,0.18)',
         opacity: dragging ? 0.68 : obj.visible ? 1 : 0.56,
       }}
       data-testid={`layer-item-${obj.id}`}
     >
-      {obj.tag && (
+      {showAccent && (
         <span
           aria-hidden="true"
           className="pointer-events-none absolute bottom-2 left-0 top-2 w-[3px] rounded-r-full"
-          style={{ background: TAG_COLORS[obj.tag] }}
+          style={{
+            background: accentColor,
+            opacity: isGroup && collapsed && !selected && !obj.tag ? 0.5 : 1,
+            boxShadow: `0 0 8px ${accentColor}80`,
+          }}
         />
       )}
       {/* Tree guide lines: one vertical rail per ancestor folder, with an elbow into this row. */}
@@ -392,19 +409,12 @@ export default function LayerCard({
           </span>
         );
       })}
-      {isGroup && (
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute bottom-2 left-0 top-2 w-[3px] rounded-r-full"
-          style={{ background: '#00f2fe', opacity: collapsed ? 0.45 : 0.9 }}
-        />
-      )}
 
-      <div className="flex min-w-0 items-center gap-2">
+      <div className="flex min-w-0 items-center gap-1.5">
         {isGroup && (
           <button
             type="button"
-            className="-ml-0.5 flex h-7 w-6 shrink-0 items-center justify-center rounded-md text-[#00f2fe] transition-colors hover:bg-cyan-300/[0.10]"
+            className="-ml-1 flex h-8 w-6 shrink-0 items-center justify-center rounded-md text-primary transition-colors hover:bg-primary/10"
             onClick={(event) => {
               event.stopPropagation();
               onToggleCollapse();
@@ -413,17 +423,17 @@ export default function LayerCard({
             aria-expanded={!collapsed}
             title={collapsed ? 'Expand group' : 'Collapse group'}
           >
-            {collapsed ? <ChevronRight size={16} /> : <ChevronDown size={16} />}
+            {collapsed ? <ChevronRight size={15} /> : <ChevronDown size={15} />}
           </button>
         )}
         <div
           onPointerDown={onDragStart}
-          className="flex h-8 w-5 shrink-0 cursor-grab items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-white/[0.06] hover:text-cyan-200 active:cursor-grabbing"
+          className="-ml-1 flex h-9 w-5 shrink-0 cursor-grab items-center justify-center rounded-md text-slate-600 transition-colors hover:bg-white/[0.05] hover:text-primary active:cursor-grabbing"
           style={{ touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none' }}
           title={`Drag ${obj.name} to reorder or organize`}
           aria-label={`Drag ${obj.name} to reorder or organize`}
         >
-          <GripVertical size={17} />
+          <GripVertical size={15} />
         </div>
 
         <LayerThumb
@@ -452,12 +462,12 @@ export default function LayerCard({
                   onCancelRename();
                 }
               }}
-              className="h-7 w-full rounded-md border border-cyan-300/40 bg-black/25 px-2 text-[13px] font-semibold text-foreground outline-none focus:ring-1 focus:ring-cyan-300/40"
+              className="h-7 w-full rounded-md border border-primary/40 bg-[#0B1115] px-2 text-[13px] font-semibold text-slate-100 outline-none focus:ring-1 focus:ring-primary/40"
               aria-label={`Rename ${obj.name}`}
             />
           ) : (
             <p
-              className="cursor-text truncate text-[13px] font-semibold leading-5 text-foreground"
+              className="cursor-text truncate text-[13px] font-medium leading-5 text-slate-100"
               title={obj.name}
               onDoubleClick={(event) => {
                 event.stopPropagation();
@@ -468,12 +478,25 @@ export default function LayerCard({
             </p>
           )}
           <div className="mt-0.5 flex min-w-0 items-center gap-1.5">
-            <span className="shrink-0 rounded-sm bg-cyan-300/[0.08] px-1 py-0.5 text-[8px] font-semibold uppercase tracking-[0.12em] text-cyan-200">
+            <span
+              className="shrink-0 rounded-full border border-primary/20 bg-primary/[0.07] px-1.5 py-[1px] text-[8px] font-semibold uppercase leading-[12px] tracking-[0.1em] text-primary/90"
+              title={obj.type}
+            >
               {typeLabel}
             </span>
             {isGroup && (
               <span className="truncate text-[9px] uppercase tracking-wide text-slate-500">
                 {childCount} {childCount === 1 ? 'item' : 'items'}
+              </span>
+            )}
+            {isLocked && (
+              <span
+                className="flex shrink-0 items-center text-slate-400"
+                title={lockMode === 'full' ? 'Fully locked' : 'Movement locked'}
+                aria-label={lockMode === 'full' ? 'Layer fully locked' : 'Layer movement locked'}
+                data-testid={`layer-lock-indicator-${obj.id}`}
+              >
+                <Lock size={10} />
               </span>
             )}
             {obj.tag && (
@@ -487,16 +510,18 @@ export default function LayerCard({
         </div>
 
         <div className="flex shrink-0 items-center gap-0.5" onClick={(event) => event.stopPropagation()}>
-          <Checkbox
-            checked={selected}
-            onCheckedChange={(checked) => onSelectChecked(checked === true)}
-            aria-label={`Select ${obj.name}`}
-            className="h-4 w-4 border-slate-500 data-[state=checked]:border-cyan-300 data-[state=checked]:bg-cyan-300 data-[state=checked]:text-slate-950"
-            data-testid={`layer-select-${obj.id}`}
-          />
+          <span className="flex h-8 w-6 items-center justify-center">
+            <Checkbox
+              checked={selected}
+              onCheckedChange={(checked) => onSelectChecked(checked === true)}
+              aria-label={`Select ${obj.name}`}
+              className="relative h-4 w-4 rounded-[5px] border-white/25 bg-[#0B1115] shadow-none after:absolute after:-inset-2 after:content-[''] data-[state=checked]:border-primary data-[state=checked]:bg-primary data-[state=checked]:text-[#0B1115] data-[state=checked]:shadow-[0_0_8px_rgba(0,245,255,0.45)]"
+              data-testid={`layer-select-${obj.id}`}
+            />
+          </span>
           <button
             type="button"
-            className={`flex h-7 w-7 items-center justify-center rounded-lg transition-colors hover:bg-white/[0.07] ${obj.visible ? 'text-slate-300' : 'text-slate-500'}`}
+            className={`flex h-8 w-8 items-center justify-center rounded-lg transition-colors hover:bg-white/[0.06] ${obj.visible ? 'text-slate-300 hover:text-primary' : 'text-slate-600'}`}
             onClick={onToggleVisibility}
             aria-label={obj.visible ? `Hide ${obj.name}` : `Show ${obj.name}`}
             title={obj.visible ? 'Hide layer' : 'Show layer'}
@@ -505,7 +530,7 @@ export default function LayerCard({
           </button>
           <button
             type="button"
-            className={`flex h-7 w-7 items-center justify-center rounded-lg transition-colors hover:bg-cyan-300/[0.08] ${actionsOpen ? 'bg-cyan-300/[0.08] text-cyan-100' : 'text-slate-400 hover:text-cyan-100'}`}
+            className={`flex h-8 w-8 items-center justify-center rounded-lg transition-colors hover:bg-primary/10 ${actionsOpen ? 'bg-primary/10 text-primary' : 'text-slate-400 hover:text-primary'}`}
             onClick={() => setActionsOpen((open) => !open)}
             aria-label={actionsOpen ? `Hide actions for ${obj.name}` : `More actions for ${obj.name}`}
             aria-expanded={actionsOpen}
@@ -521,12 +546,12 @@ export default function LayerCard({
       <div
         id={`layer-actions-${obj.id}`}
         aria-hidden={!actionsOpen}
-        className={`overflow-hidden transition-[max-height,opacity,margin] duration-200 ease-out ${
+        className={`overflow-hidden pr-1 transition-[max-height,opacity,margin] duration-200 ease-out ${
           actionsOpen ? 'mt-2 max-h-[440px] opacity-100' : 'pointer-events-none mt-0 max-h-0 opacity-0'
         }`}
         onClick={(event) => event.stopPropagation()}
       >
-        <div className="space-y-2 rounded-lg border border-white/[0.06] bg-[#0d1117]/70 p-2">
+        <div className="space-y-2 rounded-lg border border-white/[0.06] bg-[#0B1115]/80 p-2">
           <div className="grid grid-cols-4 gap-1" aria-label="Layer order controls">
             <ShelfButton label="Bring to Front" onClick={() => onZOrder('front')}>
               <ChevronsUp size={14} />
@@ -566,7 +591,7 @@ export default function LayerCard({
               <select
                 value={lockMode}
                 onChange={(event) => onLockModeChange(event.target.value as LayerLockMode)}
-                className="h-8 min-w-0 rounded-md border border-white/10 bg-[#151922] px-2 text-[10px] text-slate-100 outline-none focus:border-cyan-300/50"
+                className="h-8 min-w-0 rounded-md border border-white/[0.08] bg-[#10171E] px-2 text-[10px] text-slate-100 outline-none focus:border-primary/50"
                 aria-label={`Lock mode for ${obj.name}`}
               >
                 <option value="unlocked">Unlocked</option>
@@ -579,7 +604,7 @@ export default function LayerCard({
               <select
                 value={blendMode}
                 onChange={(event) => onBlendModeChange(event.target.value as LayerBlendMode)}
-                className="h-8 min-w-0 rounded-md border border-white/10 bg-[#151922] px-2 text-[10px] text-slate-100 outline-none focus:border-cyan-300/50"
+                className="h-8 min-w-0 rounded-md border border-white/[0.08] bg-[#10171E] px-2 text-[10px] text-slate-100 outline-none focus:border-primary/50"
                 aria-label={`Blend mode for ${obj.name}`}
               >
                 <option value="source-over">Normal</option>
@@ -606,7 +631,7 @@ export default function LayerCard({
             <button
               type="button"
               className={`flex h-7 items-center gap-1.5 rounded-lg px-2 text-[10px] transition-colors hover:bg-white/[0.06] ${
-                solo ? 'text-cyan-200' : 'text-slate-400 hover:text-slate-200'
+                solo ? 'text-primary' : 'text-slate-400 hover:text-slate-200'
               }`}
               onClick={onToggleSolo}
               aria-label={solo ? `Exit solo mode for ${obj.name}` : `Solo ${obj.name}`}

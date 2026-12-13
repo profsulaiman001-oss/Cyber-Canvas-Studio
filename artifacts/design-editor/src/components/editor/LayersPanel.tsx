@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Eye, EyeOff, Layers2, Lock, Search, Trash2, Unlock, Ungroup, X } from 'lucide-react';
+import { Eye, EyeOff, Layers, Layers2, Lock, Search, Trash2, Unlock, Ungroup, X } from 'lucide-react';
 import { Sheet, SheetClose, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
@@ -15,6 +15,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { useEditor } from '@/store/editorStore';
+import { useDock } from '@/components/layout/DockContext';
 import { Capacitor } from '@capacitor/core';
 import type {
   CanvasController,
@@ -165,6 +166,7 @@ function hasSameLayerOrder(first: ObjectMeta[], second: ObjectMeta[]): boolean {
 export default function LayersPanel({ controller }: LayersPanelProps) {
   const { state, dispatch } = useEditor();
   const { toast } = useToast();
+  const { docked } = useDock();
   const isOpen = state.activePanel === 'layers';
   const { objects, getObjectById } = controller;
   const [checkedIds, setCheckedIds] = useState<string[]>(state.selectedObjectIds);
@@ -560,45 +562,56 @@ export default function LayersPanel({ controller }: LayersPanelProps) {
           showCloseButton={false}
           style={{
             maxHeight: '82vh',
-            background: 'rgba(13, 17, 23, 0.90)',
+            background: '#0d1117',
             backdropFilter: 'blur(16px)',
             WebkitBackdropFilter: 'blur(16px)',
-            border: '1px solid rgba(255,255,255,0.08)',
+            border: docked ? 'none' : '1px solid rgba(0,245,255,0.25)',
+            boxShadow: docked ? 'none' : '0 -8px 30px rgba(0,0,0,0.45)',
           }}
           data-testid="layers-panel"
         >
-          <SheetHeader className="sticky top-0 z-20 border-b border-white/[0.06] bg-[#0d1117]/95 px-4 pb-3 pt-5 backdrop-blur">
-            <div className="flex items-start justify-between gap-3">
+          <SheetHeader className="sticky top-0 z-20 space-y-0 border-b border-white/[0.06] bg-[#0d1117]/95 px-4 pb-3 pt-4 text-left backdrop-blur">
+            <div className="flex items-center gap-2.5">
+              <span
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-primary/25 bg-primary/10 text-primary shadow-[0_0_12px_rgba(0,245,255,0.14)]"
+                aria-hidden="true"
+              >
+                <Layers size={15} />
+              </span>
               <div className="min-w-0 flex-1">
-                <SheetTitle className="text-sm font-semibold text-foreground">Layers</SheetTitle>
-                <p className="mt-1 text-xs text-muted-foreground">Drag to reorder · Drop on folders to organize</p>
+                <SheetTitle className="text-xs font-semibold uppercase leading-4 tracking-[0.12em] text-primary">
+                  Layers Studio
+                </SheetTitle>
+                <p className="mt-0.5 truncate text-[10px] leading-4 text-muted-foreground">
+                  Drag to reorder · Drop on folders to organize
+                </p>
               </div>
-              <div className="-mr-2 -mt-1.5 flex shrink-0 items-center gap-1.5">
-                {checkedIds.length > 0 && (
-                  <span className="whitespace-nowrap rounded-full border border-primary/30 bg-primary/10 px-2.5 py-1 text-[10px] font-medium text-primary">
-                    {checkedIds.length} selected
-                  </span>
-                )}
-                <SheetClose asChild>
-                  <button
-                    type="button"
-                    aria-label="Close layers panel"
-                    title="Close"
-                    data-testid="button-close-layers-panel"
-                    className="flex h-10 w-10 items-center justify-center rounded-lg text-slate-300 transition-colors hover:bg-white/[0.08] hover:text-[#00f2fe] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#00f2fe]/60 active:bg-white/[0.12]"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      dispatch({ type: 'CLOSE_PANEL' });
-                    }}
-                  >
-                    <X className="h-5 w-5" />
-                  </button>
-                </SheetClose>
-              </div>
+              {checkedIds.length > 0 && (
+                <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-primary/30 bg-primary/10 px-2.5 py-1 text-[10px] font-semibold tracking-wide text-primary">
+                  <span className="h-1.5 w-1.5 rounded-full bg-primary shadow-[0_0_7px_rgba(0,245,255,0.95)]" aria-hidden="true" />
+                  {checkedIds.length} selected
+                </span>
+              )}
+              <span className="h-5 w-px shrink-0 bg-white/[0.08]" aria-hidden="true" />
+              <SheetClose asChild>
+                <button
+                  type="button"
+                  aria-label="Close layers panel"
+                  title="Close"
+                  data-testid="button-close-layers-panel"
+                  className="-mr-1.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-primary/10 hover:text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 active:bg-primary/15"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    dispatch({ type: 'CLOSE_PANEL' });
+                  }}
+                >
+                  <X className="h-[18px] w-[18px]" />
+                </button>
+              </SheetClose>
             </div>
 
             <label className="relative mt-3 block">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" aria-hidden="true" />
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" aria-hidden="true" />
               <input
                 type="search"
                 value={searchQuery}
@@ -606,44 +619,50 @@ export default function LayersPanel({ controller }: LayersPanelProps) {
                 onClick={(event) => event.stopPropagation()}
                 placeholder="Search layers"
                 aria-label="Search layers by name"
-                className="h-9 w-full rounded-lg border border-white/10 bg-white/[0.035] pl-9 pr-3 text-xs text-slate-100 outline-none placeholder:text-slate-500 focus:border-cyan-300/40 focus:ring-1 focus:ring-cyan-300/20"
+                className="h-9 w-full rounded-lg border border-white/[0.07] bg-[#0B1115] pl-9 pr-3 text-xs text-slate-100 shadow-[inset_0_1px_2px_rgba(0,0,0,0.35)] outline-none transition-colors placeholder:text-slate-500 focus:border-primary/40 focus:ring-1 focus:ring-primary/20"
                 data-testid="layers-search"
               />
             </label>
 
-            <div className="mt-2 flex gap-1 overflow-x-auto pb-0.5" role="group" aria-label="Filter layers by type">
-              {filterOptions.map((filter) => (
-                <button
-                  key={filter}
-                  type="button"
-                  onClick={() => setTypeFilter(filter)}
-                  aria-pressed={typeFilter === filter}
-                  className={`shrink-0 rounded-full border px-2.5 py-1 text-[10px] font-medium transition-colors ${
-                    typeFilter === filter
-                      ? 'border-cyan-300/35 bg-cyan-300/10 text-cyan-100'
-                      : 'border-white/[0.08] bg-white/[0.025] text-slate-400 hover:text-slate-200'
-                  }`}
-                  data-testid={`layers-filter-${filter.toLowerCase()}`}
-                >
-                  {filter}
-                </button>
-              ))}
+            <div className="mt-2 flex gap-1.5 overflow-x-auto pb-0.5" role="group" aria-label="Filter layers by type">
+              {filterOptions.map((filter) => {
+                const active = typeFilter === filter;
+                return (
+                  <button
+                    key={filter}
+                    type="button"
+                    onClick={() => setTypeFilter(filter)}
+                    aria-pressed={active}
+                    className={`inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border px-3 text-[10px] font-semibold transition-colors ${
+                      active
+                        ? 'border-primary/40 bg-primary/10 text-primary shadow-[0_0_10px_rgba(0,245,255,0.12)]'
+                        : 'border-white/[0.07] bg-[#0B1115] text-slate-400 hover:border-white/15 hover:text-slate-200'
+                    }`}
+                    data-testid={`layers-filter-${filter.toLowerCase()}`}
+                  >
+                    {active && (
+                      <span className="h-1 w-1 rounded-full bg-primary shadow-[0_0_6px_rgba(0,245,255,0.95)]" aria-hidden="true" />
+                    )}
+                    {filter}
+                  </button>
+                );
+              })}
             </div>
 
             {checkedIds.length >= 2 && (
               <div
-                className="mt-3 rounded-xl border border-cyan-300/20 bg-[#111820]/95 p-2 shadow-[0_8px_24px_rgba(0,0,0,0.28)]"
+                className="mt-3 rounded-xl border border-primary/20 bg-[#10171E] p-2 shadow-[0_8px_24px_rgba(0,0,0,0.32)]"
                 data-testid="layers-bulk-toolbar"
                 aria-label={`Bulk actions for ${selectedLayers.length} selected layers`}
               >
                 <div className="flex items-center gap-1.5 overflow-x-auto">
-                  <span className="mr-auto shrink-0 px-1 text-[10px] font-semibold text-cyan-100">
+                  <span className="mr-auto shrink-0 px-1 text-[10px] font-semibold uppercase tracking-[0.1em] text-primary">
                     {selectedLayers.length} selected
                   </span>
                   <Button
                     variant="outline"
                     size="sm"
-                    className="h-8 shrink-0 gap-1.5 px-2 text-[10px]"
+                    className="h-8 shrink-0 gap-1.5 rounded-lg border-white/[0.08] bg-[#0B1115] px-2.5 text-[10px] font-semibold hover:border-primary/30 hover:bg-primary/10 hover:text-primary"
                     onClick={handleGroupSelected}
                     disabled={!canGroupSelected}
                     title={canGroupSelected ? 'Group selected layers' : 'Group sibling layers together'}
@@ -655,7 +674,7 @@ export default function LayersPanel({ controller }: LayersPanelProps) {
                   <Button
                     variant="outline"
                     size="icon"
-                    className="h-8 w-8 shrink-0"
+                    className="h-8 w-8 shrink-0 rounded-lg border-white/[0.08] bg-[#0B1115] hover:border-primary/30 hover:bg-primary/10 hover:text-primary"
                     onClick={() => controller.setLayersVisibility(checkedIds, !allSelectedVisible)}
                     aria-label={allSelectedVisible ? 'Hide selected layers' : 'Show selected layers'}
                     title={allSelectedVisible ? 'Hide selected layers' : 'Show selected layers'}
@@ -666,7 +685,7 @@ export default function LayersPanel({ controller }: LayersPanelProps) {
                   <Button
                     variant="outline"
                     size="icon"
-                    className="h-8 w-8 shrink-0"
+                    className="h-8 w-8 shrink-0 rounded-lg border-white/[0.08] bg-[#0B1115] hover:border-primary/30 hover:bg-primary/10 hover:text-primary"
                     onClick={handleBulkLockToggle}
                     aria-label={allSelectedLocked ? 'Unlock selected layers' : 'Lock selected layers'}
                     title={allSelectedLocked ? 'Unlock selected layers' : 'Lock selected layers'}
@@ -677,7 +696,7 @@ export default function LayersPanel({ controller }: LayersPanelProps) {
                   <Button
                     variant="destructive"
                     size="icon"
-                    className="h-8 w-8 shrink-0"
+                    className="h-8 w-8 shrink-0 rounded-lg"
                     onClick={() => setPendingDeleteIds([...checkedIds])}
                     aria-label="Delete selected layers"
                     title="Delete selected layers"
@@ -686,8 +705,8 @@ export default function LayersPanel({ controller }: LayersPanelProps) {
                     <Trash2 size={15} />
                   </Button>
                 </div>
-                <div className="mt-2 flex items-center gap-2 px-1">
-                  <span className="shrink-0 text-[10px] text-slate-400">Opacity</span>
+                <div className="mt-2 flex items-center gap-2 border-t border-white/[0.06] px-1 pt-2">
+                  <span className="shrink-0 text-[10px] font-medium text-slate-400">Opacity</span>
                   <Slider
                     min={0}
                     max={100}
@@ -698,7 +717,7 @@ export default function LayersPanel({ controller }: LayersPanelProps) {
                     aria-label="Set opacity for selected layers"
                     data-testid="slider-bulk-opacity"
                   />
-                  <span className="w-8 shrink-0 text-right font-mono text-[10px] text-cyan-100">{bulkOpacity}%</span>
+                  <span className="w-9 shrink-0 text-right font-mono text-[10px] tabular-nums text-primary">{bulkOpacity}%</span>
                 </div>
               </div>
             )}
@@ -706,24 +725,24 @@ export default function LayersPanel({ controller }: LayersPanelProps) {
             {selectedGroup && (
               <Button
                 variant="outline"
-                className="mt-3 h-10 w-full gap-2 border-primary/40 text-primary hover:bg-primary/10"
+                className="mt-3 h-9 w-full gap-2 rounded-lg border-primary/30 bg-primary/[0.06] text-xs font-semibold text-primary hover:bg-primary/10 hover:text-primary"
                 onClick={() => controller.ungroupSelected()}
                 data-testid="button-ungroup-selected"
               >
-                <Ungroup size={16} />
+                <Ungroup size={15} />
                 Ungroup
               </Button>
             )}
           </SheetHeader>
 
           {objects.length === 0 ? (
-            <div className="flex h-24 items-center justify-center text-sm text-muted-foreground">No layers yet</div>
+            <div className="flex h-24 items-center justify-center text-xs text-muted-foreground">No layers yet</div>
           ) : flatLayers.length === 0 ? (
-            <div className="flex h-24 flex-col items-center justify-center gap-1 px-4 text-center text-sm text-muted-foreground">
+            <div className="flex h-24 flex-col items-center justify-center gap-1 px-4 text-center text-xs text-muted-foreground">
               <span>No layers match this search or filter.</span>
               <button
                 type="button"
-                className="text-xs text-cyan-200 hover:text-cyan-100"
+                className="text-[11px] font-semibold text-primary hover:underline"
                 onClick={() => {
                   setSearchQuery('');
                   setTypeFilter('All');
@@ -735,7 +754,7 @@ export default function LayersPanel({ controller }: LayersPanelProps) {
           ) : (
             <div
               ref={listRef}
-              className="overflow-y-auto px-3 pb-5"
+              className="overflow-y-auto px-2.5 pb-5 pt-2"
               style={{
                 maxHeight: checkedIds.length >= 2
                   ? 'calc(82vh - 300px)'
@@ -807,7 +826,7 @@ export default function LayersPanel({ controller }: LayersPanelProps) {
       </Sheet>
 
       <AlertDialog open={Boolean(pendingDeleteIds)} onOpenChange={(open) => !open && setPendingDeleteIds(null)}>
-        <AlertDialogContent className="w-[calc(100vw-32px)] max-w-md rounded-2xl border-border bg-[#11141A]">
+        <AlertDialogContent className="w-[calc(100vw-32px)] max-w-md rounded-2xl border border-primary/25 bg-[#0d1117] shadow-[0_8px_30px_rgba(0,0,0,0.55)]">
           <AlertDialogHeader>
             <AlertDialogTitle>{pendingDeleteIds?.length === 1 ? 'Delete layer?' : `Delete ${pendingDeleteIds?.length ?? 0} layers?`}</AlertDialogTitle>
             <AlertDialogDescription>

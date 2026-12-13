@@ -9,6 +9,7 @@ import { FONTS_STORE_KEY, type StoredFont } from '@/components/editor/FontUpload
 import { prepareSpxDesign, type PreparedDesign } from '@/lib/incomingProject';
 import { buildSpx, sanitizeSpxName } from '@/utils/spxProject';
 import { saveSpxFile } from '@/utils/spxPlatform';
+import { getCreatorAuthor } from '@/lib/creatorProfile';
 
 interface UseSpxProjectParams {
   controller: CanvasController;
@@ -88,6 +89,7 @@ export function useSpxProject(params: UseSpxProjectParams) {
         canvasData,
         previewDataUrl: controller.exportCanvas('png', 1, Math.min(1, 512 / Math.max(canvasSize.width, canvasSize.height))),
         fonts: (await localforage.getItem<StoredFont[]>(FONTS_STORE_KEY)) || [],
+        author: getCreatorAuthor(),
       });
       const result = await saveSpxFile(bytes, sanitizeSpxName(projectName));
       const share = result.share;

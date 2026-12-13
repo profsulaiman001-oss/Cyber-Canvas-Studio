@@ -26,6 +26,7 @@ import type { TPointerEvent } from 'fabric';
 import type { SelectionMode } from '@/store/editorStore';
 import '@/lib/fabricWordSpacing';
 import { installCurvedTextHook } from '@/lib/curvedText';
+import { loadAppSettings } from '@/lib/appSettings';
 import { StampBrush, type StampBrushOptions } from '@/lib/stampBrush';
 import {
   appendCornerRadiusPath,
@@ -1945,6 +1946,9 @@ export function useFabricCanvas(
       backgroundColor: '#ffffff',
       selection: true,
       preserveObjectStacking: true,
+      // Settings → Canvas Preview Quality: "High DPI" (default) renders at the
+      // device pixel ratio, "Standard" at 1× for lighter devices.
+      enableRetinaScaling: loadAppSettings().previewQuality !== 'standard',
       // Allow objects to scale to their absolute minimum — no artificial lower bound
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       ...(({ minScaleLimit: 0 }) as any),

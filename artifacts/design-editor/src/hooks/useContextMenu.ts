@@ -5,6 +5,7 @@ import type {
   TouchEvent as ReactTouchEvent,
 } from 'react';
 import type { CanvasController } from './useFabricCanvas';
+import { haptic } from '@/lib/haptics';
 
 export interface LongPressPosition {
   clientX: number;
@@ -230,13 +231,7 @@ export function useContextMenu(controller: CanvasController) {
 
   const onLongPress = useCallback(({ clientX, clientY, preventDefault }: LongPressPosition) => {
     preventDefault();
-    if (typeof navigator !== 'undefined') {
-      try {
-        navigator.vibrate?.(50);
-      } catch {
-        // Haptics are optional and may be blocked by the browser.
-      }
-    }
+    haptic('medium');
     openAt(clientX, clientY);
   }, [openAt]);
 

@@ -168,6 +168,26 @@ export async function clearAllProjects(): Promise<void> {
   await localforage.removeItem(OPEN_TABS_KEY);
 }
 
+/**
+ * Drops every cached raster preview (thumbnail) while keeping all designs,
+ * names, pages and ordering untouched. Vector (SVG) starter previews are tiny
+ * and kept. Home rebuilds the cleared previews in the background.
+ * Returns the approximate number of bytes released.
+ */
+export async function clearThumbnailCache(): Promise<number> {
+  const projects = await getAll();
+  let freed = 0;
+  const next = projects.map((project) => {
+    if (!project.thumbnail || project.thumbnail.startsWith('data:image/svg')) return project;
+    freed += project.thumbnail.length;
+    const { thumbVersion: _omit, ...rest } = project;
+    void _omit;
+    return { ...rest, thumbnail: '' };
+  });
+  if (freed > 0) await saveAll(next);
+  return freed;
+}
+
 /** Duplicate a project — saves a copy with "(Copy)" suffix and a new ID. */
 export async function duplicateProject(project: Project): Promise<Project> {
   const projects = await getAll();

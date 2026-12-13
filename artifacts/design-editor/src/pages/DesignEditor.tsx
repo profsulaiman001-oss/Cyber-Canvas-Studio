@@ -1,6 +1,7 @@
 import { CutoutPanel } from '@/components/editor/CutoutPanel';
 import { useRef, useState, useEffect, useCallback, useMemo } from 'react';
-import { useFabricCanvas } from '@/hooks/useFabricCanvas';
+import { useFabricCanvas, type PaintedBackground } from '@/hooks/useFabricCanvas';
+import { resolveCanvasBackground } from '@/lib/canvasBackground';
 import { getActiveProjectId, loadProjectById, useProjects } from '@/hooks/useProjects';
 import { captureArtboardThumbnail } from '@/lib/thumbnails';
 import { AUTO_SAVE_DELAYS, loadAppSettings } from '@/lib/appSettings';
@@ -292,12 +293,32 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
     [dispatch]
   );
 
+  // Undo / Redo can bring an artboard image back or take it away; keep the
+  // editor's background config (and the Canvas Background panel) in step.
+  const handleBackgroundRestored = useCallback(
+    (painted: PaintedBackground) => {
+      const current = editorStateRef.current.canvasBg;
+      if (painted.backgroundImage) {
+        const next = resolveCanvasBackground(current, painted);
+        if (!next) return;
+        if (current.type === 'image' && current.imageId === next.imageId && current.imageFit === next.imageFit) return;
+        dispatch({ type: 'SET_CANVAS_BG', payload: next });
+      } else if (current.type === 'image') {
+        const next = resolveCanvasBackground(current, painted)
+          ?? { ...current, type: 'gradient' as const, gradientType: 'angular' as const };
+        dispatch({ type: 'SET_CANVAS_BG', payload: next });
+      }
+    },
+    [dispatch]
+  );
+
   const rawController = useFabricCanvas(canvasRef, containerRef, {
     width: state.canvasSize.width,
     height: state.canvasSize.height,
     onSelectionChange: handleSelectionChange,
     onCanvasChanged:   handleCanvasChanged,
     onUndoRedoChange:  handleUndoRedoChange,
+    onBackgroundRestored: handleBackgroundRestored,
   });
 
   /* ── Multi-page / carousel support ──

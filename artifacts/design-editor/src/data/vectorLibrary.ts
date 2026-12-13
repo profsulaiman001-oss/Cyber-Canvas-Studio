@@ -14,7 +14,10 @@
  *  - Sub-paths that must punch holes use `evenodd: true`.
  */
 
-export type VectorCategoryId = 'basic' | 'badges' | 'icons' | 'arrows' | 'organic' | 'decor';
+import { CORNER_ASSETS, ICONS_2D, WEDDING_ASSETS } from './vectorLibraryExtras';
+
+export type VectorCategoryId =
+  | 'basic' | 'badges' | 'icons' | 'icons2d' | 'arrows' | 'organic' | 'decor' | 'corners' | 'wedding';
 
 /** Shapes that already have a native Fabric object creator in the canvas controller. */
 export type NativeShape =
@@ -54,12 +57,15 @@ export const VECTOR_CATEGORIES: VectorCategory[] = [
   { id: 'basic', label: 'Basic Shapes' },
   { id: 'badges', label: 'Badges & Banners' },
   { id: 'icons', label: 'UI Icons' },
+  { id: 'icons2d', label: '2D Icons' },
   { id: 'arrows', label: 'Arrows & Connectors' },
   { id: 'organic', label: 'Organic & Blobs' },
   { id: 'decor', label: 'Decorative Flourishes' },
+  { id: 'corners', label: 'Corners & Borders' },
+  { id: 'wedding', label: 'Wedding & Frames' },
 ];
 
-export const VECTOR_LIBRARY: VectorAsset[] = [
+const BASE_LIBRARY: VectorAsset[] = [
   // ── Basic Shapes ──
   { id: 'square', name: 'Square', category: 'basic', tags: ['rectangle', 'box', 'block'], native: 'rect', d: 'M8 8 L92 8 L92 92 L8 92 Z' },
   { id: 'circle', name: 'Circle', category: 'basic', tags: ['round', 'dot', 'ellipse'], native: 'circle', d: 'M50 7 C73.75 7 93 26.25 93 50 C93 73.75 73.75 93 50 93 C26.25 93 7 73.75 7 50 C7 26.25 26.25 7 50 7 Z' },
@@ -124,6 +130,9 @@ export const VECTOR_LIBRARY: VectorAsset[] = [
   { id: 'flourish-corner', name: 'Corner Frame', category: 'decor', tags: ['border', 'bracket', 'frame', 'edge', 'ornament'], style: 'stroke', d: 'M8 92 L8 30 C8 18 18 8 30 8 L92 8 M22 80 L22 38 C22 29 29 22 38 22 L80 22' },
   { id: 'flourish-curl', name: 'Curl Ornament', category: 'decor', tags: ['scroll', 'flourish', 'swirl', 'vintage', 'symmetry'], style: 'stroke', d: 'M50 76 C38 76 30 68 24 58 C18 48 22 32 36 32 C46 32 48 44 40 48 M50 76 C62 76 70 68 76 58 C82 48 78 32 64 32 C54 32 52 44 60 48 M50 76 L50 92' },
 ];
+
+/** Base assets plus the 2D icon, corner/border and wedding sets (see vectorLibraryExtras.ts). */
+export const VECTOR_LIBRARY: VectorAsset[] = [...BASE_LIBRARY, ...ICONS_2D, ...CORNER_ASSETS, ...WEDDING_ASSETS];
 
 const CATEGORY_LABEL = new Map<VectorCategoryId, string>(
   VECTOR_CATEGORIES.map((c) => [c.id, c.label]),

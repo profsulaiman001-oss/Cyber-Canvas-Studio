@@ -5,6 +5,7 @@ import { Toaster } from '@/components/ui/toaster';
 import DesignEditor from '@/pages/DesignEditor';
 import HomeScreen, { type HomeTab, type OpenProjectOptions } from '@/pages/HomeScreen';
 import { EditorProvider, useEditor, type CanvasBgConfig } from '@/store/editorStore';
+import { readBackgroundImageMeta, resolveCanvasBackground } from '@/lib/canvasBackground';
 import { setActiveProjectId, type Project } from '@/hooks/useProjects';
 
 type View = 'home' | 'editor';
@@ -45,9 +46,12 @@ function AppShell() {
       type: 'SET_CANVAS_BG',
       payload: bgOverride
         ? { ...current.canvasBg, ...bgOverride }
-        : typeof background === 'string' && background
-          ? { ...current.canvasBg, type: 'solid', color: background }
-          : { ...current.canvasBg, type: 'solid', color: '#ffffff' },
+        : readBackgroundImageMeta(project.canvasJSON)
+          // A design with an artboard image reopens as an image background.
+          ? (resolveCanvasBackground(current.canvasBg, project.canvasJSON) ?? current.canvasBg)
+          : typeof background === 'string' && background
+            ? { ...current.canvasBg, type: 'solid', color: background }
+            : { ...current.canvasBg, type: 'solid', color: '#ffffff' },
     });
 
     // Grid / snap are per-design editor options (no longer an app setting):

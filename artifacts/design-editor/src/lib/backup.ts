@@ -14,6 +14,7 @@ import { prepareSpxDesign } from '@/lib/incomingProject';
 import { saveExportedFile } from '@/lib/saveExportedFile';
 import type { CanvasBgConfig } from '@/store/editorStore';
 import { buildSpx, sanitizeSpxName } from '@/utils/spxProject';
+import { resolveCanvasBackground } from '@/lib/canvasBackground';
 
 type Json = Record<string, unknown>;
 
@@ -31,22 +32,9 @@ const BASE_BG: CanvasBgConfig = {
   radialRadius: 540,
 };
 
-/** Describe a stored canvas background (string colour / Fabric gradient / none) as an editor config. */
-function backgroundConfig(painted: unknown): CanvasBgConfig {
-  if (typeof painted === 'string') return painted ? { ...BASE_BG, type: 'solid', color: painted } : { ...BASE_BG, type: 'transparent' };
-  if (painted == null) return { ...BASE_BG, type: 'transparent' };
-  if (isRecord(painted) && (painted.type === 'linear' || painted.type === 'radial') && isRecord(painted.coords) && Array.isArray(painted.colorStops)) {
-    const { x1, y1, x2, y2, r2 } = painted.coords as { x1: number; y1: number; x2: number; y2: number; r2?: number };
-    return {
-      ...BASE_BG,
-      type: 'gradient',
-      gradientType: painted.type,
-      gradientStops: (painted.colorStops as { offset: number; color: string }[]).map(({ offset, color }) => ({ offset, color })),
-      gradientAngle: (Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI,
-      radialRadius: r2 ?? BASE_BG.radialRadius,
-    };
-  }
-  return BASE_BG;
+/** Describe a stored canvas (colour / gradient / image background) as an editor config. */
+function backgroundConfig(canvasData: unknown): CanvasBgConfig {
+  return resolveCanvasBackground(BASE_BG, canvasData) ?? BASE_BG;
 }
 
 function stamp(): string {
@@ -82,7 +70,7 @@ export async function exportAllProjects(onProgress?: (done: number, total: numbe
         name: project.name,
         width: project.canvasWidth,
         height: project.canvasHeight,
-        background: backgroundConfig(canvasData.background),
+        background: backgroundConfig(canvasData),
         canvasData,
         // buildSpx stores the preview as base64 PNG/JPEG; vector (SVG) or empty previews are
         // left out and rebuilt on import.

@@ -52,7 +52,11 @@ export async function renderPageToDataUrl(
 ): Promise<string> {
   const { spxPages: _pages, ...page } = canvasJSON as Record<string, unknown>;
   void _pages;
-  if (options.transparent && options.format !== 'jpeg') page.background = '';
+  if (options.transparent && options.format !== 'jpeg') {
+    page.background = '';
+    // The artboard image is part of the background, so a transparent export drops it too.
+    delete page.backgroundImage;
+  }
   else if (options.format === 'jpeg' && !page.background) page.background = '#ffffff';
   return renderProjectToDataUrl(
     { canvasJSON: page, canvasWidth: width, canvasHeight: height },

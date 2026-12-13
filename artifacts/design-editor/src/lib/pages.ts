@@ -58,7 +58,7 @@ export function isAutoPageName(name: string): boolean {
 
 export function isBgConfig(value: unknown): value is CanvasBgConfig {
   if (!isRecord(value)) return false;
-  return (value.type === 'solid' || value.type === 'transparent' || value.type === 'gradient')
+  return (value.type === 'solid' || value.type === 'transparent' || value.type === 'gradient' || value.type === 'image')
     && typeof value.color === 'string'
     && Array.isArray(value.gradientStops);
 }

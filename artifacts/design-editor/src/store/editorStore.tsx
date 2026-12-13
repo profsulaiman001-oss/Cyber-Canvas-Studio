@@ -43,13 +43,26 @@ export type ActiveTool = 'select' | 'pan' | 'pen' | 'brush' | 'zoom' | '3d';
 export type SelectionMode = 'single' | 'multi';
 
 export interface CanvasBgConfig {
-  type: 'solid' | 'transparent' | 'gradient';
+  /** `image` paints a photo / textured artwork as the artboard background. */
+  type: 'solid' | 'transparent' | 'gradient' | 'image';
+  /** Solid colour. For `image` it is the fill shown behind a letterboxed ("Fit") image. */
   color: string;
   gradientType: 'linear' | 'radial' | 'angular';
   gradientStops: { offset: number; color: string }[];
   gradientAngle: number;
   gradientOrigin: { x: number; y: number };
   radialRadius: number;
+  /**
+   * Image backgrounds only (all optional, so older projects and `.spx` files
+   * load unchanged). The pixels themselves live on the Fabric canvas as its
+   * `backgroundImage`; the config only records which artwork it is and how it fits.
+   */
+  /** A preset id from the artwork library, or `upload` for a photo picked from the device. */
+  imageId?: string;
+  /** Display name of an uploaded photo. */
+  imageName?: string;
+  /** `cover` fills the artboard (cropped); `contain` shows the whole image. */
+  imageFit?: 'cover' | 'contain';
 }
 
 /** Lightweight page descriptor kept in editor state (canvas data lives in usePageManager). */

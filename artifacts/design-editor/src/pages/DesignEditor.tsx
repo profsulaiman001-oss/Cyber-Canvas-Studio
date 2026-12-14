@@ -32,6 +32,8 @@ import PerspectiveErrorBoundary from '@/components/editor/PerspectiveErrorBounda
 import { usePerspectiveTool } from '@/hooks/usePerspectiveTool';
 import ColorEraserPanel from '@/components/editor/ColorEraserPanel';
 import { useColorEraserTool } from '@/hooks/useColorEraserTool';
+import BlurPanel from '@/components/editor/BlurPanel';
+import { useBlurTool } from '@/hooks/useBlurTool';
 import BackgroundRemoverPanel from '@/components/editor/BackgroundRemoverPanel';
 import { useBackgroundRemoverTool } from '@/hooks/useBackgroundRemoverTool';
 import StrokePanel from '@/components/editor/StrokePanel';
@@ -716,6 +718,8 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
   const perspectiveTool = usePerspectiveTool(controller, blockingModalOpen);
   // Color Eraser / Replacer session: editor-level so it survives mobile <-> desktop layout swaps.
   const colorEraserTool = useColorEraserTool(controller, blockingModalOpen);
+  // Blur (brush + focus / lens blur) session: editor-level so it survives mobile <-> desktop layout swaps.
+  const blurTool = useBlurTool(controller, blockingModalOpen);
   const backgroundRemoverTool = useBackgroundRemoverTool(controller, blockingModalOpen);
   const selectedType = controller.selectedObject?.type || '';
   const selectedIsText = ['i-text', 'text', 'textbox'].includes(selectedType);
@@ -1414,6 +1418,7 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
             <PerspectivePanel tool={perspectiveTool} />
           </PerspectiveErrorBoundary>
           <ColorEraserPanel tool={colorEraserTool} />
+          <BlurPanel tool={blurTool} />
           <CutoutPanel controller={controller} />
           <BackgroundRemoverPanel tool={backgroundRemoverTool} />
           <BrushPanel open={brushActive} onColorChange={handleBrushColorChange} />

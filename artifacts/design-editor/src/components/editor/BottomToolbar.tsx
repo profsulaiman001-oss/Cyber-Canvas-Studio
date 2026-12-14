@@ -12,6 +12,7 @@ import { usePersistentScrollLeft } from '@/hooks/usePersistentScrollLeft';
 import PerspectiveIcon from '@/components/icons/PerspectiveIcon';
 import ShadowIcon from '@/components/icons/ShadowIcon';
 import ColorEraserIcon from '@/components/icons/ColorEraserIcon';
+import BlurIcon from '@/components/icons/BlurIcon';
 import PhotoHub from '@/components/editor/PhotoHub';
 
 const SELECT_LONG_PRESS_MS = 450;
@@ -275,6 +276,13 @@ export default function BottomToolbar({
       icon: <ColorEraserIcon size={22} />,
       label: 'Color Eraser',
       action: () => dispatch({ type: 'TOGGLE_PANEL', payload: 'colorEraser' }),
+      accent: '#00F5FF',
+    },
+    {
+      id: 'blur',
+      icon: <BlurIcon size={22} />,
+      label: 'Blur',
+      action: () => { dispatch({ type: 'SET_TOOL', payload: 'select' }); dispatch({ type: 'TOGGLE_PANEL', payload: 'blur' }); },
       accent: '#00F5FF',
     },
     {

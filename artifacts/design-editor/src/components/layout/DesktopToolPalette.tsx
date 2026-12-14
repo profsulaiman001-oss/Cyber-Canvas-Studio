@@ -15,6 +15,7 @@ import {
 import { useEditor } from '@/store/editorStore';
 import SelectionQuickStrip from '@/components/editor/SelectionQuickStrip';
 import ColorEraserIcon from '@/components/icons/ColorEraserIcon';
+import BlurIcon from '@/components/icons/BlurIcon';
 import { DOCK_TABS, type DockTabId } from '@/components/layout/DesktopRightDock';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
@@ -178,6 +179,13 @@ export default function DesktopToolPalette({
         icon: <ColorEraserIcon size={18} />,
         active: state.activePanel === 'colorEraser',
         onClick: () => onSelectPanel('colorEraser'),
+      },
+      {
+        id: 'blur',
+        label: 'Blur / Lens Blur',
+        icon: <BlurIcon size={18} />,
+        active: state.activePanel === 'blur',
+        onClick: () => onSelectPanel('blur'),
       },
     // Inspector panels that used to live on the right dock rail. Text and
     // Vectors already have tools above, so they are not repeated here.

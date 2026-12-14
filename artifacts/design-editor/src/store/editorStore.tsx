@@ -7,7 +7,7 @@ export type ActivePanel =
   | 'text' | 'typography' | 'shapeModifiers' | 'adjust' | 'filterGallery' | 'duotone' | 'nudge'
   | 'stroke' | 'shadows' | 'threeD' | 'grid'
   | 'transform' | 'perspective' | 'colorEraser' | 'eraser' | 'slice'
-  | 'backgroundRemover'
+  | 'backgroundRemover' | 'blur'
   | 'vectors' | 'zoom'
   | 'opacity-tool' | 'radius-tool' | 'texture-tool'
   | null;

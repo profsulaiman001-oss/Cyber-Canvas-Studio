@@ -167,6 +167,8 @@ const UNION_STYLE_KEYS = [
   'innerShadow',
   '_depth3d',
   '_innerShadow',
+  '_contactShadow',
+  '_castShadow',
   '_glow',
   '_gradientConfig',
   '_textureKey',
@@ -235,6 +237,8 @@ function copyEditorEffects(source: FabricObject, target: FabricObject) {
   const effectKeys = [
     '_depth3d',
     '_innerShadow',
+    '_contactShadow',
+    '_castShadow',
     '_glow',
     '_gradientConfig',
     '_textureKey',

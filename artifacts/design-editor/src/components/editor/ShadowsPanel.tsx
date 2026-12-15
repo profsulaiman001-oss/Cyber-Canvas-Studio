@@ -1,19 +1,33 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Slider } from '@/components/ui/slider';
-import ShadowIcon from '@/components/icons/ShadowIcon';
 import { useEditor } from '@/store/editorStore';
 import { CanvasController } from '@/hooks/useFabricCanvas';
 import { FabricObject, Shadow } from 'fabric';
 import {
+  ArrowDownToLine,
   ChevronDown,
   ChevronUp,
+  CircleDot,
   Droplets,
   Eye,
-  Layers2,
   MoveHorizontal,
   MoveVertical,
+  RotateCw,
+  Ruler,
+  ChevronsUpDown,
+  Anchor,
+  ArrowDownUp,
   type LucideIcon,
 } from 'lucide-react';
+import {
+  DEFAULT_CAST_SHADOW,
+  DEFAULT_CONTACT_SHADOW,
+  installGroundShadowHook,
+  normalizeCastShadow,
+  normalizeContactShadow,
+  type CastValues,
+  type ContactValues,
+} from '@/lib/groundShadow';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -22,7 +36,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import ShadowSettingsModal, { type ShadowMode } from './ShadowSettingsModal';
+import ShadowSettingsModal, { SHADOW_MODE_OPTIONS, type ShadowMode } from './ShadowSettingsModal';
 import { useDock } from '@/components/layout/DockContext';
 import DockableTray from '@/components/layout/DockableTray';
 
@@ -30,21 +44,63 @@ interface ShadowsPanelProps {
   controller: CanvasController;
 }
 
-type ShadowParameter = 'blur' | 'offsetX' | 'offsetY' | 'opacity';
-
-const SHADOW_PARAMETERS: Array<{
-  key: ShadowParameter;
+interface ShadowParameterOption {
+  key: string;
   label: string;
   icon: LucideIcon;
   min: number;
   max: number;
   unit: string;
-}> = [
+}
+
+const DROP_INNER_PARAMETERS: ShadowParameterOption[] = [
   { key: 'blur', label: 'Blur', icon: Droplets, min: 0, max: 100, unit: '' },
   { key: 'offsetX', label: 'Offset X', icon: MoveHorizontal, min: -100, max: 100, unit: '' },
   { key: 'offsetY', label: 'Offset Y', icon: MoveVertical, min: -100, max: 100, unit: '' },
   { key: 'opacity', label: 'Opacity', icon: Eye, min: 0, max: 100, unit: '%' },
 ];
+
+const CONTACT_PARAMETERS: ShadowParameterOption[] = [
+  { key: 'elevation', label: 'Hover Height', icon: ArrowDownToLine, min: 0, max: 150, unit: 'px' },
+  { key: 'widthScale', label: 'Width Scale', icon: MoveHorizontal, min: 30, max: 160, unit: '%' },
+  { key: 'depth', label: 'Floor Depth', icon: ChevronsUpDown, min: 10, max: 100, unit: '%' },
+  { key: 'core', label: 'Contact Core', icon: CircleDot, min: 0, max: 100, unit: '%' },
+  { key: 'blur', label: 'Blur', icon: Droplets, min: 0, max: 100, unit: '' },
+  { key: 'opacity', label: 'Opacity', icon: Eye, min: 0, max: 100, unit: '%' },
+  { key: 'offsetX', label: 'Offset X', icon: ArrowDownUp, min: -100, max: 100, unit: 'px' },
+];
+
+const CAST_PARAMETERS: ShadowParameterOption[] = [
+  { key: 'angle', label: 'Cast Angle', icon: RotateCw, min: -75, max: 75, unit: '\u00B0' },
+  { key: 'stretch', label: 'Stretch', icon: Ruler, min: 20, max: 200, unit: '%' },
+  { key: 'squash', label: 'Squash', icon: ChevronsUpDown, min: 10, max: 100, unit: '%' },
+  { key: 'anchorY', label: 'Anchor Y', icon: Anchor, min: -100, max: 100, unit: 'px' },
+  { key: 'blur', label: 'Blur', icon: Droplets, min: 0, max: 100, unit: '' },
+  { key: 'opacity', label: 'Opacity', icon: Eye, min: 0, max: 100, unit: '%' },
+];
+
+const PARAMETERS_BY_MODE: Record<ShadowMode, ShadowParameterOption[]> = {
+  drop: DROP_INNER_PARAMETERS,
+  inner: DROP_INNER_PARAMETERS,
+  contact: CONTACT_PARAMETERS,
+  cast: CAST_PARAMETERS,
+};
+
+const DEFAULT_PARAMETER_BY_MODE: Record<ShadowMode, string> = {
+  drop: 'blur',
+  inner: 'blur',
+  contact: 'elevation',
+  cast: 'angle',
+};
+
+function stripEnabled<T extends { enabled: boolean }>(config: T): Omit<T, 'enabled'> {
+  const { enabled: _enabled, ...values } = config;
+  void _enabled;
+  return values;
+}
+
+const CONTACT_DEFAULT_VALUES: ContactValues = stripEnabled(DEFAULT_CONTACT_SHADOW);
+const CAST_DEFAULT_VALUES: CastValues = stripEnabled(DEFAULT_CAST_SHADOW);
 
 function parseColorToHex(color: string): string {
   if (!color) return '#000000';
@@ -117,6 +173,9 @@ function isShadowActiveIgnoringOpacity(values: ShadowValues): boolean {
   return values.blur > 0 || values.offsetX !== 0 || values.offsetY !== 0;
 }
 
+/** Modes that keep the original drop / inner shadow behavior. */
+type FlatShadowMode = 'drop' | 'inner';
+
 type InnerShadowConfig = {
   enabled: boolean;
   color: string;
@@ -131,7 +190,7 @@ export default function ShadowsPanel({ controller }: ShadowsPanelProps) {
   const obj = controller.selectedObject;
   const isImage = obj?.type === 'image';
   const [activeShadowMode, setActiveShadowMode] = useState<ShadowMode>('drop');
-  const [activeParameter, setActiveParameter] = useState<ShadowParameter>('blur');
+  const [activeParameters, setActiveParameters] = useState<Record<ShadowMode, string>>(DEFAULT_PARAMETER_BY_MODE);
   const [modeMenuOpen, setModeMenuOpen] = useState(false);
   const [parameterMenuOpen, setParameterMenuOpen] = useState(false);
   const [expandedLocal, setExpanded] = useState(false);
@@ -139,10 +198,14 @@ export default function ShadowsPanel({ controller }: ShadowsPanelProps) {
   // and the collapse chevron is hidden (see `data-dock-toggle` in index.css).
   const { docked } = useDock();
   const expanded = expandedLocal || docked;
-  const [shadows, setShadows] = useState<Record<ShadowMode, ShadowValues>>({
+  const [shadows, setShadows] = useState<Record<FlatShadowMode, ShadowValues>>({
     drop: EMPTY_SHADOW,
     inner: EMPTY_SHADOW,
   });
+  // Contact / Cast keep their values even at 0% opacity (like a normal effect
+  // panel) and fall back to studio defaults until the layer has been touched.
+  const [contact, setContact] = useState<ContactValues>(CONTACT_DEFAULT_VALUES);
+  const [cast, setCast] = useState<CastValues>(CAST_DEFAULT_VALUES);
 
   // Reads the real shadow state off the selected object (selection change,
   // undo/redo restore, etc.) so the sliders always mirror the canvas.
@@ -175,6 +238,11 @@ export default function ShadowsPanel({ controller }: ShadowsPanelProps) {
       : EMPTY_SHADOW;
 
     setShadows({ drop, inner: innerValues });
+
+    const storedContact = normalizeContactShadow(object._contactShadow);
+    setContact(storedContact ? stripEnabled(storedContact) : CONTACT_DEFAULT_VALUES);
+    const storedCast = normalizeCastShadow(object._castShadow);
+    setCast(storedCast ? stripEnabled(storedCast) : CAST_DEFAULT_VALUES);
   }, [obj]);
 
   useEffect(() => {
@@ -187,7 +255,7 @@ export default function ShadowsPanel({ controller }: ShadowsPanelProps) {
   // Writes the shadow to the object (or clears it when inactive), repaints,
   // and uses the controller's debounced commitChange() so a slider drag
   // becomes a single undo step - the same convention the drop shadow used.
-  const applyShadow = useCallback((mode: ShadowMode, values: ShadowValues) => {
+  const applyShadow = useCallback((mode: FlatShadowMode, values: ShadowValues) => {
     if (!obj) return;
     const active = isShadowActive(values);
 
@@ -218,16 +286,42 @@ export default function ShadowsPanel({ controller }: ShadowsPanelProps) {
     controller.commitChange();
   }, [obj, controller, isImage]);
 
+  // Contact / Cast are stored as `_contactShadow` / `_castShadow` (plain JSON,
+  // part of the layer's serialized state). They are painted by the render hook
+  // in lib/groundShadow.ts, so a slider tick only has to write the config and
+  // request a repaint - no object cache is invalidated.
+  const applyGround = useCallback((mode: 'contact' | 'cast', values: ContactValues | CastValues) => {
+    if (!obj) return;
+    const target = obj as FabricObject & { _contactShadow?: unknown; _castShadow?: unknown };
+    installGroundShadowHook(obj);
+    const config = { enabled: values.opacity > 0, ...values };
+    if (mode === 'contact') target._contactShadow = config;
+    else target._castShadow = config;
+    let parent = obj.group;
+    while (parent) {
+      parent.dirty = true;
+      parent = parent.group;
+    }
+    controller.getCanvas()?.requestRenderAll();
+    controller.commitChange();
+  }, [obj, controller]);
+
   if (!obj || state.activePanel !== 'shadows') return null;
 
-  const isDrop = activeShadowMode === 'drop';
-  const current = shadows[activeShadowMode];
-  const activeLabel = isDrop ? 'Drop Shadow' : 'Inner Shadow';
-  const ActiveShadowIcon = isDrop ? ShadowIcon : Layers2;
-  const activeParameterOption = SHADOW_PARAMETERS.find(({ key }) => key === activeParameter) ?? SHADOW_PARAMETERS[0];
-  const activeParameterValue = current[activeParameter];
+  const isGround = activeShadowMode === 'contact' || activeShadowMode === 'cast';
+  const modeOption = SHADOW_MODE_OPTIONS.find(({ key }) => key === activeShadowMode) ?? SHADOW_MODE_OPTIONS[0];
+  const current = (
+    activeShadowMode === 'contact' ? contact : activeShadowMode === 'cast' ? cast : shadows[activeShadowMode]
+  ) as unknown as Record<string, number | string>;
+  const activeLabel = modeOption.label;
+  const ActiveShadowIcon = modeOption.icon;
+  const parameterOptions = PARAMETERS_BY_MODE[activeShadowMode];
+  const activeParameter = activeParameters[activeShadowMode];
+  const activeParameterOption = parameterOptions.find(({ key }) => key === activeParameter) ?? parameterOptions[0];
+  const activeParameterValue = Number(current[activeParameterOption.key]) || 0;
+  const setActiveParameter = (key: string) => setActiveParameters((all) => ({ ...all, [activeShadowMode]: key }));
 
-  const updateShadow = (mode: ShadowMode, patch: Partial<ShadowValues>) => {
+  const updateShadow = (mode: FlatShadowMode, patch: Partial<ShadowValues>) => {
     const previous = shadows[mode];
     let next: ShadowValues = { ...previous, ...patch };
     const pristine = previous.blur === 0 && previous.offsetX === 0 && previous.offsetY === 0 && previous.opacity === 0;
@@ -238,12 +332,35 @@ export default function ShadowsPanel({ controller }: ShadowsPanelProps) {
     applyShadow(mode, next);
   };
 
-  const setShadowParameterValue = (mode: ShadowMode, parameter: ShadowParameter, value: number) => {
-    updateShadow(mode, { [parameter]: value } as Partial<ShadowValues>);
+  // Moving any control of an untouched Contact / Cast shadow switches it on
+  // with a sensible opacity, the same way Drop / Inner behave.
+  const updateGround = (mode: 'contact' | 'cast', patch: Partial<ContactValues> & Partial<CastValues>) => {
+    const field = mode === 'contact' ? '_contactShadow' : '_castShadow';
+    const untouched = !(obj as unknown as Record<string, unknown>)[field];
+    const previous = mode === 'contact' ? contact : cast;
+    let next = { ...previous, ...patch } as ContactValues & CastValues;
+    if (untouched && previous.opacity === 0 && patch.opacity === undefined) {
+      next = { ...next, opacity: DEFAULT_ACTIVATION_OPACITY };
+    }
+    if (mode === 'contact') setContact(next as ContactValues);
+    else setCast(next as CastValues);
+    applyGround(mode, next);
+  };
+
+  const updateContact = (patch: Partial<ContactValues>) => updateGround('contact', patch);
+  const updateCast = (patch: Partial<CastValues>) => updateGround('cast', patch);
+
+  const setShadowParameterValue = (mode: ShadowMode, parameter: string, value: number) => {
+    if (mode === 'contact') updateContact({ [parameter]: value } as Partial<ContactValues>);
+    else if (mode === 'cast') updateCast({ [parameter]: value } as Partial<CastValues>);
+    else updateShadow(mode, { [parameter]: value } as Partial<ShadowValues>);
   };
 
   const setActiveColor = (value: string) => {
-    updateShadow(activeShadowMode, { color: parseColorToHex(value) });
+    const hex = parseColorToHex(value);
+    if (activeShadowMode === 'contact') updateContact({ color: hex });
+    else if (activeShadowMode === 'cast') updateCast({ color: hex });
+    else updateShadow(activeShadowMode, { color: hex });
   };
 
   return (
@@ -254,11 +371,15 @@ export default function ShadowsPanel({ controller }: ShadowsPanelProps) {
       <ShadowSettingsModal
         expanded={expanded}
         mode={activeShadowMode}
-        color={current.color}
-        blur={current.blur}
-        offsetX={current.offsetX}
-        offsetY={current.offsetY}
-        opacity={current.opacity}
+        color={String(current.color)}
+        blur={isGround ? 0 : shadows[activeShadowMode as FlatShadowMode].blur}
+        offsetX={isGround ? 0 : shadows[activeShadowMode as FlatShadowMode].offsetX}
+        offsetY={isGround ? 0 : shadows[activeShadowMode as FlatShadowMode].offsetY}
+        opacity={isGround ? 0 : shadows[activeShadowMode as FlatShadowMode].opacity}
+        contact={contact}
+        cast={cast}
+        onContactChange={updateContact}
+        onCastChange={updateCast}
         onModeChange={setActiveShadowMode}
         onColorChange={setActiveColor}
         onBlurChange={(value) => setShadowParameterValue(activeShadowMode, 'blur', value)}
@@ -304,10 +425,7 @@ export default function ShadowsPanel({ controller }: ShadowsPanelProps) {
           >
             <DropdownMenuLabel className="text-[10px] uppercase tracking-wider text-cyan-300">Shadow Type</DropdownMenuLabel>
             <DropdownMenuSeparator className="bg-white/10" />
-            {([
-              { key: 'drop' as const, label: 'Drop Shadow', icon: ShadowIcon },
-              { key: 'inner' as const, label: 'Inner Shadow', icon: Layers2 },
-            ]).map(({ key, label, icon: Icon }) => {
+            {SHADOW_MODE_OPTIONS.map(({ key, label, icon: Icon }) => {
               const selected = activeShadowMode === key;
               return (
                 <DropdownMenuItem
@@ -355,9 +473,9 @@ export default function ShadowsPanel({ controller }: ShadowsPanelProps) {
           >
             <DropdownMenuLabel className="text-[10px] uppercase tracking-wider text-cyan-300">Shadow Parameter</DropdownMenuLabel>
             <DropdownMenuSeparator className="bg-white/10" />
-            {SHADOW_PARAMETERS.map((parameter) => {
+            {parameterOptions.map((parameter) => {
               const selected = activeParameter === parameter.key;
-              const value = current[parameter.key];
+              const value = Number(current[parameter.key]) || 0;
               const Icon = parameter.icon;
               return (
                 <DropdownMenuItem
@@ -385,10 +503,10 @@ export default function ShadowsPanel({ controller }: ShadowsPanelProps) {
             max={activeParameterOption.max}
             step={1}
             value={[activeParameterValue]}
-            onValueChange={([value]) => setShadowParameterValue(activeShadowMode, activeParameter, value)}
+            onValueChange={([value]) => setShadowParameterValue(activeShadowMode, activeParameterOption.key, value)}
             className="w-full"
             aria-label={`${activeLabel} ${activeParameterOption.label}`}
-            data-testid={`shadow-slider-${activeParameter}`}
+            data-testid={`shadow-slider-${activeParameterOption.key}`}
           />
         </div>
         <span

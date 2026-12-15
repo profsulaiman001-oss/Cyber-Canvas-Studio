@@ -26,6 +26,7 @@ import type { TPointerEvent } from 'fabric';
 import type { SelectionMode } from '@/store/editorStore';
 import '@/lib/fabricWordSpacing';
 import { installCurvedTextHook } from '@/lib/curvedText';
+import { installGroundShadowHook } from '@/lib/groundShadow';
 import { loadAppSettings } from '@/lib/appSettings';
 import { StampBrush, type StampBrushOptions } from '@/lib/stampBrush';
 import {
@@ -603,6 +604,8 @@ const EXTRA_PROPS = [
   '_sourceName',
   '_origFill',
   '_innerShadow',
+  '_contactShadow',
+  '_castShadow',
   '_textureKey',
   '_texture',
   '_depth3d',
@@ -751,6 +754,8 @@ function visualSignature(obj: FabricObject): string {
     JSON.stringify(o._textCurve ?? null),
     String(o.charSpacing ?? ''),
     String(o._textureKey ?? ''),
+    JSON.stringify(o._contactShadow ?? null),
+    JSON.stringify(o._castShadow ?? null),
     textureSignature(o._texture as ObjectTexture | undefined),
     imageSource,
     String(o.width ?? ''),
@@ -1346,7 +1351,9 @@ const objectsWithInnerShadowRenderHook = new WeakSet<FabricObject>();
 
 function install3DRenderHook(obj: FabricObject) {
   const state = obj as FabricObject & { _depth3d?: ({ enabled: boolean } & Depth3DRenderConfig) | null };
-  if (!state._depth3d || objectsWith3DRenderHook.has(obj)) return;
+  // Installed on every object (not only 3D ones) so that the ground-shadow hook,
+  // which wraps this one, is always the outermost wrapper and paints first.
+  if (objectsWith3DRenderHook.has(obj)) return;
 
   const renderObject = obj.render;
   obj.render = function (this: FabricObject, ctx: CanvasRenderingContext2D) {
@@ -1398,6 +1405,7 @@ function installInnerShadowRenderHook(obj: FabricObject) {
 export function install3DRenderHooks(objects: FabricObject[]) {
   objects.forEach((obj) => {
     install3DRenderHook(obj);
+    installGroundShadowHook(obj);
     installInnerShadowRenderHook(obj);
     installCurvedTextHook(obj);
     const children = (obj as FabricObject & { getObjects?: () => FabricObject[] }).getObjects?.();
@@ -5122,6 +5130,8 @@ export function useFabricCanvas(
       '_layerTag',
       '_origFill',
       '_innerShadow',
+      '_contactShadow',
+      '_castShadow',
       '_textureKey',
       '_texture',
       '_depth3d',
@@ -5372,6 +5382,8 @@ export function useFabricCanvas(
     opacity?: number;
     shadow?: unknown;
     innerShadow?: unknown;
+    contactShadow?: unknown;
+    castShadow?: unknown;
     glow?: unknown;
     texture?: unknown;
   };
@@ -5388,6 +5400,10 @@ export function useFabricCanvas(
       shadow: clonePlainCustomValue(active.shadow),
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       innerShadow: clonePlainCustomValue((active as any)._innerShadow),
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      contactShadow: clonePlainCustomValue((active as any)._contactShadow),
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      castShadow: clonePlainCustomValue((active as any)._castShadow),
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       glow: clonePlainCustomValue((active as any)._glow),
       texture: clonePlainCustomValue((active as any)._texture),
@@ -5408,6 +5424,10 @@ export function useFabricCanvas(
       });
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (obj as any)._innerShadow = clonePlainCustomValue(style.innerShadow);
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (obj as any)._contactShadow = clonePlainCustomValue(style.contactShadow);
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (obj as any)._castShadow = clonePlainCustomValue(style.castShadow);
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (obj as any)._glow = clonePlainCustomValue(style.glow);
       (obj as any)._texture = clonePlainCustomValue(style.texture);

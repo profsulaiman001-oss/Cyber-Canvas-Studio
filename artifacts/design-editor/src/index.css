@@ -555,3 +555,76 @@
   --secondary: 215 20% 20%;
   --input: 215 18% 27%;
 }
+
+/* ───────────────────────────────────────────────────────────────────────────
+   Mobile studio panels: spacious single-column layout + true mobile landscape
+
+   Everything below is keyed to `[data-testid="toolbar-overlays"]` (the mobile
+   tray wrapper, which is never rendered on the desktop layout) or to
+   `:root[data-mobile-landscape="true"]` (set by DesignEditor only when the
+   mobile layout is active and the viewport is wider than tall). The desktop
+   right dock never matches either, so desktop rendering is unchanged.
+   ─────────────────────────────────────────────────────────────────────────── */
+:root {
+  /* Width of the mobile landscape right-side tool column (see BottomToolbar). */
+  --side-dock-w: 0px;
+}
+:root[data-mobile-landscape="true"] {
+  --side-dock-w: 132px;
+}
+
+/* 1) Tall studio panels (3D Extrusion, Shadow, Stroke, Typography, Texture, ...)
+      stay one spacious column at every mobile width. Tailwind's `sm:` grids
+      are viewport-based, so a phone rotated to landscape (>= 640px) used to
+      split them into cramped side-by-side columns inside a narrow tray. The
+      panel scrolls vertically instead of squeezing controls together. */
+[data-testid="toolbar-overlays"] [class*="sm:grid-cols-2"],
+[data-testid="toolbar-overlays"] [class*="sm:grid-cols-3"] {
+  grid-template-columns: minmax(0, 1fr) !important;
+}
+[data-testid="toolbar-overlays"] [class*="sm:grid-cols-4"][class*="grid-cols-2"] {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+}
+[data-testid="toolbar-overlays"] [class*="sm:grid-cols-4"][class*="grid-cols-3"] {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+}
+[data-testid="toolbar-overlays"] [class*="sm:grid-cols-7"] {
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+}
+/* Smooth, contained scrolling inside every expanded studio region. */
+[data-testid="toolbar-overlays"] [class*="max-h-[min("]:not([class*="max-h-0"]),
+[data-testid="toolbar-overlays"] [class*="max-h-[6"]:not([class*="max-h-0"]) {
+  scroll-behavior: smooth;
+  padding-bottom: 2px;
+}
+
+/* 2) Mobile landscape: floating tool trays dock beside the right tool column
+      instead of stretching across the whole canvas, so the artboard keeps
+      generous room on the left. Capped height / internal scrolling still come
+      from --overlay-avail (room above the compact bottom strip). */
+:root[data-mobile-landscape="true"] [data-testid="toolbar-overlays"] [class*="bottom-full"][class*="absolute"] {
+  left: auto !important;
+  right: calc(var(--side-dock-w) + 8px) !important;
+  width: min(360px, 46%) !important;
+  min-width: min(280px, calc(100% - 16px));
+  transform: none !important;
+  translate: none !important;
+}
+
+/* 3) Mobile landscape: bottom sheets (Add Element, Layers, Colors, ...) open as
+      a right-edge panel rather than a wide centred card over the canvas. They
+      respect the right safe-area inset (on-screen navigation bar / cut-out)
+      and are capped to the visible height so they scroll instead of clipping. */
+:root[data-mobile-landscape="true"] [role="dialog"][class*="inset-x-0"][class*="bottom-0"] {
+  left: auto !important;
+  right: env(safe-area-inset-right, 0px) !important;
+  margin-left: 0 !important;
+  margin-right: 0 !important;
+  width: min(460px, 56vw) !important;
+  max-width: none !important;
+  bottom: max(0.5rem, env(safe-area-inset-bottom, 0px)) !important;
+  max-height: calc(var(--vv-height) - env(safe-area-inset-top, 0px) - max(0.5rem, env(safe-area-inset-bottom, 0px)) - 8px) !important;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}

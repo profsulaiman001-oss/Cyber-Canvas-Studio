@@ -142,7 +142,19 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
   // canvas. Nothing below this depends on it except which panels count as modal.
   const isDesktop = useIsDesktop();
   const viewport = useViewportMetrics();
-  const overlayAnchorRef = useOverlayAnchor(`${viewport.width}x${viewport.height}x${viewport.visualHeight}`);
+  // Mobile landscape (phone rotated): never true on the desktop layout.
+  const mobileLandscape = !isDesktop && viewport.isLandscape;
+  const overlayAnchorRef = useOverlayAnchor(`${viewport.width}x${viewport.height}x${viewport.visualHeight}x${mobileLandscape ? 'l' : 'p'}`);
+
+  // Publish the mobile-landscape state so index.css can lay out sheets / trays
+  // around the right-side tool column. The attribute exists only on the mobile
+  // layout, so every rule keyed on it is inert on desktop.
+  useEffect(() => {
+    const root = document.documentElement;
+    if (mobileLandscape) root.setAttribute('data-mobile-landscape', 'true');
+    else root.removeAttribute('data-mobile-landscape');
+    return () => root.removeAttribute('data-mobile-landscape');
+  }, [mobileLandscape]);
   const [dockHost, setDockHost] = useState<HTMLElement | null>(null);
   const [dockOpen, setDockOpen] = useState(true);
   const [currentProjectId, setCurrentProjectId] = useState<string | null>(null);
@@ -1544,30 +1556,42 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
   );
 
   /* Tool panels and the toolbar must not remain mounted under blocking dialogs. */
+  const bottomToolbarProps = {
+    hasSelection,
+    penActive,
+    brushActive,
+    panActive,
+    selectedIsPath: selectedType === 'path',
+    selectedIsText,
+    selectedIsImage: selectedType === 'image',
+    isRect: selectedType === 'rect',
+    vectorEditActive,
+    onPenCancel: handlePenCancel,
+    onBrushDone: handleBrushDone,
+    onVectorEditStart: handleVectorEditStart,
+    onVectorEditEnd: handleVectorEditEnd,
+    onImportImages: handleImportImages,
+    onFillWithImage: handleFillWithImage,
+    onRemoveBackground: openBackgroundRemover,
+    onCropImage: handleCropImage,
+  };
+
   const mobileBottom = !blockingModalOpen ? (
-    <div ref={overlayAnchorRef} className="relative flex-shrink-0" data-testid="toolbar-overlays">
+    <div
+      ref={overlayAnchorRef}
+      className="relative flex-shrink-0"
+      data-testid="toolbar-overlays"
+      data-layout={mobileLandscape ? 'landscape' : 'portrait'}
+    >
       {toolOverlays}
-        <BottomToolbar
-          hasSelection={hasSelection}
-          penActive={penActive}
-          brushActive={brushActive}
-          panActive={panActive}
-          selectedIsPath={selectedType === 'path'}
-          selectedIsText={selectedIsText}
-          selectedIsImage={selectedType === 'image'}
-          isRect={selectedType === 'rect'}
-          vectorEditActive={vectorEditActive}
-          onPenCancel={handlePenCancel}
-          onBrushDone={handleBrushDone}
-          onVectorEditStart={handleVectorEditStart}
-          onVectorEditEnd={handleVectorEditEnd}
-          onImportImages={handleImportImages}
-          onFillWithImage={handleFillWithImage}
-          onRemoveBackground={openBackgroundRemover}
-          onCropImage={handleCropImage}
-        />
+      <BottomToolbar {...bottomToolbarProps} variant={mobileLandscape ? 'strip' : 'bottom'} />
     </div>
   ) : null;
+
+  // Mobile landscape: the main tool grid docks on the right edge.
+  const mobileSideDock = mobileLandscape && !blockingModalOpen
+    ? <BottomToolbar {...bottomToolbarProps} variant="side" />
+    : null;
 
   return (
     <PageManagerContext.Provider value={pageManager.api}>
@@ -1672,6 +1696,7 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
           </DesktopRightDock>
         }
         mobileBottom={mobileBottom}
+        mobileSideDock={mobileSideDock}
         canvas={
           <CanvasWorkspace
                   canvasRef={canvasRef}

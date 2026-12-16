@@ -7,8 +7,12 @@ import { useEditor, type SelectionMode } from '@/store/editorStore';
 interface SelectionQuickStripProps {
   /** The Select tool button the popover is attached to (toolbar or palette). */
   anchorEl: HTMLElement | null;
-  /** `top` floats above a bottom toolbar button; `right` sits beside a left palette button. */
-  placement?: 'top' | 'right';
+  /**
+   * `top` floats above a bottom toolbar button; `right` sits beside a left
+   * palette button; `left` opens toward the canvas from the mobile landscape
+   * side tool column.
+   */
+  placement?: 'top' | 'right' | 'left';
 }
 
 const ACCENT = '#00f2fe';
@@ -58,6 +62,11 @@ export default function SelectionQuickStrip({ anchorEl, placement = 'top' }: Sel
       if (placement === 'right') {
         setPosition({
           left: rect.right + ANCHOR_GAP,
+          top: clamp(rect.top + rect.height / 2 - STRIP_HEIGHT / 2, EDGE_GAP, viewportHeight - STRIP_HEIGHT - EDGE_GAP),
+        });
+      } else if (placement === 'left') {
+        setPosition({
+          left: clamp(rect.left - ANCHOR_GAP - STRIP_WIDTH, EDGE_GAP, viewportWidth - STRIP_WIDTH - EDGE_GAP),
           top: clamp(rect.top + rect.height / 2 - STRIP_HEIGHT / 2, EDGE_GAP, viewportHeight - STRIP_HEIGHT - EDGE_GAP),
         });
       } else {
@@ -120,7 +129,7 @@ export default function SelectionQuickStrip({ anchorEl, placement = 'top' }: Sel
       role="radiogroup"
       aria-label="Selection mode"
       data-testid="selection-quick-strip"
-      initial={{ opacity: 0, scale: 0.96, y: placement === 'top' ? 6 : 0, x: placement === 'right' ? -6 : 0 }}
+      initial={{ opacity: 0, scale: 0.96, y: placement === 'top' ? 6 : 0, x: placement === 'right' ? -6 : placement === 'left' ? 6 : 0 }}
       animate={{ opacity: 1, scale: 1, y: 0, x: 0 }}
       transition={{ duration: 0.14, ease: 'easeOut' }}
       className="fixed z-[10000] flex items-center gap-1 rounded-2xl border p-1 select-none"

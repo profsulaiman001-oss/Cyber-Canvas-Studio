@@ -13,6 +13,8 @@ interface PhotoHubProps {
   onImportImages?: () => void;
   onFillWithImage?: () => void;
   onRemoveBackground?: () => void;
+  /** `left` opens toward the canvas from the mobile landscape side tool column. */
+  placement?: 'top' | 'left';
 }
 
 const WIDTH = 248;
@@ -21,6 +23,7 @@ const WIDTH = 248;
 export default function PhotoHub({
   anchorEl, open, onClose, hasShapeTarget, hasImageTarget,
   onImportImages, onFillWithImage, onRemoveBackground,
+  placement = 'top',
 }: PhotoHubProps) {
   const { toast } = useToast();
   const ref = useRef<HTMLDivElement>(null);
@@ -49,7 +52,15 @@ export default function PhotoHub({
 
   if (!open || !anchorEl) return null;
   const rect = anchorEl.getBoundingClientRect();
-  const left = Math.max(8, Math.min(rect.left + rect.width / 2 - WIDTH / 2, window.innerWidth - WIDTH - 8));
+  const sideways = placement === 'left';
+  const left = sideways
+    ? Math.max(8, Math.min(rect.left - WIDTH - 10, window.innerWidth - WIDTH - 8))
+    : Math.max(8, Math.min(rect.left + rect.width / 2 - WIDTH / 2, window.innerWidth - WIDTH - 8));
+  // Sideways: keep the card on screen vertically (roughly 3 rows tall).
+  const SIDE_HEIGHT_ESTIMATE = 200;
+  const position = sideways
+    ? { top: Math.max(8, Math.min(rect.top - 40, window.innerHeight - SIDE_HEIGHT_ESTIMATE - 8)), maxHeight: window.innerHeight - 16, overflowY: 'auto' as const }
+    : { bottom: window.innerHeight - rect.top + 10 };
 
   const actions = [
     {
@@ -77,7 +88,7 @@ export default function PhotoHub({
       className="fixed z-[10000] flex flex-col gap-1 rounded-2xl border p-1.5 select-none"
       style={{
         left,
-        bottom: window.innerHeight - rect.top + 10,
+        ...position,
         width: WIDTH,
         background: '#11141A',
         borderColor: 'rgba(0,245,255,0.3)',

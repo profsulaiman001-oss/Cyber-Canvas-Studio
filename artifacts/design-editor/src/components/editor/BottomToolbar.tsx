@@ -17,8 +17,25 @@ import PhotoHub from '@/components/editor/PhotoHub';
 
 const SELECT_LONG_PRESS_MS = 450;
 
+/** Width (px) of the mobile landscape side tool column. Mirrors --side-dock-w in index.css. */
+const SIDE_WIDTH = 132;
+
 /** Key for the durable scroll memory of the icon row (see usePersistentScrollLeft). */
 const TOOLBAR_SCROLL_KEY = 'bottom-toolbar';
+const SIDE_SCROLL_KEY = 'side-toolbar';
+const STRIP_SCROLL_KEY = 'bottom-toolbar-strip';
+
+/**
+ * Mobile landscape splits the tool set in two: selection-dependent edit tools
+ * live in the compact bottom strip, everything else in the right-side tool
+ * column. Portrait (`bottom`) keeps the single scrollable row with all tools.
+ */
+const STRIP_TOOL_IDS = new Set<string>([
+  'transform', 'perspective', 'nudge', 'stroke', 'opacity-tool',
+  'texture-tool', 'radius-tool', 'adjust', 'filterGallery', 'shadows',
+]);
+
+export type BottomToolbarVariant = 'bottom' | 'side' | 'strip';
 
 interface BottomToolbarProps {
   hasSelection: boolean;
@@ -38,6 +55,12 @@ interface BottomToolbarProps {
   onRemoveBackground?: () => void;
   onCropImage?: () => void;
   isRect?: boolean;
+  /**
+   * `bottom` (default): the portrait toolbar, a single horizontal row.
+   * `side` / `strip`: the mobile landscape right tool column and compact
+   * bottom strip. Only DesignEditor's mobile layout ever passes these.
+   */
+  variant?: BottomToolbarVariant;
 }
 
 export default function BottomToolbar({
@@ -54,6 +77,7 @@ export default function BottomToolbar({
   onRemoveBackground,
   onCropImage,
   isRect = false,
+  variant = 'bottom',
 }: BottomToolbarProps) {
   const { state, dispatch } = useEditor();
 
@@ -62,7 +86,10 @@ export default function BottomToolbar({
   // keeps the icon row's scrollLeft in a durable module-level store and restores
   // it (before paint, then re-applied while layout settles) on every remount.
   const { ref: scrollRowRef, remember: rememberScroll } =
-    usePersistentScrollLeft<HTMLDivElement>(TOOLBAR_SCROLL_KEY);
+    usePersistentScrollLeft<HTMLDivElement>(
+      variant === 'side' ? SIDE_SCROLL_KEY : variant === 'strip' ? STRIP_SCROLL_KEY : TOOLBAR_SCROLL_KEY,
+      variant === 'side' ? 'y' : 'x',
+    );
 
   // Unified Photo hub (Import Image / Fill Shape / Background Remover).
   const [photoAnchor, setPhotoAnchor] = useState<HTMLButtonElement | null>(null);
@@ -106,7 +133,22 @@ export default function BottomToolbar({
     ? { borderTop: '1px solid rgba(0,245,255,0.6)' }
     : { borderTop: '1px solid rgba(0,245,255,0.15)' };
 
+  // The compact strip has nothing to show while pen / vector-edit swap the tools out.
+  if (variant === 'strip' && (vectorEditActive || penActive)) return null;
+
   /* ── Vector Edit Mode ── */
+  if (vectorEditActive && variant === 'side') {
+    return (
+      <div
+        className="flex flex-shrink-0 flex-col items-center justify-center gap-2 px-2 text-center"
+        style={{ width: SIDE_WIDTH, background: '#11141A', borderLeft: '1px solid rgba(0,245,255,0.4)' }}
+        data-testid="side-toolbar"
+      >
+        <Spline size={18} style={{ color: '#00F5FF', filter: 'drop-shadow(0 0 4px #00F5FF80)' }} />
+        <span className="text-[10px] font-medium leading-tight tracking-wide" style={{ color: '#00F5FF' }}>Vector Node Editor</span>
+      </div>
+    );
+  }
   if (vectorEditActive) {
     return (
       <div
@@ -120,6 +162,32 @@ export default function BottomToolbar({
   }
 
   /* ── Pen Active Mode ── */
+  if (penActive && variant === 'side') {
+    return (
+      <div
+        className="flex flex-shrink-0 flex-col items-center justify-center gap-3 px-2"
+        style={{ width: SIDE_WIDTH, background: '#11141A', borderLeft: '1px solid rgba(255,107,107,0.4)' }}
+        data-testid="side-toolbar"
+      >
+        <button onClick={onPenCancel} className="flex flex-col items-center gap-1 rounded-xl px-4 py-2" style={{ color: '#ff6b6b' }}>
+          <X size={20} />
+          <span className="text-[10px] font-medium leading-none">Cancel</span>
+        </button>
+        <div className="flex flex-col items-center gap-1 px-4 py-1">
+          <PenTool size={20} style={{ color: '#00F5FF', filter: 'drop-shadow(0 0 6px #00F5FF80)' }} />
+          <span className="text-[10px] font-medium leading-none" style={{ color: '#00F5FF' }}>Pen Tool</span>
+        </div>
+        <button
+          onClick={() => dispatch({ type: 'SET_TOOL', payload: 'select' })}
+          className="flex flex-col items-center gap-1 rounded-xl px-4 py-2"
+          style={{ color: '#6b7280' }}
+        >
+          <MousePointer2 size={20} />
+          <span className="text-[10px] font-medium leading-none">Done</span>
+        </button>
+      </div>
+    );
+  }
   if (penActive) {
     return (
       <div
@@ -393,6 +461,150 @@ export default function BottomToolbar({
     { id: 'layers', icon: <Layers size={22} />, label: 'Layers', action: () => dispatch({ type: 'TOGGLE_PANEL', payload: 'layers' }) },
   ];
 
+  const visibleTools =
+    variant === 'strip'
+      ? tools.filter((tool) => STRIP_TOOL_IDS.has(tool.id))
+      : variant === 'side'
+      ? tools.filter((tool) => !STRIP_TOOL_IDS.has(tool.id))
+      : tools;
+
+  const renderTool = (tool: (typeof tools)[number]) => {
+    const isActive =
+      tool.id === 'select'
+        ? state.activeTool === 'select' && state.activePanel === null
+        : tool.id === 'pan-tool'
+        ? state.activeTool === 'pan'
+        : tool.id === 'zoom-tool'
+        ? state.activePanel === 'zoom'
+        : tool.id === 'brush'
+        ? brushActive
+        : tool.id === 'photo'
+        ? photoHubOpen || state.activePanel === 'backgroundRemover'
+        : state.activePanel === tool.id;
+
+    const activeColor = tool.accent ?? '#00F5FF';
+
+    const buttonClass =
+      variant === 'side'
+        ? 'relative flex min-h-[52px] min-w-0 flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 transition-all duration-200 disabled:opacity-30'
+        : variant === 'strip'
+        ? 'relative flex flex-shrink-0 flex-row items-center gap-1.5 rounded-xl px-2.5 py-1.5 transition-all duration-200 disabled:opacity-30 [&_svg]:h-[18px] [&_svg]:w-[18px]'
+        : 'relative flex flex-col items-center gap-1 px-3 py-2 rounded-xl transition-all duration-200 disabled:opacity-30 flex-shrink-0 min-w-[60px]';
+
+    return (
+      <button
+        key={tool.id}
+        ref={tool.id === 'select' ? setSelectAnchor : tool.id === 'photo' ? setPhotoAnchor : undefined}
+        {...tool.buttonProps}
+        onClick={tool.disabled ? undefined : () => {
+          // Snapshot the row's scroll before any panel / tool transition.
+          rememberScroll();
+          if (brushActive && tool.id !== 'brush' && tool.id !== 'vector-points') onBrushDone();
+          tool.action();
+        }}
+        disabled={tool.disabled}
+        title={tool.title}
+        data-testid={`toolbar-${tool.id}`}
+        className={buttonClass}
+        style={{
+          color: isActive || tool.alwaysAccent ? activeColor : '#6b7280',
+          filter: isActive ? `drop-shadow(0 0 6px ${activeColor}80)` : 'none',
+        }}
+      >
+        {tool.icon}
+        {tool.id === 'select' && state.selectionMode === 'multi' && (
+          <span
+            className="absolute right-2 top-1 flex h-3.5 w-3.5 items-center justify-center rounded-full"
+            style={{ background: '#00f2fe', color: '#0d1117' }}
+            data-testid="toolbar-multi-badge"
+          >
+            <Plus size={9} strokeWidth={3.5} />
+          </span>
+        )}
+        <span
+          className={`text-[10px] font-medium leading-none ${
+            variant === 'side' ? 'max-w-full truncate' : 'whitespace-nowrap'
+          }`}
+        >
+          {tool.label}
+        </span>
+        {isActive && variant !== 'strip' && (
+          <span
+            className="absolute bottom-1 w-1 h-1 rounded-full"
+            style={{ background: activeColor, boxShadow: `0 0 4px ${activeColor}` }}
+            data-testid={`toolbar-active-indicator-${tool.id}`}
+          />
+        )}
+        {isActive && variant === 'strip' && (
+          <span
+            className="absolute -bottom-0.5 left-1/2 h-1 w-1 -translate-x-1/2 rounded-full"
+            style={{ background: activeColor, boxShadow: `0 0 4px ${activeColor}` }}
+            data-testid={`toolbar-active-indicator-${tool.id}`}
+          />
+        )}
+      </button>
+    );
+  };
+
+  /* ── Mobile landscape: right-side tool column ── */
+  if (variant === 'side') {
+    return (
+      <div
+        className="flex min-h-0 flex-shrink-0 flex-col"
+        style={{ width: SIDE_WIDTH, background: '#11141A', borderLeft: '1px solid rgba(0,245,255,0.15)' }}
+        data-testid="side-toolbar"
+      >
+        <div
+          ref={scrollRowRef}
+          className="min-h-0 flex-1 overflow-y-auto scrollbar-hide"
+          style={{ overscrollBehavior: 'contain', touchAction: 'pan-y', WebkitOverflowScrolling: 'touch' }}
+          data-testid="side-toolbar-scroll"
+        >
+          <div className="grid grid-cols-2 gap-0.5 p-1">
+            {visibleTools.map(renderTool)}
+          </div>
+        </div>
+        <SelectionQuickStrip anchorEl={selectAnchor} placement="left" />
+        <PhotoHub
+          anchorEl={photoAnchor}
+          open={photoHubOpen}
+          onClose={closePhotoHub}
+          hasShapeTarget={hasSelection && !selectedIsImage}
+          hasImageTarget={selectedIsImage}
+          onImportImages={onImportImages}
+          onFillWithImage={onFillWithImage}
+          onRemoveBackground={onRemoveBackground}
+          placement="left"
+        />
+      </div>
+    );
+  }
+
+  /* ── Mobile landscape: compact bottom strip (edit tools) ── */
+  if (variant === 'strip') {
+    return (
+      <div
+        className="flex-shrink-0"
+        style={{ background: '#11141A', borderTop: '1px solid rgba(0,245,255,0.15)' }}
+        data-testid="bottom-toolbar-strip"
+      >
+        <div
+          ref={scrollRowRef}
+          className="overflow-x-auto scrollbar-hide"
+          style={{ overscrollBehaviorX: 'contain', touchAction: 'pan-x' }}
+          data-testid="bottom-toolbar-strip-scroll"
+        >
+          <div
+            className="flex items-center gap-0.5 px-1 pt-1"
+            style={{ minWidth: 'max-content', minHeight: 40, paddingBottom: 'max(4px, env(safe-area-inset-bottom, 0px))' }}
+          >
+            {visibleTools.map(renderTool)}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
       className="flex-shrink-0"
@@ -405,63 +617,7 @@ export default function BottomToolbar({
           className="flex items-start px-1 pt-3 gap-0"
           style={{ minWidth: 'max-content', paddingBottom: 'max(12px, env(safe-area-inset-bottom))' }}
         >
-          {tools.map((tool) => {
-            const isActive =
-              tool.id === 'select'
-                ? state.activeTool === 'select' && state.activePanel === null
-                : tool.id === 'pan-tool'
-                ? state.activeTool === 'pan'
-                : tool.id === 'zoom-tool'
-                ? state.activePanel === 'zoom'
-                : tool.id === 'brush'
-                ? brushActive
-                : tool.id === 'photo'
-                ? photoHubOpen || state.activePanel === 'backgroundRemover'
-                : state.activePanel === tool.id;
-
-            const activeColor = tool.accent ?? '#00F5FF';
-
-            return (
-              <button
-                key={tool.id}
-                ref={tool.id === 'select' ? setSelectAnchor : tool.id === 'photo' ? setPhotoAnchor : undefined}
-                {...tool.buttonProps}
-                onClick={tool.disabled ? undefined : () => {
-                  // Snapshot the row's scroll before any panel / tool transition.
-                  rememberScroll();
-                  if (brushActive && tool.id !== 'brush' && tool.id !== 'vector-points') onBrushDone();
-                  tool.action();
-                }}
-                disabled={tool.disabled}
-                title={tool.title}
-                data-testid={`toolbar-${tool.id}`}
-                className="relative flex flex-col items-center gap-1 px-3 py-2 rounded-xl transition-all duration-200 disabled:opacity-30 flex-shrink-0 min-w-[60px]"
-                style={{
-                  color: isActive || tool.alwaysAccent ? activeColor : '#6b7280',
-                  filter: isActive ? `drop-shadow(0 0 6px ${activeColor}80)` : 'none',
-                }}
-              >
-                {tool.icon}
-                {tool.id === 'select' && state.selectionMode === 'multi' && (
-                  <span
-                    className="absolute right-2 top-1 flex h-3.5 w-3.5 items-center justify-center rounded-full"
-                    style={{ background: '#00f2fe', color: '#0d1117' }}
-                    data-testid="toolbar-multi-badge"
-                  >
-                    <Plus size={9} strokeWidth={3.5} />
-                  </span>
-                )}
-                <span className="text-[10px] font-medium leading-none whitespace-nowrap">{tool.label}</span>
-                {isActive && (
-                  <span
-                    className="absolute bottom-1 w-1 h-1 rounded-full"
-                    style={{ background: activeColor, boxShadow: `0 0 4px ${activeColor}` }}
-                    data-testid={`toolbar-active-indicator-${tool.id}`}
-                  />
-                )}
-              </button>
-            );
-          })}
+          {visibleTools.map(renderTool)}
         </div>
       </div>
       <SelectionQuickStrip anchorEl={selectAnchor} placement="top" />

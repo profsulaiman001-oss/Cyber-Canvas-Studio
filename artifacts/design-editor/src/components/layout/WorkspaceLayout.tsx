@@ -26,6 +26,12 @@ interface WorkspaceLayoutProps {
 
   /** Mobile: tool tray overlays + bottom toolbar. */
   mobileBottom: ReactNode;
+  /**
+   * Mobile landscape only: tool column docked on the right edge of the body
+   * row, so the canvas gets the wide left / centre area. Never rendered on
+   * desktop (the right dock owns that slot there).
+   */
+  mobileSideDock?: ReactNode;
 
   /**
    * The Fabric canvas workspace. It is passed in as an element created once by
@@ -62,6 +68,7 @@ export default function WorkspaceLayout({
   desktopToolPalette,
   desktopRightDock,
   mobileBottom,
+  mobileSideDock,
   canvas,
 }: WorkspaceLayoutProps) {
   return (
@@ -73,7 +80,7 @@ export default function WorkspaceLayout({
       <div className="relative flex min-h-0 min-w-0 flex-1" data-testid="workspace-body">
         {isDesktop ? desktopToolPalette : null}
         {canvas}
-        {isDesktop ? desktopRightDock : null}
+        {isDesktop ? desktopRightDock : mobileSideDock ?? null}
         {isDesktop ? null : mobilePageBar ?? null}
       </div>
       {isDesktop ? desktopPageStrip ?? null : null}

@@ -41,9 +41,17 @@ export function getSavedScrollLeft(key: string): number {
   return memory.get(key) ?? 0;
 }
 
-export function usePersistentScrollLeft<T extends HTMLElement = HTMLDivElement>(key: string) {
+/**
+ * `axis` defaults to 'x' (the horizontal bottom toolbar, unchanged). The mobile
+ * landscape side tool column scrolls vertically and passes 'y'.
+ */
+export function usePersistentScrollLeft<T extends HTMLElement = HTMLDivElement>(
+  key: string,
+  axis: 'x' | 'y' = 'x',
+) {
   const keyRef = useRef(key);
   keyRef.current = key;
+  const vertical = axis === 'y';
 
   const nodeRef = useRef<T | null>(null);
   const teardownRef = useRef<(() => void) | null>(null);
@@ -54,7 +62,7 @@ export function usePersistentScrollLeft<T extends HTMLElement = HTMLDivElement>(
   const remember = useCallback(() => {
     const node = nodeRef.current;
     if (!node || !node.isConnected || restoringRef.current) return;
-    memory.set(keyRef.current, node.scrollLeft);
+    memory.set(keyRef.current, vertical ? node.scrollTop : node.scrollLeft);
   }, []);
 
   const ref = useCallback((node: T | null) => {
@@ -75,10 +83,16 @@ export function usePersistentScrollLeft<T extends HTMLElement = HTMLDivElement>(
 
     const apply = () => {
       if (!restoringRef.current) return;
-      const max = node.scrollWidth - node.clientWidth;
+      const max = vertical
+        ? node.scrollHeight - node.clientHeight
+        : node.scrollWidth - node.clientWidth;
       if (max <= 0) return; // not laid out yet — a later frame / resize retries
       const want = Math.min(target, max);
-      if (Math.abs(node.scrollLeft - want) > 0.5) node.scrollLeft = want;
+      const current = vertical ? node.scrollTop : node.scrollLeft;
+      if (Math.abs(current - want) > 0.5) {
+        if (vertical) node.scrollTop = want;
+        else node.scrollLeft = want;
+      }
     };
 
     const stopRestoring = () => {
@@ -96,7 +110,7 @@ export function usePersistentScrollLeft<T extends HTMLElement = HTMLDivElement>(
       // Programmatic restore scrolls (and the clamps / reflows around them)
       // must never overwrite the remembered position.
       if (restoringRef.current) return;
-      memory.set(storageKey, node.scrollLeft);
+      memory.set(storageKey, vertical ? node.scrollTop : node.scrollLeft);
     };
 
     // The user took over: stop restoring and let them scroll freely.
@@ -153,7 +167,7 @@ export function usePersistentScrollLeft<T extends HTMLElement = HTMLDivElement>(
       // Snapshot only from a live, user-driven position; never from a node that
       // is already detached (it would read 0) or one still being restored.
       if (!restoringRef.current && node.isConnected) {
-        memory.set(storageKey, node.scrollLeft);
+        memory.set(storageKey, vertical ? node.scrollTop : node.scrollLeft);
       }
       stopRestoring();
       node.removeEventListener('scroll', onScroll);

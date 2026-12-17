@@ -1,4 +1,5 @@
 import { useEffect, useRef, useCallback, useMemo, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { App as CapacitorApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import {
@@ -28,6 +29,9 @@ import '@/lib/fabricWordSpacing';
 import { installCurvedTextHook } from '@/lib/curvedText';
 import { installGroundShadowHook } from '@/lib/groundShadow';
 import { loadAppSettings } from '@/lib/appSettings';
+import {
+  MIN_ZOOM, MAX_ZOOM, getPanMargin, getCenteredScroll, normalizeWheelDelta, wheelZoomFactor,
+} from '@/lib/panGeometry';
 import { StampBrush, type StampBrushOptions } from '@/lib/stampBrush';
 import {
   appendCornerRadiusPath,
@@ -1514,6 +1518,9 @@ export function useFabricCanvas(
   const [vectorAnchors, setVectorAnchors] = useState<VectorAnchor[]>([]);
   const [isVectorEditActive, setIsVectorEditActive] = useState(false);
 
+  /** Latest applyZoom, so the native wheel listener (registered once) never goes stale. */
+  const applyZoomRef = useRef<(rawZ: number, anchor?: { x: number; y: number }) => void>(() => {});
+
   // Pan offset tracking (used during pinch-to-zoom to accumulate pan delta)
   const panOffsetRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const [, setPanOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -1808,9 +1815,8 @@ export function useFabricCanvas(
     c.setDimensions({ width: cw, height: ch });
     c.setViewportTransform([newZoom, 0, 0, newZoom, 0, 0]);
     setZoom(newZoom);
-    // Scroll the container so the canvas is centered inside the PAN_MARGIN scroll area.
-    // PAN_MARGIN (600px) of extra space is added on each side in Canvas.tsx.
-    const PAN_MARGIN = 600;
+    // Scroll the container so the canvas is centered inside the scroll area.
+    // Canvas.tsx insets the artboard by getPanMargin() on each side.
     const ct = containerEl.current;
     if (ct) {
       if (fitToContainerFrameRef.current !== null) {
@@ -1819,8 +1825,9 @@ export function useFabricCanvas(
       fitToContainerFrameRef.current = requestAnimationFrame(() => {
         fitToContainerFrameRef.current = null;
         if (canvasRef.current !== c || containerEl.current !== ct || !ct.isConnected) return;
-        ct.scrollLeft = PAN_MARGIN - (ct.clientWidth - cw) / 2;
-        ct.scrollTop = PAN_MARGIN - (ct.clientHeight - ch) / 2;
+        const centered = getCenteredScroll(ct.clientWidth, ct.clientHeight, cw, ch);
+        ct.scrollLeft = centered.left;
+        ct.scrollTop = centered.top;
       });
     }
   }, [containerEl]);
@@ -2610,18 +2617,59 @@ export function useFabricCanvas(
     el.addEventListener('touchstart', onTouchStart, { passive: false });
     el.addEventListener('touchmove', onTouchMove, { passive: false });
 
-    /* ─── Mouse wheel zoom ─── */
-    c.on('mouse:wheel', (opt) => {
-      const ev = opt.e as WheelEvent;
-      const rawZ = c.getZoom() * (0.999 ** ev.deltaY);
+    /* ─── Mouse wheel zoom + middle-mouse pan ───
+       One non-passive native listener on the scroll container (not Fabric's
+       mouse:wheel, which only fires over the artboard — everywhere else the
+       wheel natively scrolled the container and fought the zoom). The wheel
+       zooms around the cursor; panning stays on Space+drag, the Pan tool,
+       Alt+drag and middle-mouse drag. */
+    const wheelHost = containerEl.current;
+    const onWheelZoom = (ev: WheelEvent) => {
+      // Always own the wheel here: no native scroll, no page zoom (Ctrl+wheel),
+      // and no second handler further up the tree.
       ev.preventDefault();
       ev.stopPropagation();
-      if (!Number.isFinite(rawZ) || rawZ <= 0) return;
-      const z = Math.min(Math.max(rawZ, 0.1), 1.0);
-      c.setDimensions({ width: Math.round(designWidth.current * z), height: Math.round(designHeight.current * z) });
-      c.setViewportTransform([z, 0, 0, z, 0, 0]);
-      setZoom(z);
-    });
+      const dy = normalizeWheelDelta(ev, wheelHost?.clientHeight ?? window.innerHeight);
+      if (dy === 0) return;
+      const rect = wheelHost?.getBoundingClientRect();
+      if (!rect) return;
+      applyZoomRef.current(
+        c.getZoom() * wheelZoomFactor(dy, ev.ctrlKey),
+        { x: ev.clientX - rect.left, y: ev.clientY - rect.top },
+      );
+    };
+    wheelHost?.addEventListener('wheel', onWheelZoom, { passive: false });
+
+    let middlePan: { id: number; x: number; y: number } | null = null;
+    const onMiddleMouseDown = (ev: MouseEvent) => {
+      // Stops the browser's middle-click autoscroll and keeps Fabric out of it.
+      if (ev.button === 1) { ev.preventDefault(); ev.stopPropagation(); }
+    };
+    const onMiddlePointerDown = (ev: PointerEvent) => {
+      if (ev.button !== 1 || !wheelHost) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      middlePan = { id: ev.pointerId, x: ev.clientX, y: ev.clientY };
+      try { wheelHost.setPointerCapture(ev.pointerId); } catch { /* ok */ }
+      wheelHost.style.cursor = 'grabbing';
+    };
+    const onMiddlePointerMove = (ev: PointerEvent) => {
+      if (!middlePan || ev.pointerId !== middlePan.id || !wheelHost) return;
+      wheelHost.scrollLeft -= ev.clientX - middlePan.x;
+      wheelHost.scrollTop -= ev.clientY - middlePan.y;
+      middlePan = { id: ev.pointerId, x: ev.clientX, y: ev.clientY };
+    };
+    const onMiddlePointerEnd = (ev: PointerEvent) => {
+      if (!middlePan || ev.pointerId !== middlePan.id || !wheelHost) return;
+      try { wheelHost.releasePointerCapture(ev.pointerId); } catch { /* ok */ }
+      middlePan = null;
+      wheelHost.style.cursor = '';
+    };
+    wheelHost?.addEventListener('mousedown', onMiddleMouseDown, true);
+    wheelHost?.addEventListener('pointerdown', onMiddlePointerDown, true);
+    wheelHost?.addEventListener('pointermove', onMiddlePointerMove);
+    wheelHost?.addEventListener('pointerup', onMiddlePointerEnd);
+    wheelHost?.addEventListener('pointercancel', onMiddlePointerEnd);
 
     /* ─── Neon / glow path: screen blending for real light-emission look ─── */
     c.on('path:created', (e: Record<string, unknown>) => {
@@ -2970,6 +3018,13 @@ export function useFabricCanvas(
       c.upperCanvasEl.removeEventListener('contextrestored', onContextRestored);
       el.removeEventListener('touchstart', onTouchStart);
       el.removeEventListener('touchmove', onTouchMove);
+      wheelHost?.removeEventListener('wheel', onWheelZoom);
+      wheelHost?.removeEventListener('mousedown', onMiddleMouseDown, true);
+      wheelHost?.removeEventListener('pointerdown', onMiddlePointerDown, true);
+      wheelHost?.removeEventListener('pointermove', onMiddlePointerMove);
+      wheelHost?.removeEventListener('pointerup', onMiddlePointerEnd);
+      wheelHost?.removeEventListener('pointercancel', onMiddlePointerEnd);
+      if (wheelHost) wheelHost.style.cursor = '';
       ro.disconnect();
       c.dispose();
       canvasRef.current = null;
@@ -4804,14 +4859,53 @@ export function useFabricCanvas(
   }, []);
 
   /* ─── Zoom Level ─── */
-  const applyZoom = useCallback((rawZ: number) => {
+  /**
+   * Sets the zoom and keeps one point of the artboard fixed on screen.
+   *
+   * Pan is the container's scroll offset, so scroll is the equivalent of
+   * panX/panY: with the artboard inset by `margin`, the design point under a
+   * viewport point (ax, ay) is
+   *   world = (scroll + a - margin) / zoom
+   * and after the zoom change we solve for the scroll that puts that same
+   * world point back under (ax, ay):
+   *   scroll = world * newZoom + newMargin - a
+   *
+   * `anchor` is in container-viewport pixels (the wheel passes the cursor).
+   * Without one, the viewport center is used (slider, +/-, presets, shortcuts).
+   */
+  const applyZoom = useCallback((rawZ: number, anchor?: { x: number; y: number }) => {
     const c = canvasRef.current; if (!c) return;
     if (!Number.isFinite(rawZ) || rawZ <= 0) return;
-    const z = Math.min(Math.max(rawZ, 0.1), 2.0);
-    c.setDimensions({ width: Math.round(designWidth.current * z), height: Math.round(designHeight.current * z) });
+    const z = Math.min(Math.max(rawZ, MIN_ZOOM), MAX_ZOOM);
+    const oldZ = c.getZoom();
+    if (!Number.isFinite(oldZ) || oldZ <= 0) return;
+    if (Math.abs(z - oldZ) < 1e-6) return;
+
+    const ct = containerEl.current;
+    const dw = designWidth.current;
+    const dh = designHeight.current;
+    let worldX = 0, worldY = 0, ax = 0, ay = 0;
+    if (ct) {
+      const vw = ct.clientWidth;
+      const vh = ct.clientHeight;
+      ax = anchor && Number.isFinite(anchor.x) ? anchor.x : vw / 2;
+      ay = anchor && Number.isFinite(anchor.y) ? anchor.y : vh / 2;
+      worldX = (ct.scrollLeft + ax - getPanMargin(vw, dw * oldZ)) / oldZ;
+      worldY = (ct.scrollTop + ay - getPanMargin(vh, dh * oldZ)) / oldZ;
+    }
+
+    c.setDimensions({ width: Math.round(dw * z), height: Math.round(dh * z) });
     c.setViewportTransform([z, 0, 0, z, 0, 0]);
-    setZoom(z);
-  }, []);
+    // Commit the new scroll-area size before touching scroll, otherwise the
+    // browser clamps the new offset against the old (smaller/larger) content.
+    flushSync(() => setZoom(z));
+
+    if (ct) {
+      ct.scrollLeft = worldX * z + getPanMargin(ct.clientWidth, dw * z) - ax;
+      ct.scrollTop = worldY * z + getPanMargin(ct.clientHeight, dh * z) - ay;
+    }
+  }, [containerEl]);
+  applyZoomRef.current = applyZoom;
 
   const setZoomLevel = useCallback((percent: number) => {
     applyZoom(percent / 100);
@@ -4834,13 +4928,13 @@ export function useFabricCanvas(
     const c = canvasRef.current;
     const ct = containerEl.current;
     if (!c || !ct) return;
-    // Same geometry fitToContainer uses: PAN_MARGIN of scroll room on each side.
-    const PAN_MARGIN = 600;
+    // Same geometry fitToContainer uses (margins come from getPanMargin).
     const z = c.getZoom();
     const cw = Math.round(designWidth.current * z);
     const ch = Math.round(designHeight.current * z);
-    ct.scrollLeft = PAN_MARGIN - (ct.clientWidth - cw) / 2;
-    ct.scrollTop = PAN_MARGIN - (ct.clientHeight - ch) / 2;
+    const centered = getCenteredScroll(ct.clientWidth, ct.clientHeight, cw, ch);
+    ct.scrollLeft = centered.left;
+    ct.scrollTop = centered.top;
   }, [containerEl]);
 
   /* ─── Bezier Curve ─── */

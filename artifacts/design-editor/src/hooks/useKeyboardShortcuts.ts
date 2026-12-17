@@ -320,6 +320,9 @@ export function useKeyboardShortcuts(options: KeyboardShortcutOptions): void {
     };
 
     const handleWheel = (event: WheelEvent) => {
+      // The canvas workspace owns wheel zoom (cursor-anchored, normalized) and
+      // calls preventDefault; don't zoom a second time here.
+      if (event.defaultPrevented) return;
       if (!event.ctrlKey && !event.metaKey) return;
       const current = optionsRef.current;
       if (isTypingTarget(event.target, current.controller)) return;

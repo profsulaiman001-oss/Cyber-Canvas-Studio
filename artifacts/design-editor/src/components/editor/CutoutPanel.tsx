@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { useEffect, useRef, useState } from 'react';
 import { FabricImage, util, Point, type FabricObject } from 'fabric';
 import {
@@ -134,6 +135,12 @@ export function CutoutPanel({ controller }: { controller: ReturnType<typeof useF
   const [erased, setErased] = useState(false);
   const live = useRef({ mode, v, restore });
   live.current = { mode, v, restore };
+  // Desktop only: the eraser's quick controls render into the top properties
+  // bar, so they share this component's state instead of duplicating it.
+  const [topSlot, setTopSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    setTopSlot(desktop && tool === 'eraser' ? document.getElementById('desktop-eraser-options') : null);
+  }, [desktop, tool]);
   const api = useRef<{ preset(k: string): void; reset(): void; apply(): void; draw(): void } | null>(null);
   // Docked panels are permanent inspectors: the studio drawer is always open (same as 3D).
   const expanded = expandedLocal || desktop;
@@ -403,6 +410,22 @@ export function CutoutPanel({ controller }: { controller: ReturnType<typeof useF
       floatingClassName="pointer-events-auto absolute bottom-full left-1/2 z-[9999] mb-2 w-[min(720px,calc(100vw-20px))] -translate-x-1/2"
       data-testid="slice-panel"
     >
+      {topSlot && createPortal(
+        <>
+          {(['size', 'opacity'] as const).map((k) => (
+            <label key={k} className="flex flex-shrink-0 items-center gap-1.5 text-[11px] text-[#8b95a5]">
+              {PARAMS[k].label}
+              <input type="range" min={PARAMS[k].min} max={PARAMS[k].max} value={v[k]} disabled={!ready}
+                onChange={(e) => setVal(k, Number(e.target.value))} className="w-24 accent-[#00f2fe] disabled:opacity-40" />
+              <span className="w-10 font-mono text-white">{fmt(k)}</span>
+            </label>
+          ))}
+          <button type="button" className={chip()} disabled={!canReset} onClick={reset} data-testid="toolbar-eraser-reset">Reset</button>
+          <button type="button" className={chip(true)} disabled={!canApply} onClick={() => api.current?.apply()} data-testid="toolbar-eraser-apply">Apply</button>
+          {!ready && <span className="whitespace-nowrap text-[11px] text-[#8b95a5]">Select one layer to erase</span>}
+        </>,
+        topSlot,
+      )}
       {/* Studio drawer — opens above the strip (always open in the desktop dock) */}
       <div
         className={`overflow-hidden rounded-2xl transition-all duration-300 ${expanded ? 'mb-2 max-h-[min(72vh,650px)] overflow-y-auto opacity-100' : 'pointer-events-none max-h-0 opacity-0'}`}

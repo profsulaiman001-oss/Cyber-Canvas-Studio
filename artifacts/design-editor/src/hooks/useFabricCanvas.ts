@@ -1443,6 +1443,8 @@ export function useFabricCanvas(
   const designWidth = useRef(options.width);
   const designHeight = useRef(options.height);
   const [objects, setObjects] = useState<ObjectMeta[]>([]);
+  /** Bumped on every history change so the timeline dropdown stays live. */
+  const [historyVersion, setHistoryVersion] = useState(0);
   const lastVisualSignatureRef = useRef('');
   const [selectedObject, setSelectedObject] = useState<FabricObject | null>(null);
   const [zoom, setZoom] = useState(1);
@@ -1768,6 +1770,7 @@ export function useFabricCanvas(
     undoStack.current.push(lastCommittedSnapshotRef.current);
     redoStack.current = [];
     options.onUndoRedoChange(undoStack.current.length > 0, false);
+    setHistoryVersion((v) => v + 1);
     lastCommittedSnapshotRef.current = json;
     pruneHistoryAssets();
     options.onCanvasChanged();
@@ -4957,6 +4960,7 @@ export function useFabricCanvas(
     lastCommittedSnapshotRef.current = prev;
     pruneHistoryAssets();
     options.onUndoRedoChange(undoStack.current.length > 0, redoStack.current.length > 0);
+    setHistoryVersion((v) => v + 1);
     options.onBackgroundRestored?.(describePaintedBackground(c));
     syncObjects(); setSelectedObject(null); options.onSelectionChange([]);
   }, [getHistorySnapshot, options, pruneHistoryAssets, restoreHistorySnapshot, syncObjects]);
@@ -4977,9 +4981,41 @@ export function useFabricCanvas(
     lastCommittedSnapshotRef.current = next;
     pruneHistoryAssets();
     options.onUndoRedoChange(undoStack.current.length > 0, redoStack.current.length > 0);
+    setHistoryVersion((v) => v + 1);
     options.onBackgroundRestored?.(describePaintedBackground(c));
     syncObjects(); setSelectedObject(null); options.onSelectionChange([]);
   }, [getHistorySnapshot, options, pruneHistoryAssets, restoreHistorySnapshot, syncObjects]);
+
+  /* ─── History timeline (desktop dropdown) ─── */
+  /** Oldest → newest: undo entries, the current state, then redoable states. */
+  const getHistoryTimeline = useCallback(() => ({
+    snapshots: [...undoStack.current, lastCommittedSnapshotRef.current, ...[...redoStack.current].reverse()],
+    current: undoStack.current.length,
+  }), []);
+
+  /** Restores any timeline entry in one load; skipped states stay on the other stack. */
+  const jumpToHistory = useCallback(async (target: number) => {
+    const c = canvasRef.current;
+    if (!c || isHistoryProcessingRef.current) return;
+    if (undoDebounceRef.current) {
+      clearTimeout(undoDebounceRef.current);
+      undoDebounceRef.current = null;
+      pushUndo();
+    }
+    const from = undoStack.current.length;
+    if (target === from || target < 0 || target > from + redoStack.current.length) return;
+    const current = getHistorySnapshot() || lastCommittedSnapshotRef.current;
+    const timeline = [...undoStack.current, current, ...[...redoStack.current].reverse()];
+    if (!(await restoreHistorySnapshot(timeline[target]))) return;
+    undoStack.current = timeline.slice(0, target);
+    redoStack.current = timeline.slice(target + 1).reverse();
+    lastCommittedSnapshotRef.current = timeline[target];
+    pruneHistoryAssets();
+    options.onUndoRedoChange(undoStack.current.length > 0, redoStack.current.length > 0);
+    setHistoryVersion((v) => v + 1);
+    options.onBackgroundRestored?.(describePaintedBackground(c));
+    syncObjects(); setSelectedObject(null); options.onSelectionChange([]);
+  }, [getHistorySnapshot, options, pruneHistoryAssets, pushUndo, restoreHistorySnapshot, syncObjects]);
 
   /* ─── Per-document history transfer (desktop document tabs) ─── */
   const captureHistory = useCallback((): CanvasHistoryState => ({
@@ -5002,6 +5038,7 @@ export function useFabricCanvas(
     historyAssetSourceToRefRef.current = new Map(history.assets.map(([ref, source]) => [source, ref]));
     if (history.last) lastCommittedSnapshotRef.current = history.last;
     options.onUndoRedoChange(undoStack.current.length > 0, redoStack.current.length > 0);
+    setHistoryVersion((v) => v + 1);
   }, [options]);
 
   /* ─── Export (Fixed: Enforces Explicit Snapshot Clipping Parameters) ─── */
@@ -5110,6 +5147,7 @@ export function useFabricCanvas(
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       lastCommittedSnapshotRef.current = getHistorySnapshot();
       options.onUndoRedoChange(false, false);
+      setHistoryVersion((v) => v + 1);
     } finally {
       c.renderOnAddRemove = previousRenderOnAddRemove;
       if (previousRenderOnAddRemove) c.requestRenderAll();
@@ -6016,6 +6054,8 @@ export function useFabricCanvas(
     undo, redo, exportCanvas, exportSVG, getJSON, loadFromJSON,
     // Per-document history transfer (document tabs)
     captureHistory, restoreHistory,
+    // History timeline
+    historyVersion, getHistoryTimeline, jumpToHistory,
     // Canvas ops
     setCanvasSize, setCanvasBackground, setCanvasBackgroundImage, getPaintedBackground, setGridOptions,
     // Pan + Zoom

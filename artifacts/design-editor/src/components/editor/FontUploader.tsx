@@ -117,6 +117,57 @@ export async function removeStoredFont(
   dispatch({ type: 'REMOVE_CUSTOM_FONT', payload: fontName });
 }
 
+/**
+ * Register font files (.ttf / .otf / .woff / .woff2): load them, persist them and
+ * add them to the font list. Shared by the "Upload Font" button and desktop
+ * drag-and-drop so there is exactly one font loader.
+ */
+export async function installFontFiles(
+  files: File[],
+  dispatch: (action: { type: 'ADD_CUSTOM_FONT'; payload: string }) => void,
+  toast: (options: { title: string; description: string; variant?: 'default' | 'destructive' }) => unknown,
+): Promise<{ loaded: number; failed: number }> {
+  if (files.length === 0) return { loaded: 0, failed: 0 };
+
+  const stored = (await localforage.getItem<StoredFont[]>(FONTS_STORE_KEY)) || [];
+  let loaded = 0;
+  let failed = 0;
+
+  await Promise.all(files.map(async (file) => {
+    const extMatch = file.name.match(/\.(ttf|otf|woff2?)$/i);
+    const ext = extMatch ? extMatch[1].toLowerCase() : 'ttf';
+    const rawName = file.name.replace(/\.(ttf|otf|woff2?)$/i, '').replace(/[-_]/g, ' ').trim();
+    const fontName = rawName || 'Custom Font';
+
+    try {
+      const buffer = await file.arrayBuffer();
+      const face = new FontFace(fontName, buffer);
+      await face.load();
+      document.fonts.add(face);
+      injectFontFace(fontName, buffer, ext);
+
+      if (!stored.find((f) => f.name === fontName)) {
+        stored.push({ name: fontName, data: buffer, ext });
+      }
+
+      dispatch({ type: 'ADD_CUSTOM_FONT', payload: fontName });
+      loaded += 1;
+    } catch {
+      failed += 1;
+    }
+  }));
+
+  await localforage.setItem(FONTS_STORE_KEY, stored);
+
+  if (loaded > 0) {
+    toast({ title: 'Fonts loaded', description: `${loaded} font${loaded > 1 ? 's' : ''} ready to use` });
+  }
+  if (failed > 0) {
+    toast({ title: 'Font error', description: `${failed} file${failed > 1 ? 's' : ''} could not be loaded`, variant: 'destructive' });
+  }
+  return { loaded, failed };
+}
+
 export default function FontUploader({ disabled = false }: { disabled?: boolean }) {
   const { dispatch } = useEditor();
   const { toast } = useToast();
@@ -128,42 +179,7 @@ export default function FontUploader({ disabled = false }: { disabled?: boolean 
     const files = e.target.files ? Array.from(e.target.files) : [];
     if (files.length === 0) return;
 
-    const stored = (await localforage.getItem<StoredFont[]>(FONTS_STORE_KEY)) || [];
-    let loaded = 0;
-    let failed = 0;
-
-    await Promise.all(files.map(async (file) => {
-      const extMatch = file.name.match(/\.(ttf|otf|woff2?)$/i);
-      const ext = extMatch ? extMatch[1].toLowerCase() : 'ttf';
-      const rawName = file.name.replace(/\.(ttf|otf|woff2?)$/i, '').replace(/[-_]/g, ' ').trim();
-      const fontName = rawName || 'Custom Font';
-
-      try {
-        const buffer = await file.arrayBuffer();
-        const face = new FontFace(fontName, buffer);
-        await face.load();
-        document.fonts.add(face);
-        injectFontFace(fontName, buffer, ext);
-
-        if (!stored.find((f) => f.name === fontName)) {
-          stored.push({ name: fontName, data: buffer, ext });
-        }
-
-        dispatch({ type: 'ADD_CUSTOM_FONT', payload: fontName });
-        loaded += 1;
-      } catch {
-        failed += 1;
-      }
-    }));
-
-    await localforage.setItem(FONTS_STORE_KEY, stored);
-
-    if (loaded > 0) {
-      toast({ title: 'Fonts loaded', description: `${loaded} font${loaded > 1 ? 's' : ''} ready to use` });
-    }
-    if (failed > 0) {
-      toast({ title: 'Font error', description: `${failed} file${failed > 1 ? 's' : ''} could not be loaded`, variant: 'destructive' });
-    }
+    await installFontFiles(files, dispatch, toast);
 
     if (inputRef.current) inputRef.current.value = '';
   };

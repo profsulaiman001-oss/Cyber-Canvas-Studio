@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
+import DockResizeHandle, { loadDockWidth } from './DockResizeHandle';
 import {
   AlignCenter,
   Box,
@@ -124,6 +125,7 @@ export default function DesktopRightDock({
   children,
 }: DesktopRightDockProps) {
   const { state } = useEditor();
+  const [width, setWidth] = useState(loadDockWidth);
 
   const activeTab = DOCK_TABS.find((tab) => tab.id === state.activePanel);
   // While nodes are being edited the Vector Node card leads the dock, even if
@@ -153,14 +155,16 @@ export default function DesktopRightDock({
 
   return (
     <aside
-      className="flex h-full flex-shrink-0"
+      className="relative flex h-full flex-shrink-0"
       style={{ background: '#0d1117', borderLeft: '1px solid rgba(0,245,255,0.1)' }}
       data-testid="desktop-right-dock"
     >
+      {open && <DockResizeHandle width={width} onResize={setWidth} />}
       {/* Content column. Kept mounted (just hidden) while collapsed so docked
           panels portalled into the host below are never torn down. */}
       <div
-        className={open ? 'flex min-w-0 w-[320px] flex-col xl:w-[360px]' : 'hidden'}
+        className={open ? 'flex min-w-0 flex-col' : 'hidden'}
+        style={{ width }}
         data-testid="dock-content"
       >
         <div

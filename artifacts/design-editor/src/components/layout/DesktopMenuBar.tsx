@@ -24,6 +24,7 @@ import {
 } from '@/components/ui/menubar';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import GridSettingsSheet from '@/components/editor/GridSettingsSheet';
+import HistoryDropdown from './HistoryDropdown';
 import { DOCK_TABS, type DockTabId } from './DesktopRightDock';
 
 interface DesktopMenuBarProps {
@@ -365,6 +366,7 @@ export default function DesktopMenuBar({
           </TooltipTrigger>
           <TooltipContent>Undo (Ctrl+Z)</TooltipContent>
         </Tooltip>
+        <HistoryDropdown controller={controller} />
         <Tooltip>
           <TooltipTrigger asChild>
             <Button variant="ghost" size="icon" className="h-8 w-8" onClick={controller.redo} disabled={!state.canRedo} data-testid="button-redo">

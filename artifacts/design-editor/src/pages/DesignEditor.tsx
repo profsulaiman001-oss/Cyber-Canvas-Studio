@@ -1648,7 +1648,19 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
             onSelectPanel={openDockPanel}
           />
         }
-        desktopSecondaryToolbar={<DesktopSecondaryToolbar controller={controller} />}
+        desktopSecondaryToolbar={
+          <DesktopSecondaryToolbar
+            controller={controller}
+            onFocusPanel={(panel) => {
+              if (state.activePanel === panel) setDockOpen(true);
+              else openDockPanel(panel as DockTabId);
+            }}
+            onCrop={handleCropImage}
+            cornerRadius={quickCornerRadius}
+            cornerRadiusMax={quickCornerRadiusMax}
+            onCornerRadiusChange={handleCornerRadiusChange}
+          />
+        }
         desktopDocumentTabs={
           <DocumentTabBar
             tabs={documentTabs.tabs}

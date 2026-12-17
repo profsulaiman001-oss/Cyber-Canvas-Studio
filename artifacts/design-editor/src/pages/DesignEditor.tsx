@@ -62,6 +62,8 @@ import DocumentTabBar from '@/components/layout/DocumentTabBar';
 import { useViewportMetrics } from '@/hooks/useViewportMetrics';
 import { useOverlayAnchor } from '@/hooks/useOverlayAnchor';
 import WorkspaceLayout from '@/components/layout/WorkspaceLayout';
+import DesktopDropOverlay from '@/components/layout/DesktopDropOverlay';
+import { useDesktopFileDrop } from '@/hooks/useDesktopFileDrop';
 import DesktopMenuBar from '@/components/layout/DesktopMenuBar';
 import DesktopSecondaryToolbar from '@/components/layout/DesktopSecondaryToolbar';
 import DesktopToolPalette from '@/components/layout/DesktopToolPalette';
@@ -582,6 +584,17 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
     }
     importSpxRef.current?.click();
   }, [importSpx, reportImportError]);
+
+  /* ── Desktop-only: drag OS files (images, SVG, fonts, .spx) onto the window ── */
+  const dropBlockedRef = useRef(false);
+  dropBlockedRef.current = blockingModalOpen || documentTabs.busy;
+  const { intent: dropIntent } = useDesktopFileDrop({
+    enabled: isDesktop,
+    controller,
+    canvasSize: state.canvasSize,
+    importSpx,
+    isBlocked: () => dropBlockedRef.current,
+  });
 
   // Android hardware back: close the open surface first, then return Home.
   const backStateRef = useRef({ cropOpen, shortcutsOpen, exitDialogOpen, activePanel: state.activePanel });
@@ -1760,6 +1773,8 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
                 />
         }
       />
+
+      {isDesktop ? <DesktopDropOverlay intent={dropIntent} /> : null}
 
       {/* Hidden file inputs */}
       <input

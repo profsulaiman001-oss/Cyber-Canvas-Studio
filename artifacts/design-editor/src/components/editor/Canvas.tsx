@@ -1,7 +1,8 @@
-import { Fragment, RefObject, useRef, useEffect, useState, type MouseEventHandler, type PointerEvent as ReactPointerEvent } from 'react';
+import { Fragment, RefObject, useRef, useEffect, useLayoutEffect, useState, type MouseEventHandler, type PointerEvent as ReactPointerEvent } from 'react';
 import { PenPoint, SmartGuide, VectorAnchor } from '@/hooks/useFabricCanvas';
 import { useLongPress, type LongPressPosition } from '@/hooks/useContextMenu';
 import { TRANSPARENT_CHECKERBOARD_BACKGROUND } from '@/lib/canvasBackground';
+import { PAN_MARGIN, getPanMargin } from '@/lib/panGeometry';
 
 /** Build an SVG path string from committed bezier nodes, in canvas-pixel coords */
 function buildSvgBezierPath(
@@ -99,7 +100,7 @@ interface CanvasProps {
 
 /* Extra scroll room on each side for panning — canvas element stays design-sized,
    the outer scroll area is always this much wider/taller so the user can pan freely. */
-export const PAN_MARGIN = 600;
+export { PAN_MARGIN };
 
 export default function CanvasWorkspace({
   canvasRef, containerRef,
@@ -140,6 +141,27 @@ export default function CanvasWorkspace({
   onLongPressContextMenu,
 }: CanvasProps) {
   const longPressHandlers = useLongPress(onLongPressContextMenu ?? (() => {}));
+
+  // Viewport size drives the scroll-area margins (see getPanMargin) so the
+  // artboard can always be centered, even when zoomed out below viewport size.
+  const [viewportSize, setViewportSize] = useState({ w: 0, h: 0 });
+  useLayoutEffect(() => {
+    const host = containerRef.current;
+    if (!host) return;
+    const measure = () => {
+      const w = host.clientWidth;
+      const h = host.clientHeight;
+      setViewportSize((prev) => (prev.w === w && prev.h === h ? prev : { w, h }));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(host);
+    return () => ro.disconnect();
+  }, [containerRef]);
+  const surfaceWidth = canvasWidth * zoom;
+  const surfaceHeight = canvasHeight * zoom;
+  const marginX = getPanMargin(viewportSize.w, surfaceWidth);
+  const marginY = getPanMargin(viewportSize.h, surfaceHeight);
   const showPenSvg = penActive && penPoints.length > 0;
   const gridColumnsResolved = gridColumnPositions.length === Math.max(0, gridColumns - 1)
     ? gridColumnPositions
@@ -416,12 +438,13 @@ export default function CanvasWorkspace({
       onTouchEnd={longPressHandlers.onTouchEnd}
       onTouchCancel={longPressHandlers.onTouchCancel}
     >
-      {/* Large scroll area — always PAN_MARGIN wider/taller than the canvas on each side.
+      {/* Large scroll area — at least PAN_MARGIN wider/taller than the canvas on each side
+          (more when zoomed out, so the artboard can always be centered).
           This gives the user room to pan in any direction without objects disappearing. */}
       <div
         style={{
-          width: `${canvasWidth * zoom + 2 * PAN_MARGIN}px`,
-          height: `${canvasHeight * zoom + 2 * PAN_MARGIN}px`,
+          width: `${surfaceWidth + 2 * marginX}px`,
+          height: `${surfaceHeight + 2 * marginY}px`,
           position: 'relative',
           flexShrink: 0,
         }}
@@ -432,8 +455,8 @@ export default function CanvasWorkspace({
           data-canvas-surface
           style={{
             position: 'absolute',
-            left: `${PAN_MARGIN}px`,
-            top: `${PAN_MARGIN}px`,
+            left: `${marginX}px`,
+            top: `${marginY}px`,
             width: `${canvasWidth * zoom}px`,
             height: `${canvasHeight * zoom}px`,
             background: transparentBg ? TRANSPARENT_CHECKERBOARD_BACKGROUND : '#ffffff',

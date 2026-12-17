@@ -1,5 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import {
+  ChevronsLeft,
+  ChevronsRight,
   Crop,
   Eraser,
   GitBranch,
@@ -49,8 +51,21 @@ const ACCENT = '#00F5FF';
 /** Dock tabs that are not repeated on the desktop left rail (available elsewhere). */
 const DESKTOP_RAIL_HIDDEN_TABS: DockTabId[] = ['text', 'vectors', 'canvasBg', 'alignment', 'adjust'];
 
+/** localStorage key for the desktop tool rail's collapsed preference. */
+const COLLAPSED_STORAGE_KEY = 'spx_tool_rail_collapsed';
+
+function readCollapsed(): boolean {
+  try {
+    return localStorage.getItem(COLLAPSED_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
 /**
- * Left two-column (grid-cols-2) tool palette for the desktop studio layout.
+ * Left tool palette for the desktop studio layout: two columns when expanded,
+ * one slim column when collapsed. The canvas is its flex sibling, so it takes
+ * up the freed width and refits through its own ResizeObserver.
  *
  * Every button calls the same store actions / editor handlers that the mobile
  * bottom toolbar uses, so tool behaviour is identical on both layouts.
@@ -69,6 +84,20 @@ export default function DesktopToolPalette({
 }: DesktopToolPaletteProps) {
   const { state, dispatch } = useEditor();
   const [selectAnchor, setSelectAnchor] = useState<HTMLButtonElement | null>(null);
+  const [collapsed, setCollapsed] = useState(readCollapsed);
+  const toggleLabel = collapsed ? 'Expand tool rail' : 'Collapse tool rail';
+
+  const toggleCollapsed = () => {
+    const next = !collapsed;
+    setCollapsed(next);
+    // The selection-mode popover is positioned from the Select button, which moves.
+    if (state.selectionStripOpen) dispatch({ type: 'SET_SELECTION_STRIP', payload: false });
+    try {
+      localStorage.setItem(COLLAPSED_STORAGE_KEY, next ? '1' : '0');
+    } catch {
+      /* storage unavailable: the choice still applies for this session */
+    }
+  };
 
   // Leaving the pen tool for any other tool/panel must cancel the in-progress
   // path first, exactly like the mobile pen toolbar's Cancel button does.
@@ -205,20 +234,48 @@ export default function DesktopToolPalette({
   return (
     <nav
       aria-label="Tools"
-      className="dock-scroll flex min-h-0 w-[92px] min-w-[92px] flex-shrink-0 flex-col items-center gap-1 overflow-y-auto overflow-x-hidden px-2 py-2"
+      className={`flex min-h-0 flex-shrink-0 flex-col overflow-hidden transition-[width] duration-150 ease-out motion-reduce:transition-none ${
+        collapsed ? 'w-[52px]' : 'w-[92px]'
+      }`}
       style={{
         background: '#11141A',
         borderRight: '1px solid rgba(0,245,255,0.1)',
-        scrollbarWidth: 'none',
       }}
       data-testid="desktop-tool-palette"
+      data-collapsed={collapsed}
     >
+      {/* Outside the scroll area so it stays reachable on short windows. */}
+      <div className="flex-shrink-0 px-2 pt-1.5">
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              onClick={toggleCollapsed}
+              aria-label={toggleLabel}
+              aria-expanded={!collapsed}
+              data-testid="palette-collapse-toggle"
+              className="flex h-6 w-full items-center justify-center rounded-md text-gray-500 transition-colors hover:bg-[#161B22] hover:text-[#00F5FF] focus-visible:text-[#00F5FF] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[#00F5FF] active:bg-[#00F5FF]/15 active:text-[#00F5FF]"
+            >
+              {collapsed ? <ChevronsRight size={15} /> : <ChevronsLeft size={15} />}
+            </button>
+          </TooltipTrigger>
+          <TooltipContent side="right">{toggleLabel}</TooltipContent>
+        </Tooltip>
+      </div>
+      <div
+        className="dock-scroll flex min-h-0 flex-1 flex-col items-center gap-1 overflow-y-auto overflow-x-hidden px-2 pb-2 pt-1"
+        style={{ scrollbarWidth: 'none' }}
+      >
       {groups.map((group, groupIndex) => (
         <div key={groupIndex} className="flex w-full flex-shrink-0 flex-col items-center gap-1">
           {groupIndex > 0 && (
             <div className="my-1 h-px w-full" style={{ background: 'rgba(255,255,255,0.08)' }} />
           )}
-          <div className="grid w-full grid-cols-2 justify-items-center gap-1">
+          <div
+            className={`grid w-full justify-center gap-1 ${
+              collapsed ? 'grid-cols-[2.25rem]' : 'grid-cols-[repeat(2,2.25rem)]'
+            }`}
+          >
           {group.map((tool) => (
             <Tooltip key={tool.id}>
               <TooltipTrigger asChild>
@@ -258,6 +315,7 @@ export default function DesktopToolPalette({
           </div>
         </div>
       ))}
+      </div>
       <SelectionQuickStrip anchorEl={selectAnchor} placement="right" />
     </nav>
   );

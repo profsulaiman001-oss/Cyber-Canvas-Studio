@@ -28,13 +28,41 @@ import {
   Trash2,
   Unlock,
   Ungroup,
+  AlignHorizontalDistributeCenter,
+  AlignVerticalDistributeCenter,
+  Bold,
+  Italic,
+  AlignLeft,
+  AlignCenter,
+  AlignRight,
+  Crop,
+  Undo2,
+  CaseSensitive,
+  PenLine,
+  Blend,
+  Sun,
+  Type,
 } from 'lucide-react';
 import type { AlignType, CanvasController } from '@/hooks/useFabricCanvas';
 import { useEditor } from '@/store/editorStore';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import ColorPicker from '@/components/editor/ColorPicker';
+import FontPicker, { SYSTEM_FONTS } from '@/components/editor/FontPicker';
+import { formatRgba, parseColor } from '@/components/editor/colorUtils';
+import { applyCharacterRangeStyle, getCharacterCount, getCharacterRangeStyleState } from '@/lib/characterStyles';
+import type { ActivePanel } from '@/store/editorStore';
+import type { IText } from 'fabric';
+import type { CanvasTextProperties } from '@/types/canvas';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
 interface DesktopSecondaryToolbarProps {
   controller: CanvasController;
+  /** Opens a right-dock panel (never toggles it shut). */
+  onFocusPanel: (panel: Exclude<ActivePanel, null>) => void;
+  onCrop: () => void;
+  cornerRadius: number;
+  cornerRadiusMax: number;
+  onCornerRadiusChange: (value: number) => void;
 }
 
 const ACCENT = '#00f2fe';
@@ -146,7 +174,7 @@ function NumField({ label, value, min, max, disabled, onCommit, testId }: NumFie
       <input
         type="text"
         inputMode="numeric"
-        aria-label={label === 'W' ? 'Width' : 'Height'}
+        aria-label={label === 'W' ? 'Width' : label === 'H' ? 'Height' : label}
         data-testid={testId}
         value={draft}
         disabled={disabled}
@@ -173,6 +201,50 @@ function NumField({ label, value, min, max, disabled, onCommit, testId }: NumFie
   );
 }
 
+function TextButton({ children, onClick, pressed, testId }: { children: ReactNode; onClick: () => void; pressed?: boolean; testId: string }) {
+  return (
+    <button
+      type="button"
+      data-testid={testId}
+      aria-pressed={pressed}
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={onClick}
+      className={`flex h-6 flex-shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 text-[11px] font-medium transition-colors hover:bg-white/5 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#00f2fe] ${pressed ? 'bg-[#00f2fe]/10 text-[#00f2fe]' : 'text-[#c4ccd8]'}`}
+    >
+      {children}
+    </button>
+  );
+}
+
+function Swatch({ label, value, onChange, testId }: { label: string; value: string; onChange: (color: string) => void; testId: string }) {
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button type="button" data-testid={testId} aria-label={label} title={label} className="flex h-7 flex-shrink-0 items-center gap-1 rounded-md px-1.5 text-[11px] text-[#8b95a5] hover:bg-white/5">
+          {label}
+          <span className="h-4 w-4 rounded border border-white/25" style={{ background: value }} aria-hidden="true" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="z-[10000] w-64 border-[#1e2530] bg-[#11141A] p-3">
+        <ColorPicker value={value} onChange={onChange} />
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function RangeField({ label, value, min, max, unit, onChange, testId }: { label: string; value: number; min: number; max: number; unit: string; onChange: (value: number) => void; testId: string }) {
+  return (
+    <label className="flex flex-shrink-0 items-center gap-1.5 text-[11px] text-[#8b95a5]">
+      {label}
+      <input type="range" min={min} max={max} value={value} data-testid={testId} onChange={(event) => onChange(Number(event.target.value))} className="w-24 accent-[#00f2fe]" />
+      <span className="w-10 font-mono text-white">{value}{unit}</span>
+    </label>
+  );
+}
+
+const colorValue = (color: unknown, fallback: string) =>
+  typeof color === 'string' && color ? formatRgba(parseColor(color)) : fallback;
+
 /* ───────────────────────── toolbar ───────────────────────── */
 
 /**
@@ -183,7 +255,7 @@ function NumField({ label, value, min, max, disabled, onCommit, testId }: NumFie
  * CanvasController method (which already pushes undo history) or dispatches an
  * existing editor-store action, exactly like the menu bar items do.
  */
-export default function DesktopSecondaryToolbar({ controller }: DesktopSecondaryToolbarProps) {
+export default function DesktopSecondaryToolbar({ controller, onFocusPanel, onCrop, cornerRadius, cornerRadiusMax, onCornerRadiusChange }: DesktopSecondaryToolbarProps) {
   const { state, dispatch } = useEditor();
   const [aspectLinked, setAspectLinked] = useState(true);
   // Bumped when the canvas changes an object in place (resize / rotate /
@@ -282,132 +354,279 @@ export default function DesktopSecondaryToolbar({ controller }: DesktopSecondary
     refresh();
   };
 
-  /* ── context section (right side) ── */
-  let context: ReactNode;
-  if (brushActive) {
-    // Brush controls (size, opacity, feather, flow, spacing, smoothing) live in
-    // the right dock's Brush panel, so the top bar shows no brush sliders.
-    context = null;
-  } else if (hasSelection && activeObject) {
-    context = (
+  /* ── contextual controls ── */
+  const canvas = controller.getCanvas();
+  const type = activeObject?.type ?? '';
+  const isText = ['i-text', 'text', 'textbox'].includes(type);
+  const isImage = type === 'image';
+  const isShape = !!activeObject && !isText && !isImage && type !== 'group';
+  const textObj = isText ? (activeObject as IText & CanvasTextProperties) : null;
+
+  const mode =
+    brushActive ? 'brush'
+    : state.activePanel === 'eraser' ? 'eraser'
+    : state.activeTool === 'pan' || state.activePanel === 'zoom' ? 'canvas'
+    : selectionCount > 1 ? 'multi'
+    : textObj ? 'text'
+    : activeObject ? (isImage ? 'image' : isShape ? 'shape' : 'group')
+    : 'canvas';
+
+  /** Apply Fabric properties and record one history entry. */
+  const applyProps = (props: Record<string, unknown>) => {
+    if (!activeObject || !canvas) return;
+    activeObject.set(props);
+    activeObject.dirty = true;
+    activeObject.setCoords();
+    canvas.requestRenderAll();
+    controller.commitChange();
+    refresh();
+  };
+
+  /* Text: same steps as the Typography / Text panels. */
+  const applyText = (props: Record<string, unknown>) => {
+    if (!textObj) return;
+    textObj.set(props);
+    textObj.initDimensions();
+    const gradient = (textObj as unknown as { _gradientConfig?: {
+      type?: 'linear' | 'radial' | 'angular'; stops?: { offset: number; color: string }[];
+      radialRadius?: number | null; angleDeg?: number; origin?: { x: number; y: number };
+    } })._gradientConfig;
+    if (!('fill' in props) && gradient?.type && gradient.stops?.length) {
+      controller.applyGradientFill(textObj, gradient.type, gradient.stops, gradient.radialRadius ?? undefined, gradient.angleDeg ?? 0, gradient.origin ?? { x: 0.5, y: 0.5 }, false);
+    }
+    applyProps({});
+  };
+
+  const textLength = textObj ? getCharacterCount(textObj.text || '') : 0;
+  // Highlighted characters while editing, otherwise the whole text.
+  const textRange: [number, number] =
+    textObj?.isEditing && textObj.selectionEnd > textObj.selectionStart
+      ? [textObj.selectionStart, textObj.selectionEnd - 1]
+      : [0, textLength - 1];
+  const textStyle = textObj && textLength > 0 ? getCharacterRangeStyleState(textObj, ...textRange) : null;
+
+  const styleText = (patch: Parameters<typeof applyCharacterRangeStyle>[3]) => {
+    if (!textObj || textLength === 0) return;
+    applyCharacterRangeStyle(textObj, ...textRange, patch);
+    applyProps({});
+  };
+
+  const applyFont = (font: string) => {
+    const target = textObj;
+    applyText({ fontFamily: font });
+    dispatch({ type: 'SET_RECENT_FONTS', payload: [font, ...state.recentFonts.filter((f) => f !== font)].slice(0, 6) });
+    document.fonts?.load?.(`16px "${font}"`).then(() => {
+      target?.initDimensions();
+      target?.setCoords();
+      if (target) target.dirty = true;
+      controller.getCanvas()?.requestRenderAll();
+    }).catch(() => undefined);
+  };
+
+  const button = (label: string, icon: ReactNode, onClick: () => void, testId: string, extra?: { disabled?: boolean; pressed?: boolean; shortcut?: string }) => (
+    <BarButton label={label} icon={icon} onClick={() => { onClick(); refresh(); }} testId={testId} {...extra} />
+  );
+
+  const opacity = activeObject ? (
+    <NumField label="Opacity" value={Math.round((activeObject.opacity ?? 1) * 100)} min={0} max={100} disabled={isLocked}
+      onCommit={(v) => { controller.applyObjectOpacity(activeObject, v / 100); refresh(); }} testId="toolbar-opacity" />
+  ) : null;
+
+  const shadows = <TextButton onClick={() => onFocusPanel('shadows')} testId="toolbar-shadows"><Sun size={13} />Shadow</TextButton>;
+
+  const alignButtons = (
+    <>
+      {button('Align left', <AlignStartVertical size={15} />, align('left'), 'toolbar-align-left')}
+      {button('Align center', <AlignCenterVertical size={15} />, align('centerH'), 'toolbar-align-center')}
+      {button('Align right', <AlignEndVertical size={15} />, align('right'), 'toolbar-align-right')}
+      {button('Align top', <AlignStartHorizontal size={15} />, align('top'), 'toolbar-align-top')}
+      {button('Align middle', <AlignCenterHorizontal size={15} />, align('centerV'), 'toolbar-align-middle')}
+      {button('Align bottom', <AlignEndHorizontal size={15} />, align('bottom'), 'toolbar-align-bottom')}
+    </>
+  );
+
+  const orderButtons = (
+    <>
+      {button('Bring to front', <ArrowUpToLine size={15} />, withActive(controller.bringToFront), 'toolbar-bring-to-front')}
+      {button('Bring forward', <ArrowUp size={15} />, withActive(controller.bringForward), 'toolbar-bring-forward')}
+      {button('Send backward', <ArrowDown size={15} />, withActive(controller.sendBackward), 'toolbar-send-backward')}
+      {button('Send to back', <ArrowDownToLine size={15} />, withActive(controller.sendToBack), 'toolbar-send-to-back')}
+    </>
+  );
+
+  const editButtons = (
+    <>
+      {button('Duplicate', <CopyPlus size={15} />, () => controller.duplicateSelected(), 'toolbar-duplicate', { shortcut: 'Ctrl+D' })}
+      {button('Delete', <Trash2 size={15} />, () => controller.deleteSelected(), 'toolbar-delete', { shortcut: 'Del' })}
+    </>
+  );
+
+  const flipButtons = (
+    <>
+      {button('Flip horizontal', <FlipHorizontal2 size={15} />, () => controller.flipHorizontal(), 'toolbar-flip-h')}
+      {button('Flip vertical', <FlipVertical2 size={15} />, () => controller.flipVertical(), 'toolbar-flip-v')}
+    </>
+  );
+
+  /* Secondary actions for any selection, after the type-specific controls. */
+  const moreButtons = activeObject ? (
+    <>
+      <Divider />
+      <NumField label="W" value={scaledSize.width} min={1} max={MAX_TRANSFORM_DIMENSION} disabled={isLocked} onCommit={applyDimension('width')} testId="toolbar-width" />
+      {button(aspectLinked ? 'Proportions linked' : 'Proportions unlinked', aspectLinked ? <Link2 size={14} /> : <Link2Off size={14} />, () => setAspectLinked((linked) => !linked), 'toolbar-aspect-link', { pressed: aspectLinked })}
+      <NumField label="H" value={scaledSize.height} min={1} max={MAX_TRANSFORM_DIMENSION} disabled={isLocked} onCommit={applyDimension('height')} testId="toolbar-height" />
+      {button('Rotate 90°', <RotateCw size={15} />, () => controller.rotate90(), 'toolbar-rotate-90')}
+      {button(isLocked ? 'Unlock' : 'Lock', isLocked ? <Unlock size={15} /> : <Lock size={15} />, withActive(controller.toggleLock), 'toolbar-lock', { pressed: isLocked })}
+      {button('Copy style', <Palette size={15} />, () => controller.copyStyle(), 'toolbar-copy-style')}
+      {button('Paste style', <ClipboardPaste size={15} />, () => controller.pasteStyle(), 'toolbar-paste-style', { disabled: !controller.hasStyleClipboard() })}
+    </>
+  ) : null;
+
+  let content: ReactNode;
+  if (mode === 'brush') {
+    content = (
       <>
-        {selectionCount > 1 ? (
-          <span className="flex-shrink-0 text-[11px] text-[#8b95a5]" data-testid="toolbar-selection-count">
-            {selectionCount} selected
-          </span>
+        <RangeField label="Size" value={state.brushSize} min={1} max={100} unit="px" onChange={(payload) => dispatch({ type: 'SET_BRUSH_SIZE', payload })} testId="toolbar-brush-size" />
+        <RangeField label="Opacity" value={state.brushOpacity} min={0} max={100} unit="%" onChange={(payload) => dispatch({ type: 'SET_BRUSH_OPACITY', payload })} testId="toolbar-brush-opacity" />
+        <Swatch label="Color" value={state.brushColor} onChange={(payload) => dispatch({ type: 'SET_BRUSH_COLOR', payload })} testId="toolbar-brush-color" />
+        {button('Undo', <Undo2 size={15} />, () => controller.undo(), 'toolbar-brush-undo', { shortcut: 'Ctrl+Z', disabled: !state.canUndo })}
+      </>
+    );
+  } else if (mode === 'eraser') {
+    // Filled by the Eraser panel (CutoutPanel), which owns the eraser settings.
+    content = <div id="desktop-eraser-options" className="flex flex-shrink-0 items-center gap-3" />;
+  } else if (mode === 'text' && textObj) {
+    content = (
+      <>
+        {/* Portalled so the picker's dropdown is not clipped by the scrolling bar. */}
+        <Popover>
+          <PopoverTrigger asChild>
+            <button type="button" data-testid="toolbar-font-family" aria-label="Font family" className="h-6 w-36 flex-shrink-0 truncate rounded-md border border-[#1e2530] bg-[#11141A] px-2 text-left text-[11px] text-white hover:border-[#00f2fe]">
+              {textObj.fontFamily || 'Inter'}
+            </button>
+          </PopoverTrigger>
+          <PopoverContent align="start" className="z-[10000] w-72 border-[#1e2530] bg-[#11141A] p-2">
+            <FontPicker value={textObj.fontFamily || 'Inter'} onChange={applyFont} systemFonts={SYSTEM_FONTS} customFonts={state.customFonts} data-testid="toolbar-font-picker" />
+          </PopoverContent>
+        </Popover>
+        <NumField label="Size" value={Math.round(textObj.fontSize || 48)} min={8} max={300} disabled={isLocked}
+          onCommit={(size) => applyText({ fontSize: size, charSpacing: ((textObj.charSpacing || 0) * (textObj.fontSize || size)) / size })} testId="toolbar-font-size" />
+        <Swatch label="Color" value={colorValue(textStyle?.fill ?? textObj.fill, '#FFFFFF')} testId="toolbar-text-color"
+          onChange={(fill) => {
+            textObj.set('fill', fill);
+            if (textLength > 0) applyCharacterRangeStyle(textObj, ...textRange, { fill });
+            applyProps({});
+          }} />
+        {button('Bold', <Bold size={15} />, () => styleText({ fontWeight: textStyle?.fontWeight === 'bold' ? 'normal' : 'bold' }), 'toolbar-bold', { pressed: textStyle?.fontWeight === 'bold' })}
+        {button('Italic', <Italic size={15} />, () => styleText({ fontStyle: textStyle?.fontStyle === 'italic' ? 'normal' : 'italic' }), 'toolbar-italic', { pressed: textStyle?.fontStyle === 'italic' })}
+        {button('Text align left', <AlignLeft size={15} />, () => applyText({ textAlign: 'left' }), 'toolbar-text-left', { pressed: textObj.textAlign === 'left' })}
+        {button('Text align center', <AlignCenter size={15} />, () => applyText({ textAlign: 'center' }), 'toolbar-text-center', { pressed: textObj.textAlign === 'center' })}
+        {button('Text align right', <AlignRight size={15} />, () => applyText({ textAlign: 'right' }), 'toolbar-text-right', { pressed: textObj.textAlign === 'right' })}
+        {opacity}
+        <TextButton onClick={() => onFocusPanel('typography')} testId="toolbar-typography"><CaseSensitive size={14} />Typography</TextButton>
+        <Divider />
+        {orderButtons}
+        {editButtons}
+        {moreButtons}
+      </>
+    );
+  } else if (mode === 'shape' && activeObject) {
+    content = (
+      <>
+        <Swatch label="Fill" value={colorValue(activeObject.fill, '#00F5FF')} onChange={(fill) => applyProps({ fill })} testId="toolbar-fill" />
+        <Swatch label="Stroke" value={colorValue(activeObject.stroke, '#000000')} testId="toolbar-stroke-color"
+          onChange={(stroke) => applyProps({ stroke, strokeWidth: activeObject.strokeWidth || 2 })} />
+        <NumField label="Stroke width" value={activeObject.stroke ? Math.round(activeObject.strokeWidth || 0) : 0} min={0} max={100} disabled={isLocked}
+          onCommit={(strokeWidth) => applyProps({ strokeWidth, stroke: activeObject.stroke || '#000000' })} testId="toolbar-stroke-width" />
+        <TextButton onClick={() => onFocusPanel('stroke')} testId="toolbar-stroke"><PenLine size={13} />More stroke</TextButton>
+        {type === 'rect' ? (
+          <NumField label="Radius" value={Math.round(cornerRadius)} min={0} max={cornerRadiusMax} disabled={isLocked} onCommit={onCornerRadiusChange} testId="toolbar-radius" />
         ) : null}
-        <NumField
-          label="W"
-          value={scaledSize.width}
-          min={1}
-          max={MAX_TRANSFORM_DIMENSION}
-          disabled={isLocked}
-          onCommit={applyDimension('width')}
-          testId="toolbar-width"
-        />
-        <BarButton
-          label={aspectLinked ? 'Proportions linked' : 'Proportions unlinked'}
-          icon={aspectLinked ? <Link2 size={14} /> : <Link2Off size={14} />}
-          pressed={aspectLinked}
-          onClick={() => setAspectLinked((linked) => !linked)}
-          testId="toolbar-aspect-link"
-        />
-        <NumField
-          label="H"
-          value={scaledSize.height}
-          min={1}
-          max={MAX_TRANSFORM_DIMENSION}
-          disabled={isLocked}
-          onCommit={applyDimension('height')}
-          testId="toolbar-height"
-        />
+        {opacity}
+        {shadows}
+        <Divider />
+        {alignButtons}
+        {orderButtons}
+        {editButtons}
+        {flipButtons}
+        {moreButtons}
+      </>
+    );
+  } else if (mode === 'image') {
+    content = (
+      <>
+        <TextButton onClick={onCrop} testId="toolbar-crop"><Crop size={13} />Crop</TextButton>
+        {flipButtons}
+        {opacity}
+        <TextButton onClick={() => onFocusPanel('filterGallery')} testId="toolbar-filters"><Blend size={13} />Filters</TextButton>
+        {shadows}
+        <Divider />
+        {alignButtons}
+        {orderButtons}
+        {editButtons}
+        {moreButtons}
+      </>
+    );
+  } else if (mode === 'multi' || mode === 'group') {
+    content = (
+      <>
+        <span className="flex-shrink-0 whitespace-nowrap text-[11px] text-[#8b95a5]" data-testid="toolbar-selection-count">
+          {mode === 'multi' ? `${selectionCount} selected` : 'Group'}
+        </span>
+        {alignButtons}
+        {button('Distribute horizontally (3+ layers)', <AlignHorizontalDistributeCenter size={15} />, () => controller.distributeObjects('horizontal'), 'toolbar-distribute-h', { disabled: selectionCount < 3 })}
+        {button('Distribute vertically (3+ layers)', <AlignVerticalDistributeCenter size={15} />, () => controller.distributeObjects('vertical'), 'toolbar-distribute-v', { disabled: selectionCount < 3 })}
+        <Divider />
+        {button('Group', <Group size={15} />, () => controller.groupSelected(), 'toolbar-group', { disabled: !canGroup, shortcut: 'Ctrl+G' })}
+        {button('Ungroup', <Ungroup size={15} />, () => controller.ungroupSelected(), 'toolbar-ungroup', { disabled: !canUngroup, shortcut: 'Ctrl+Shift+G' })}
+        {editButtons}
+        {opacity}
+        {orderButtons}
+        {flipButtons}
+        {moreButtons}
       </>
     );
   } else {
-    context = (
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <button
-            type="button"
-            onClick={() => dispatch({ type: 'TOGGLE_PANEL', payload: 'canvasSize' })}
-            className="h-6 flex-shrink-0 rounded-md px-2 font-mono text-[11px] text-[#c4ccd8] transition-colors hover:bg-white/5 hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#00f2fe]"
-            data-testid="toolbar-artboard-size"
-          >
-            {state.canvasSize.width} × {state.canvasSize.height} px
-          </button>
-        </TooltipTrigger>
-        <TooltipContent side="bottom">Canvas size</TooltipContent>
-      </Tooltip>
+    const zoom = Math.round(controller.zoom * 100);
+    content = (
+      <>
+        <TextButton onClick={() => controller.resetZoom()} testId="toolbar-zoom-fit">Fit</TextButton>
+        {[50, 100, 200].map((level) => (
+          <TextButton key={level} pressed={zoom === level} onClick={() => controller.setZoomLevel(level)} testId={`toolbar-zoom-${level}`}>{level}%</TextButton>
+        ))}
+        <Divider />
+        <TextButton onClick={() => dispatch({ type: 'TOGGLE_PANEL', payload: 'canvasSize' })} testId="toolbar-artboard-size">
+          {state.canvasSize.width} × {state.canvasSize.height} px
+        </TextButton>
+        <TextButton onClick={() => onFocusPanel('canvasBg')} testId="toolbar-background"><Palette size={13} />Background</TextButton>
+        {state.activePanel === 'text' ? (
+          <TextButton onClick={() => onFocusPanel('text')} testId="toolbar-text-panel"><Type size={13} />Select a text layer to style it</TextButton>
+        ) : null}
+        <Divider />
+        {button('Snapping', <Magnet size={15} />, () => dispatch({ type: 'TOGGLE_SNAP' }), 'toolbar-snap', { pressed: state.snapToGrid })}
+        {button('Grid', <Grid3x3 size={15} />, () => dispatch({ type: 'TOGGLE_GRID' }), 'toolbar-grid', { pressed: state.gridEnabled, shortcut: 'G' })}
+        {button('Guides', <SquareDashed size={15} />, () => dispatch({ type: 'TOGGLE_GUIDES' }), 'toolbar-guides', { pressed: state.showGuides })}
+        {button('Rulers', <Ruler size={15} />, () => dispatch({ type: 'TOGGLE_RULERS' }), 'toolbar-rulers', { pressed: state.showRulers })}
+      </>
     );
   }
 
-  const noSelection = !hasSelection;
-
   return (
     <div
-      className="flex h-[38px] w-full min-w-0 flex-shrink-0 items-center gap-1 overflow-hidden px-2"
+      className="flex h-[38px] w-full min-w-0 flex-shrink-0 items-center px-2"
       style={{ background: BAR_BG, borderBottom: `1px solid ${BAR_BORDER}` }}
       role="toolbar"
-      aria-label="Quick actions"
+      aria-label={`${mode} properties`}
       data-testid="desktop-secondary-toolbar"
     >
-      {/* Action groups. Scrolls inside itself on narrow desktop widths so the
-          page never gains a horizontal scrollbar. */}
-      <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        {/* Quick edit & style */}
-        <BarButton label="Duplicate" shortcut="Ctrl+D" icon={<CopyPlus size={15} />} disabled={noSelection} onClick={() => controller.duplicateSelected()} testId="toolbar-duplicate" />
-        <BarButton label="Copy style" icon={<Palette size={15} />} disabled={noSelection} onClick={() => { controller.copyStyle(); refresh(); }} testId="toolbar-copy-style" />
-        <BarButton label="Paste style" icon={<ClipboardPaste size={15} />} disabled={noSelection || !controller.hasStyleClipboard()} onClick={() => { controller.pasteStyle(); refresh(); }} testId="toolbar-paste-style" />
-        <BarButton label="Delete" shortcut="Del" icon={<Trash2 size={15} />} disabled={noSelection} onClick={controller.deleteSelected} testId="toolbar-delete" />
-
-        <Divider />
-
-        {/* Layer arrangement */}
-        <BarButton label="Bring to front" shortcut="Ctrl+Shift+]" icon={<ArrowUpToLine size={15} />} disabled={noSelection} onClick={withActive(controller.bringToFront)} testId="toolbar-bring-to-front" />
-        <BarButton label="Bring forward" shortcut="Ctrl+]" icon={<ArrowUp size={15} />} disabled={noSelection} onClick={withActive(controller.bringForward)} testId="toolbar-bring-forward" />
-        <BarButton label="Send backward" shortcut="Ctrl+[" icon={<ArrowDown size={15} />} disabled={noSelection} onClick={withActive(controller.sendBackward)} testId="toolbar-send-backward" />
-        <BarButton label="Send to back" shortcut="Ctrl+Shift+[" icon={<ArrowDownToLine size={15} />} disabled={noSelection} onClick={withActive(controller.sendToBack)} testId="toolbar-send-to-back" />
-        <BarButton label="Group" shortcut="Ctrl+G" icon={<Group size={15} />} disabled={!canGroup} onClick={controller.groupSelected} testId="toolbar-group" />
-        <BarButton label="Ungroup" shortcut="Ctrl+Shift+G" icon={<Ungroup size={15} />} disabled={!canUngroup} onClick={controller.ungroupSelected} testId="toolbar-ungroup" />
-        <BarButton
-          label={isLocked ? 'Unlock' : 'Lock'}
-          shortcut="Ctrl+L"
-          icon={isLocked ? <Unlock size={15} /> : <Lock size={15} />}
-          pressed={noSelection ? undefined : isLocked}
-          disabled={noSelection}
-          onClick={withActive(controller.toggleLock)}
-          testId="toolbar-lock"
-        />
-
-        <Divider />
-
-        {/* Align & transform */}
-        <BarButton label="Align left" icon={<AlignStartVertical size={15} />} disabled={noSelection} onClick={align('left')} testId="toolbar-align-left" />
-        <BarButton label="Align center" icon={<AlignCenterVertical size={15} />} disabled={noSelection} onClick={align('centerH')} testId="toolbar-align-center" />
-        <BarButton label="Align right" icon={<AlignEndVertical size={15} />} disabled={noSelection} onClick={align('right')} testId="toolbar-align-right" />
-        <BarButton label="Align top" icon={<AlignStartHorizontal size={15} />} disabled={noSelection} onClick={align('top')} testId="toolbar-align-top" />
-        <BarButton label="Align middle" icon={<AlignCenterHorizontal size={15} />} disabled={noSelection} onClick={align('centerV')} testId="toolbar-align-middle" />
-        <BarButton label="Align bottom" icon={<AlignEndHorizontal size={15} />} disabled={noSelection} onClick={align('bottom')} testId="toolbar-align-bottom" />
-        <BarButton label="Flip horizontal" icon={<FlipHorizontal2 size={15} />} disabled={noSelection} onClick={controller.flipHorizontal} testId="toolbar-flip-h" />
-        <BarButton label="Flip vertical" icon={<FlipVertical2 size={15} />} disabled={noSelection} onClick={controller.flipVertical} testId="toolbar-flip-v" />
-        <BarButton label="Rotate 90°" icon={<RotateCw size={15} />} disabled={noSelection} onClick={controller.rotate90} testId="toolbar-rotate-90" />
-
-        <Divider />
-
-        {/* Canvas snapping & guides */}
-        <BarButton label="Snapping" icon={<Magnet size={15} />} pressed={state.snapToGrid} onClick={() => dispatch({ type: 'TOGGLE_SNAP' })} testId="toolbar-snap" />
-        <BarButton label="Grid" shortcut="G" icon={<Grid3x3 size={15} />} pressed={state.gridEnabled} onClick={() => dispatch({ type: 'TOGGLE_GRID' })} testId="toolbar-grid" />
-        <BarButton label="Guides" icon={<SquareDashed size={15} />} pressed={state.showGuides} onClick={() => dispatch({ type: 'TOGGLE_GUIDES' })} testId="toolbar-guides" />
-        <BarButton label="Rulers" icon={<Ruler size={15} />} pressed={state.showRulers} onClick={() => dispatch({ type: 'TOGGLE_RULERS' })} testId="toolbar-rulers" />
-      </div>
-
-      {/* Dynamic context section */}
+      {/* Single row; scrolls inside itself on narrow windows (wheel included). */}
       <div
-        className="flex flex-shrink-0 items-center gap-2 border-l pl-3"
-        style={{ borderColor: BAR_BORDER }}
+        key={mode}
         data-testid="toolbar-context"
+        onWheel={(event) => { event.currentTarget.scrollLeft += event.deltaY; }}
+        className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
-        {context}
+        {content}
       </div>
     </div>
   );

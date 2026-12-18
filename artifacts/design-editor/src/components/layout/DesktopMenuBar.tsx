@@ -46,6 +46,10 @@ interface DesktopMenuBarProps {
   onFillWithImage: () => void;
   onRemoveBackground: () => void;
   onShowShortcuts: () => void;
+  onShowQuickGuides: () => void;
+  onResetWorkspace: () => void;
+  onShowWhatsNew: () => void;
+  onShowAbout: () => void;
   gridSettingsOpen: boolean;
   onGridSettingsOpenChange: (open: boolean) => void;
   dockOpen: boolean;
@@ -121,6 +125,10 @@ export default function DesktopMenuBar({
   onFillWithImage,
   onRemoveBackground,
   onShowShortcuts,
+  onShowQuickGuides,
+  onResetWorkspace,
+  onShowWhatsNew,
+  onShowAbout,
   gridSettingsOpen,
   onGridSettingsOpenChange,
   dockOpen,
@@ -302,6 +310,11 @@ export default function DesktopMenuBar({
           <MenubarTrigger className={MENU_TRIGGER_CLASS}>Help</MenubarTrigger>
           <MenubarContent className={MENU_CONTENT_CLASS}>
             <Entry label="Keyboard Shortcuts" shortcut="?" onSelect={onShowShortcuts} />
+            <Entry label="Quick Guides" onSelect={onShowQuickGuides} />
+            <Entry label="Reset Workspace" onSelect={onResetWorkspace} />
+            <MenubarSeparator />
+            <Entry label="What's New" onSelect={onShowWhatsNew} />
+            <Entry label="About Spiexel" onSelect={onShowAbout} />
           </MenubarContent>
         </MenubarMenu>
       </Menubar>

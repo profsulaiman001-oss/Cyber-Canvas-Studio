@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import DockResizeHandle, { loadDockWidth } from './DockResizeHandle';
 import {
   AlignCenter,
@@ -22,6 +22,7 @@ import {
   Type,
 } from 'lucide-react';
 import { useEditor, type ActivePanel } from '@/store/editorStore';
+import { WORKSPACE_RESET_EVENT } from '@/lib/workspaceReset';
 import PerspectiveIcon from '@/components/icons/PerspectiveIcon';
 import ShadowIcon from '@/components/icons/ShadowIcon';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -126,6 +127,13 @@ export default function DesktopRightDock({
 }: DesktopRightDockProps) {
   const { state } = useEditor();
   const [width, setWidth] = useState(loadDockWidth);
+
+  // Help → Reset Workspace clears the saved width, so loading it again gives the default.
+  useEffect(() => {
+    const reset = () => setWidth(loadDockWidth());
+    window.addEventListener(WORKSPACE_RESET_EVENT, reset);
+    return () => window.removeEventListener(WORKSPACE_RESET_EVENT, reset);
+  }, []);
 
   const activeTab = DOCK_TABS.find((tab) => tab.id === state.activePanel);
   // While nodes are being edited the Vector Node card leads the dock, even if

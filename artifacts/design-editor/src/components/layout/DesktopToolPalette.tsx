@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
   ChevronsLeft,
   ChevronsRight,
@@ -15,6 +15,7 @@ import {
   ZoomIn,
 } from 'lucide-react';
 import { useEditor } from '@/store/editorStore';
+import { WORKSPACE_RESET_EVENT } from '@/lib/workspaceReset';
 import SelectionQuickStrip from '@/components/editor/SelectionQuickStrip';
 import ColorEraserIcon from '@/components/icons/ColorEraserIcon';
 import BlurIcon from '@/components/icons/BlurIcon';
@@ -85,6 +86,11 @@ export default function DesktopToolPalette({
   const { state, dispatch } = useEditor();
   const [selectAnchor, setSelectAnchor] = useState<HTMLButtonElement | null>(null);
   const [collapsed, setCollapsed] = useState(readCollapsed);
+  useEffect(() => {
+    const reset = () => setCollapsed(readCollapsed());
+    window.addEventListener(WORKSPACE_RESET_EVENT, reset);
+    return () => window.removeEventListener(WORKSPACE_RESET_EVENT, reset);
+  }, []);
   const toggleLabel = collapsed ? 'Expand tool rail' : 'Collapse tool rail';
 
   const toggleCollapsed = () => {

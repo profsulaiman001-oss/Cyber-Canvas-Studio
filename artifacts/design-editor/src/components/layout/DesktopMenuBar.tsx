@@ -192,8 +192,8 @@ export default function DesktopMenuBar({
             <Entry label="Open Projects…" shortcut="Ctrl+O" onSelect={onOpenProjects} />
             <Entry label="Save" shortcut="Ctrl+S" onSelect={() => void onSaveProject()} />
             <MenubarSeparator />
-            <Entry label="Import Project (.spx)..." onSelect={onImportSpx} />
-            <Entry label="Export Project (.spx)" onSelect={onExportSpx} />
+            <Entry label="Import Project..." onSelect={onImportSpx} />
+            <Entry label="Export Project" onSelect={onExportSpx} />
             <MenubarSeparator />
             <Entry label="Import Images…" onSelect={onImportImages} />
             <MenubarSeparator />

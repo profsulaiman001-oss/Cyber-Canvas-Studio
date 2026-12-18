@@ -49,6 +49,10 @@ import { isEditableVectorPath } from '@/lib/vectorTarget';
 import CropModal from '@/components/editor/CropModal';
 import BrushPanel from '@/components/editor/BrushPanel';
 import KeyboardShortcutsDialog from '@/components/editor/KeyboardShortcutsDialog';
+import QuickGuidesDialog from '@/components/editor/QuickGuidesDialog';
+import WhatsNewDialog from '@/components/editor/WhatsNewDialog';
+import AboutSpiexelDialog from '@/components/editor/AboutSpiexelDialog';
+import { resetWorkspaceLayout } from '@/lib/workspaceReset';
 import ContextMenu, { type ContextMenuActions } from '@/components/editor/ContextMenu';
 import { useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts';
 import { useIsDesktop } from '@/hooks/useIsDesktop';
@@ -197,6 +201,9 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
   const [vpY, setVpY] = useState(0);
 
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [quickGuidesOpen, setQuickGuidesOpen] = useState(false);
+  const [whatsNewOpen, setWhatsNewOpen] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
   const handleGridSettingsOpenChange = useCallback((open: boolean) => {
     if (open && state.activePanel !== 'grid') {
       dispatch({ type: 'TOGGLE_PANEL', payload: 'grid' });
@@ -238,6 +245,9 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
     cropOpen
     || exitDialogOpen
     || shortcutsOpen
+    || quickGuidesOpen
+    || whatsNewOpen
+    || aboutOpen
     || (isModalPanel(state.activePanel) && !activePanelIsDocked);
 
   const openCropModal = useCallback((mode: CropMode) => {
@@ -250,6 +260,27 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
     dispatch({ type: 'DISMISS_OVERLAYS' });
     setShortcutsOpen(true);
   }, [dispatch]);
+
+  const openQuickGuidesDialog = useCallback(() => {
+    dispatch({ type: 'DISMISS_OVERLAYS' });
+    setQuickGuidesOpen(true);
+  }, [dispatch]);
+
+  const openWhatsNewDialog = useCallback(() => {
+    dispatch({ type: 'DISMISS_OVERLAYS' });
+    setWhatsNewOpen(true);
+  }, [dispatch]);
+
+  const openAboutDialog = useCallback(() => {
+    dispatch({ type: 'DISMISS_OVERLAYS' });
+    setAboutOpen(true);
+  }, [dispatch]);
+
+  // Desktop chrome only: dock width/visibility, tool rail and page strip. Projects, pages and layers are untouched.
+  const handleResetWorkspace = useCallback(() => {
+    resetWorkspaceLayout();
+    setDockOpen(true);
+  }, []);
 
   const handleSelectionChange = useCallback(
     (ids: string[]) => { dispatch({ type: 'SET_SELECTED', payload: ids }); },
@@ -1709,6 +1740,10 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
             onFillWithImage={handleFillWithImage}
             onRemoveBackground={openBackgroundRemover}
             onShowShortcuts={openShortcutsDialog}
+            onShowQuickGuides={openQuickGuidesDialog}
+            onResetWorkspace={handleResetWorkspace}
+            onShowWhatsNew={openWhatsNewDialog}
+            onShowAbout={openAboutDialog}
             gridSettingsOpen={state.activePanel === 'grid'}
             onGridSettingsOpenChange={handleGridSettingsOpenChange}
             dockOpen={dockOpen}
@@ -1929,6 +1964,9 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
         onExportSpx={isDesktop ? undefined : () => { void exportSpx(); }}
       />
       <KeyboardShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
+      <QuickGuidesDialog open={quickGuidesOpen} onOpenChange={setQuickGuidesOpen} />
+      <WhatsNewDialog open={whatsNewOpen} onOpenChange={setWhatsNewOpen} />
+      <AboutSpiexelDialog open={aboutOpen} onOpenChange={setAboutOpen} />
       <ContextMenu
         open={contextMenu !== null}
         x={contextMenu?.x ?? 0}

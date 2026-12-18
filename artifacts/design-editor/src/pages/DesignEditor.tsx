@@ -495,6 +495,8 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
 
   /* ── ← Home: sync the current project, then leave the editor ── */
   const exitingHomeRef = useRef(false);
+  /** Filled in once useDocumentTabs exists (it needs handleExitToHome, so it is declared below). */
+  const endTabSessionRef = useRef<(() => Promise<void>) | null>(null);
   const handleExitToHome = useCallback(async () => {
     if (!onExitToHome || exitingHomeRef.current) return;
     exitingHomeRef.current = true;
@@ -523,6 +525,8 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
           : canvas.getObjects().length > 0;
         if (needsSave) await saveCurrentProject();
       }
+      // Desktop tabs: forget the open-tab list so these tabs never resurrect. Saved projects stay.
+      await endTabSessionRef.current?.();
       onExitToHome();
     } catch {
       exitingHomeRef.current = false;
@@ -543,7 +547,12 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
     setCurrentProjectId,
     saveCurrentProject,
     onLastTabClosed: onExitToHome ? () => { void handleExitToHome(); } : undefined,
+    onActiveProjectDiscarded: () => {
+      currentProjectIdRef.current = null;
+      setCurrentProjectId(null);
+    },
   });
+  endTabSessionRef.current = isDesktop ? documentTabs.endSession : null;
 
   // On desktop "New Project" opens a fresh tab instead of replacing the open design.
   const handleNewProject = useCallback(() => {

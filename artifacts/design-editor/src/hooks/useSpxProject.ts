@@ -1,7 +1,7 @@
 import { createElement, useCallback, useRef, type MutableRefObject } from 'react';
 import localforage from 'localforage';
 import type { CanvasController } from '@/hooks/useFabricCanvas';
-import { createProject, deleteProjectById, setActiveProjectId } from '@/hooks/useProjects';
+import { createProject, deleteProjectById, setActiveProjectId, type Project } from '@/hooks/useProjects';
 import { useEditor, type CanvasBgConfig } from '@/store/editorStore';
 import { resolveCanvasBackground } from '@/lib/canvasBackground';
 import { useToast } from '@/hooks/use-toast';
@@ -66,6 +66,47 @@ export function useSpxProject(params: UseSpxProjectParams) {
       });
       const result = await saveSpxFile(bytes, sanitizeSpxName(projectName));
       if (result.canceled) return; // Save dialog dismissed: no toast
+      const share = result.share;
+      toast({
+        title: 'Project exported',
+        description: result.message,
+        action: share
+          ? createElement(
+              ToastAction,
+              { altText: 'Share project', onClick: () => { void share().catch(() => undefined); } },
+              'Share',
+            ) as unknown as ToastActionElement
+          : undefined,
+      });
+    } catch (error) {
+      fail('Export failed', error);
+    } finally {
+      busyRef.current = false;
+    }
+  }, [fail, toast]);
+
+  /**
+   * Export a STORED project (one that is not the live canvas) as .spx, using the
+   * same buildSpx + saveSpxFile path as exportSpx. `canvasBg` is the open tab's
+   * remembered background (gradients cannot be rebuilt from stored JSON alone).
+   */
+  const exportStoredSpx = useCallback(async (project: Project, canvasBg?: CanvasBgConfig | null) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    try {
+      const base = canvasBg ?? stateRef.current.canvasBg;
+      const bytes = await buildSpx({
+        name: project.name,
+        width: project.canvasWidth,
+        height: project.canvasHeight,
+        background: canvasBg ?? resolveCanvasBackground(base, project.canvasJSON),
+        canvasData: project.canvasJSON,
+        previewDataUrl: project.thumbnail,
+        fonts: (await localforage.getItem<StoredFont[]>(FONTS_STORE_KEY)) || [],
+        author: getCreatorAuthor(),
+      });
+      const result = await saveSpxFile(bytes, sanitizeSpxName(project.name));
+      if (result.canceled) return;
       const share = result.share;
       toast({
         title: 'Project exported',
@@ -164,5 +205,5 @@ export function useSpxProject(params: UseSpxProjectParams) {
     }
   }, [fail, openPreparedDesign, toast]);
 
-  return { exportSpx, importSpx, openPreparedDesign, reportImportError: (error: unknown) => fail('Import failed', error) };
+  return { exportSpx, exportStoredSpx, importSpx, openPreparedDesign, reportImportError: (error: unknown) => fail('Import failed', error) };
 }

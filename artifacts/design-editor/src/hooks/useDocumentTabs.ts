@@ -66,6 +66,16 @@ interface UseDocumentTabsParams {
   onActiveProjectDiscarded?: () => void;
 }
 
+/** A never-renamed, empty, untouched design: safe to discard instead of leaving clutter in Recents. */
+function isPristineRuntime(rt: { json: object; history: CanvasHistoryState | null; dirty: boolean; name: string }): boolean {
+  const objects = (rt.json as { objects?: unknown[] }).objects;
+  return isDefaultDesignName(rt.name)
+    && Array.isArray(objects) && objects.length === 0
+    && !rt.dirty
+    && (rt.history?.undo.length ?? 0) === 0
+    && (rt.history?.redo.length ?? 0) === 0;
+}
+
 function nextOrdinal(tabs: DocumentTab[]): number {
   const used = new Set(tabs.map((t) => t.ordinal));
   let n = 1;
@@ -406,6 +416,56 @@ export function useDocumentTabs({
     return opened;
   }, [applyDocument, captureActive, loadStoredRuntime, seed, withBusy]);
 
+  /**
+   * Project Browser ▸ "Open in New Tab". A design that is already open just
+   * gets focus (never a duplicate tab); anything else goes through openDocument.
+   */
+  const openOrSwitch = useCallback(async (id: string, canvasBg: CanvasBgConfig | null): Promise<boolean> => {
+    if (tabsRef.current.some((t) => t.id === id)) {
+      if (id !== activeIdRef.current) await switchTo(id);
+      return true;
+    }
+    return openDocument(id, canvasBg);
+  }, [openDocument, switchTo]);
+
+  /**
+   * Project Browser ▸ "Replace Current". The stored project takes over the
+   * ACTIVE tab; the design it replaces is saved first and stays in Recents
+   * (an untouched blank one is discarded, like closing its tab would).
+   * Resolves false when nothing changed (busy, missing, already open elsewhere).
+   */
+  const replaceActive = useCallback(async (id: string, canvasBg: CanvasBgConfig | null): Promise<boolean> => {
+    let replaced = false;
+    await withBusy(async () => {
+      await seed();
+      const from = activeIdRef.current;
+      if (!from || id === from) return;
+      if (tabsRef.current.some((t) => t.id === id)) return; // already has its own tab
+      const captured = await captureActive();
+      if (!captured) return;
+      if (captured.dirty) throw new Error('Save the open design first, then try again.');
+      const target = await loadStoredRuntime(id);
+      if (!target) return;
+      if (canvasBg) target.canvasBg = canvasBg;
+
+      await applyDocument(id, target);
+      runtimeRef.current.delete(from);
+      delete backgroundsRef.current[from];
+      if (isPristineRuntime(captured)) await deleteProjectById(from).catch(() => undefined);
+      setTabs((current) => current.map((t) => (
+        t.id === from ? { ...t, id, name: target.name, dirty: false } : t
+      )));
+      await setActiveProjectId(id);
+      replaced = true;
+    });
+    return replaced;
+  }, [applyDocument, captureActive, loadStoredRuntime, seed, withBusy]);
+
+  /** Canvas background config remembered for an open tab (gradients are not recoverable from stored JSON). */
+  const getCanvasBg = useCallback((id: string): CanvasBgConfig | null => (
+    runtimeRef.current.get(id)?.canvasBg ?? backgroundsRef.current[id] ?? null
+  ), []);
+
   const closeTab = useCallback((id: string) => withBusy(async () => {
     await seed();
     const list = tabsRef.current;
@@ -415,14 +475,7 @@ export function useDocumentTabs({
     const wasActive = id === activeIdRef.current;
 
     // A pristine, never-renamed, empty design is discarded instead of cluttering Recents.
-    const isPristine = (rt: { json: object; history: CanvasHistoryState | null; dirty: boolean; name: string }) => {
-      const objects = (rt.json as { objects?: unknown[] }).objects;
-      return isDefaultDesignName(rt.name)
-        && Array.isArray(objects) && objects.length === 0
-        && !rt.dirty
-        && (rt.history?.undo.length ?? 0) === 0
-        && (rt.history?.redo.length ?? 0) === 0;
-    };
+    const isPristine = isPristineRuntime;
 
     if (wasActive) {
       const captured = await captureActive();
@@ -495,6 +548,9 @@ export function useDocumentTabs({
     newTab,
     closeTab,
     openDocument,
+    openOrSwitch,
+    replaceActive,
+    getCanvasBg,
     endSession,
     enabled,
   };

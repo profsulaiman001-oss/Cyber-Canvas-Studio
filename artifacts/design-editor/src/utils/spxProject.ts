@@ -22,6 +22,16 @@ import {
   PAGES_KEY,
   type DesignPage,
 } from '@/lib/pages';
+import {
+  DEFAULT_DPI,
+  DEFAULT_UNIT,
+  attachStoredUnits,
+  isCanvasUnit,
+  normalizeDpi,
+  readStoredUnits,
+  stripStoredUnits,
+  type CanvasUnit,
+} from '@/lib/units';
 
 export const SPX_APP = 'spiexel';
 /** Highest schema this build can read. Single-page projects are still written as 1. */
@@ -57,6 +67,12 @@ export interface SpxBuildInput {
   name: string;
   width: number;
   height: number;
+  /**
+   * Document display unit + DPI (layer geometry stays in px). Optional: when
+   * omitted they are read from the canvas JSON's `spxUnits` block.
+   */
+  unit?: CanvasUnit;
+  dpi?: number;
   /** Editor background configuration (solid / gradient / transparent). */
   background: unknown;
   /**
@@ -77,8 +93,11 @@ export interface SpxContents {
   name: string;
   width: number;
   height: number;
+  /** Document display unit + DPI (px / 300 for files that predate them). */
+  unit: CanvasUnit;
+  dpi: number;
   background: unknown;
-  /** Active page's canvas; carries `spxPages` when the project has several pages. */
+  /** Active page's canvas; carries `spxPages` (several pages) and `spxUnits` (non-default unit/DPI). */
   canvasData: Record<string, unknown>;
   /** Every page (a legacy single-canvas file yields exactly one). */
   pages: DesignPage[];
@@ -229,7 +248,10 @@ export async function buildSpx(input: SpxBuildInput): Promise<Uint8Array> {
 
   // Normalise to an ordered page list (a single canvas is one page).
   const stored = input.pages ? null : readStoredPages(input.canvasData);
-  const mainCanvas = stripStoredPages(input.canvasData) as Json;
+  const mainCanvas = stripStoredUnits(stripStoredPages(input.canvasData)) as Json;
+  const fromJson = readStoredUnits(input.canvasData);
+  const unit: CanvasUnit = input.unit ?? fromJson?.unit ?? DEFAULT_UNIT;
+  const dpi = normalizeDpi(input.dpi ?? fromJson?.dpi ?? DEFAULT_DPI);
   let pageList: DesignPage[];
   let activeIndex = 0;
   if (input.pages && input.pages.length > 0) {
@@ -264,12 +286,12 @@ export async function buildSpx(input: SpxBuildInput): Promise<Uint8Array> {
         name: page.name,
         background: page.background,
         thumbnailUrl: page.thumbnailUrl,
-        canvasData: stripStoredPages(page.canvasData),
+        canvasData: stripStoredUnits(stripStoredPages(page.canvasData)),
       })),
       extract,
     )) as unknown[];
   } else {
-    canvasData = (await mapStrings(pageList[0]?.canvasData ?? mainCanvas, extract)) as Json;
+    canvasData = (await mapStrings(stripStoredUnits(pageList[0]?.canvasData ?? mainCanvas), extract)) as Json;
   }
   const background = await mapStrings(input.background, extract);
 
@@ -295,6 +317,8 @@ export async function buildSpx(input: SpxBuildInput): Promise<Uint8Array> {
       name: input.name,
       width: input.width,
       height: input.height,
+      unit,
+      dpi,
       background,
       ...(multi ? { pages, activePageIndex: activeIndex } : { canvasData }),
       layerMetadata: layerMetadata((pageList[activeIndex]?.canvasData ?? mainCanvas).objects),
@@ -415,13 +439,20 @@ export async function readSpx(bytes: ArrayBuffer | Uint8Array): Promise<SpxConte
       }
     : activeCanvas;
 
+  // Optional, additive manifest fields: files that predate them open as px.
+  const unit: CanvasUnit = isCanvasUnit(manifest.unit) ? manifest.unit : DEFAULT_UNIT;
+  const dpi = normalizeDpi(manifest.dpi ?? DEFAULT_DPI);
+
   const preview = zip.file('preview.png');
   return {
     name: typeof manifest.name === 'string' && manifest.name.trim() ? manifest.name.trim().slice(0, 200) : 'Imported Design',
     width: Math.round(width),
     height: Math.round(height),
+    unit,
+    dpi,
     background: restoredPages.length > 1 && active.background ? active.background : legacyBackground,
-    canvasData,
+    // Carried inside the canvas JSON so every open/save path restores it (see lib/units.ts).
+    canvasData: attachStoredUnits(canvasData, { unit, dpi }),
     pages: restoredPages,
     activePageIndex,
     previewDataUrl: preview ? `data:image/png;base64,${await preview.async('base64')}` : '',

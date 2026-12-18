@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, Copy, Plus, Trash2 } from 'lucide-react';
 import { useEditor } from '@/store/editorStore';
+import { WORKSPACE_RESET_EVENT } from '@/lib/workspaceReset';
 import { usePageManagerApi } from '@/components/pages/PageManagerContext';
 import PageThumb from '@/components/pages/PageThumb';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -42,6 +43,12 @@ export default function PageStrip() {
   const [editing, setEditing] = useState<number | null>(null);
   const activeRef = useRef<HTMLDivElement>(null);
   const aspect = state.canvasSize.width / Math.max(1, state.canvasSize.height);
+
+  useEffect(() => {
+    const reset = () => setCollapsed(false);
+    window.addEventListener(WORKSPACE_RESET_EVENT, reset);
+    return () => window.removeEventListener(WORKSPACE_RESET_EVENT, reset);
+  }, []);
 
   useEffect(() => {
     activeRef.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });

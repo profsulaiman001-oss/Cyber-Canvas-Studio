@@ -4356,6 +4356,14 @@ export function useFabricCanvas(
 
   exitVectorEditRef.current = deactivateVectorEdit;
 
+  /**
+   * The path currently open in the Vector Node Editor (null when not editing).
+   * While editing, the Fabric selection is intentionally discarded, so style
+   * panels (Style & Fill, Stroke) use this as their target instead of
+   * `selectedObject`.
+   */
+  const getVectorEditObject = useCallback((): FabricObject | null => vectorEditObjRef.current, []);
+
   // Clicking the grey workspace around the artboard is "outside" too, but
   // Fabric never sees it (it only listens on its own canvas element).
   useEffect(() => {
@@ -6182,7 +6190,7 @@ export function useFabricCanvas(
     penLiveHandle,
     // Vector anchor editor
     vectorAnchors, isVectorEditActive,
-    activateVectorEdit, deactivateVectorEdit,
+    activateVectorEdit, deactivateVectorEdit, getVectorEditObject,
     vectorAnchorDragStart, vectorAnchorDragMove, vectorAnchorDragEnd,
     // Vector node editor panel
     selectedVectorAnchorIdx, setSelectedVectorAnchorIdx,

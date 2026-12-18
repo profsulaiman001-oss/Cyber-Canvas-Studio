@@ -16,6 +16,13 @@ import {
   stripStoredPages,
   type StoredPages,
 } from '@/lib/pages';
+import {
+  DEFAULT_DPI,
+  DEFAULT_UNIT,
+  attachStoredUnits,
+  readStoredUnits,
+  stripStoredUnits,
+} from '@/lib/units';
 
 type Json = Record<string, unknown>;
 
@@ -366,7 +373,9 @@ export function usePageManager({ controller, resetTools, onStructureChanged }: U
     const ctrl = controllerRef.current;
     // Mid-switch the canvas and the page list disagree; hand out the last consistent copy.
     if (busyRef.current && lastSerializedRef.current) return lastSerializedRef.current;
-    const live = ctrl.getJSON() as Json;
+    // Unit + DPI ride along in the canvas JSON (only when not the px default).
+    const liveUnits = stateRef.current;
+    const live = attachStoredUnits(ctrl.getJSON() as Json, { unit: liveUnits.canvasUnit, dpi: liveUnits.canvasDpi });
     const pages = pagesRef.current;
     if (pages.length <= 1) {
       lastSerializedRef.current = live;
@@ -400,7 +409,10 @@ export function usePageManager({ controller, resetTools, onStructureChanged }: U
   const loadFromJSON = useCallback(async (json: object) => {
     const ctrl = controllerRef.current;
     const stored = readStoredPages(json);
-    await ctrl.loadFromJSON(stripStoredPages(json));
+    // Restore the document's unit + DPI (a design saved without them is px).
+    const units = readStoredUnits(json);
+    dispatch({ type: 'SET_CANVAS_UNITS', payload: { unit: units?.unit ?? DEFAULT_UNIT, dpi: units?.dpi ?? DEFAULT_DPI } });
+    await ctrl.loadFromJSON(stripStoredUnits(stripStoredPages(json)));
 
     if (!stored || stored.pages.length <= 1) {
       pagesRef.current = [{

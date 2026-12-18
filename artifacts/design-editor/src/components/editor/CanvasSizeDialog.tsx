@@ -4,9 +4,19 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Switch } from '@/components/ui/switch';
 import { useEditor } from '@/store/editorStore';
 import { CanvasController } from '@/hooks/useFabricCanvas';
 import { useIsDesktop } from '@/hooks/useIsDesktop';
+import {
+  CANVAS_UNITS,
+  DPI_OPTIONS,
+  formatLength,
+  formatSize,
+  pxToUnit,
+  unitToPx,
+  type CanvasUnit,
+} from '@/lib/units';
 
 interface CanvasSizeDialogProps {
   controller: CanvasController;
@@ -126,31 +136,27 @@ function MobileCanvasSizeDialog({ controller }: CanvasSizeDialogProps) {
 
 /* ─────────────────────────── Desktop studio dialog ─────────────────────────── */
 
-type Unit = 'px' | 'in' | 'mm' | 'cm';
-const UNITS: Unit[] = ['px', 'in', 'mm', 'cm'];
-const DPI_OPTIONS = [72, 150, 300] as const;
+type Unit = CanvasUnit;
+type ResizeMode = 'canvas' | 'scale';
+type Category = 'Social' | 'Print' | 'Custom';
+
 const MIN_PX = 1;
 const MAX_PX = 16384;
 const ACCENT = '#00F5FF';
+/** Quick bleed toggle: 3 mm on every side. */
+const BLEED_MM = 3;
 
-const PRESET_GROUPS: { title: string; labels: string[] }[] = [
-  { title: 'Social & Web', labels: ['Instagram Post', 'Instagram Story', 'Twitter/X Banner', 'Facebook Cover', 'YouTube Thumbnail'] },
-  { title: 'Print', labels: ['A4 Portrait', 'A4 Landscape'] },
-  { title: 'Free', labels: ['Custom'] },
-];
-
-const INCHES_PER_UNIT: Record<Exclude<Unit, 'px'>, number> = { in: 1, mm: 1 / 25.4, cm: 1 / 2.54 };
-const DECIMALS: Record<Unit, number> = { px: 0, in: 3, mm: 2, cm: 3 };
-
-const pxToUnit = (px: number, unit: Unit, dpi: number) =>
-  unit === 'px' ? px : (px / dpi) / INCHES_PER_UNIT[unit];
-const unitToPx = (value: number, unit: Unit, dpi: number) =>
-  unit === 'px' ? value : value * INCHES_PER_UNIT[unit] * dpi;
-const clampPx = (px: number) => Math.min(MAX_PX, Math.max(MIN_PX, Math.round(px)));
-const fmt = (px: number, unit: Unit, dpi: number) => {
-  const v = pxToUnit(px, unit, dpi);
-  return String(parseFloat(v.toFixed(DECIMALS[unit])));
+const CATEGORIES: readonly Category[] = ['Social', 'Print', 'Custom'];
+const PRESET_CATEGORIES: Record<Category, string[]> = {
+  Social: ['Instagram Post', 'Instagram Story', 'Twitter/X Banner', 'Facebook Cover', 'YouTube Thumbnail'],
+  Print: ['A4 Portrait', 'A4 Landscape'],
+  Custom: ['Custom'],
 };
+
+const categoryOf = (label: string): Category =>
+  CATEGORIES.find((c) => PRESET_CATEGORIES[c].includes(label)) ?? 'Custom';
+
+const clampPx = (px: number) => Math.min(MAX_PX, Math.max(MIN_PX, Math.round(px)));
 const parseField = (str: string): number | null => {
   const v = parseFloat(str.replace(',', '.'));
   return Number.isFinite(v) && v > 0 ? v : null;
@@ -160,14 +166,14 @@ const matchPreset = (w: number, h: number) =>
 
 function SectionLabel({ children }: { children: ReactNode }) {
   return (
-    <div className="mb-2 text-[10px] font-semibold uppercase tracking-[0.14em]" style={{ color: 'rgba(156,163,175,0.8)' }}>
+    <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.14em]" style={{ color: 'rgba(156,163,175,0.8)' }}>
       {children}
     </div>
   );
 }
 
 function Segmented<T extends string | number>({
-  value, options, onChange, label, testId, format,
+  value, options, onChange, label, testId, format, isDisabled,
 }: {
   value: T;
   options: readonly T[];
@@ -175,6 +181,7 @@ function Segmented<T extends string | number>({
   label: string;
   testId: string;
   format?: (v: T) => string;
+  isDisabled?: (v: T) => boolean;
 }) {
   return (
     <div
@@ -185,15 +192,17 @@ function Segmented<T extends string | number>({
     >
       {options.map((o) => {
         const on = o === value;
+        const disabled = isDisabled?.(o) ?? false;
         return (
           <button
             key={String(o)}
             type="button"
             role="radio"
             aria-checked={on}
+            disabled={disabled}
             onClick={() => onChange(o)}
             data-testid={`${testId}-${o}`}
-            className="h-7 flex-1 rounded-md px-3 text-xs font-medium transition-colors"
+            className="h-7 flex-1 whitespace-nowrap rounded-md px-2 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40"
             style={{
               background: on ? 'rgba(0,245,255,0.14)' : 'transparent',
               color: on ? ACCENT : '#9ca3af',
@@ -210,41 +219,64 @@ function Segmented<T extends string | number>({
 
 function DesktopCanvasSizeDialog({ controller }: CanvasSizeDialogProps) {
   const { state, dispatch } = useEditor();
-  const isOpen = state.activePanel === 'canvasSize';
+  // The desktop modal has its own open flag, so opening / closing it never
+  // changes `activePanel` and the right dock keeps showing whatever it had.
+  const isOpen = state.canvasSizeOpen;
+  const multiPage = state.pages.length > 1;
 
   // Canvas pixels are the source of truth; the text fields are just a view in
   // the chosen unit, so toggling units never accumulates rounding drift.
   const [pxW, setPxW] = useState(state.canvasSize.width);
   const [pxH, setPxH] = useState(state.canvasSize.height);
-  const [unit, setUnit] = useState<Unit>('px');
-  const [dpi, setDpi] = useState<number>(300);
-  const [wStr, setWStr] = useState(String(state.canvasSize.width));
-  const [hStr, setHStr] = useState(String(state.canvasSize.height));
+  const [unit, setUnit] = useState<Unit>(state.canvasUnit);
+  const [dpi, setDpi] = useState<number>(state.canvasDpi);
+  const [wStr, setWStr] = useState(formatLength(state.canvasSize.width, state.canvasUnit, state.canvasDpi));
+  const [hStr, setHStr] = useState(formatLength(state.canvasSize.height, state.canvasUnit, state.canvasDpi));
   const [locked, setLocked] = useState(false);
   const [selectedPreset, setSelectedPreset] = useState('Custom');
+  const [category, setCategory] = useState<Category>('Social');
+  const [resizeMode, setResizeMode] = useState<ResizeMode>('canvas');
+  const [bleed, setBleed] = useState(false);
   const ratioRef = useRef(state.canvasSize.width / state.canvasSize.height);
   const widthInputRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    if (!isOpen) return;
+  // Bleed in whole pixels at the chosen DPI, per side.
+  const bleedPx = Math.max(1, Math.round(unitToPx(BLEED_MM, 'mm', dpi)));
+  const bleedTotal = bleed ? bleedPx * 2 : 0;
+
+  const loadFromDocument = () => {
     const { width: w, height: h } = state.canvasSize;
+    const label = matchPreset(w, h);
+    setUnit(state.canvasUnit);
+    setDpi(state.canvasDpi);
     setPxW(w);
     setPxH(h);
-    setWStr(fmt(w, unit, dpi));
-    setHStr(fmt(h, unit, dpi));
+    setWStr(formatLength(w, state.canvasUnit, state.canvasDpi));
+    setHStr(formatLength(h, state.canvasUnit, state.canvasDpi));
     ratioRef.current = w / h;
-    setSelectedPreset(matchPreset(w, h));
-    // Unit / DPI are intentionally not dependencies: they only re-format fields
-    // through their own handlers and must not reset in-progress edits.
+    setSelectedPreset(label);
+    setCategory(label === 'Custom' ? 'Social' : categoryOf(label));
+    setBleed(false);
+    setResizeMode('canvas');
+    setLocked(false);
+  };
+
+  // Re-sync every time the modal opens so it always reflects the real document
+  // (it can change via project load, tab switch, undo or the other layout).
+  useEffect(() => {
+    if (!isOpen) return;
+    loadFromDocument();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, state.canvasSize]);
+  }, [isOpen, state.canvasSize, state.canvasUnit, state.canvasDpi]);
 
   const setDims = (w: number, h: number, nextUnit = unit, nextDpi = dpi) => {
     setPxW(w);
     setPxH(h);
-    setWStr(fmt(w, nextUnit, nextDpi));
-    setHStr(fmt(h, nextUnit, nextDpi));
+    setWStr(formatLength(w, nextUnit, nextDpi));
+    setHStr(formatLength(h, nextUnit, nextDpi));
   };
+
+  const trimMatch = (w: number, h: number) => matchPreset(w - bleedTotal, h - bleedTotal);
 
   const applyPreset = (label: string) => {
     const preset = PRESETS.find((p) => p.label === label);
@@ -254,14 +286,21 @@ function DesktopCanvasSizeDialog({ controller }: CanvasSizeDialogProps) {
       widthInputRef.current?.select();
       return;
     }
-    setDims(preset.w, preset.h);
-    ratioRef.current = preset.w / preset.h;
+    const w = clampPx(preset.w + bleedTotal);
+    const h = clampPx(preset.h + bleedTotal);
+    setDims(w, h);
+    ratioRef.current = w / h;
+  };
+
+  const changeCategory = (next: Category) => {
+    setCategory(next);
+    if (next === 'Custom') applyPreset('Custom');
   };
 
   const changeUnit = (next: Unit) => {
     setUnit(next);
-    setWStr(fmt(pxW, next, dpi));
-    setHStr(fmt(pxH, next, dpi));
+    setWStr(formatLength(pxW, next, dpi));
+    setHStr(formatLength(pxH, next, dpi));
   };
 
   const changeDpi = (next: number) => {
@@ -274,10 +313,10 @@ function DesktopCanvasSizeDialog({ controller }: CanvasSizeDialogProps) {
     const h = hv ? clampPx(unitToPx(hv, unit, next)) : pxH;
     setPxW(w);
     setPxH(h);
-    setWStr(fmt(w, unit, next));
-    setHStr(fmt(h, unit, next));
+    setWStr(formatLength(w, unit, next));
+    setHStr(formatLength(h, unit, next));
     ratioRef.current = w / h;
-    setSelectedPreset(matchPreset(w, h));
+    setSelectedPreset(trimMatch(w, h));
   };
 
   const editWidth = (str: string) => {
@@ -289,10 +328,10 @@ function DesktopCanvasSizeDialog({ controller }: CanvasSizeDialogProps) {
     if (locked) {
       const h = clampPx(w / ratioRef.current);
       setPxH(h);
-      setHStr(fmt(h, unit, dpi));
-      setSelectedPreset(matchPreset(w, h));
+      setHStr(formatLength(h, unit, dpi));
+      setSelectedPreset(trimMatch(w, h));
     } else {
-      setSelectedPreset(matchPreset(w, pxH));
+      setSelectedPreset(trimMatch(w, pxH));
       ratioRef.current = w / pxH;
     }
   };
@@ -306,10 +345,10 @@ function DesktopCanvasSizeDialog({ controller }: CanvasSizeDialogProps) {
     if (locked) {
       const w = clampPx(h * ratioRef.current);
       setPxW(w);
-      setWStr(fmt(w, unit, dpi));
-      setSelectedPreset(matchPreset(w, h));
+      setWStr(formatLength(w, unit, dpi));
+      setSelectedPreset(trimMatch(w, h));
     } else {
-      setSelectedPreset(matchPreset(pxW, h));
+      setSelectedPreset(trimMatch(pxW, h));
       ratioRef.current = pxW / h;
     }
   };
@@ -317,12 +356,22 @@ function DesktopCanvasSizeDialog({ controller }: CanvasSizeDialogProps) {
   const swap = () => {
     setDims(pxH, pxW);
     ratioRef.current = pxH / pxW;
-    setSelectedPreset(matchPreset(pxH, pxW));
+    setSelectedPreset(trimMatch(pxH, pxW));
   };
 
   const toggleLock = () => {
     if (!locked) ratioRef.current = pxW / pxH;
     setLocked(!locked);
+  };
+
+  const toggleBleed = (on: boolean) => {
+    if (on === bleed) return;
+    const delta = bleedPx * 2;
+    const w = clampPx(on ? pxW + delta : pxW - delta);
+    const h = clampPx(on ? pxH + delta : pxH - delta);
+    setBleed(on);
+    setDims(w, h);
+    ratioRef.current = w / h;
   };
 
   const wValid = parseField(wStr) !== null;
@@ -332,22 +381,54 @@ function DesktopCanvasSizeDialog({ controller }: CanvasSizeDialogProps) {
     (wValid && unitToPx(parseField(wStr)!, unit, dpi) > MAX_PX) ||
     (hValid && unitToPx(parseField(hStr)!, unit, dpi) > MAX_PX);
 
-  const handleApply = () => {
-    if (!canApply) return;
-    controller.setCanvasSize(pxW, pxH);
-    dispatch({ type: 'SET_CANVAS_SIZE', payload: { width: pxW, height: pxH } });
-    dispatch({ type: 'CLOSE_PANEL' });
+  /**
+   * "Scale Layers": positions follow each axis, sizes follow the smaller axis
+   * factor so layers keep their proportions. Uses the live canvas and the
+   * controller's own undo / change hooks (no separate state).
+   */
+  const scaleLayers = (fromW: number, fromH: number, toW: number, toH: number) => {
+    const canvas = controller.getCanvas();
+    if (!canvas || fromW <= 0 || fromH <= 0) return;
+    canvas.discardActiveObject();
+    const sx = toW / fromW;
+    const sy = toH / fromH;
+    const f = Math.min(sx, sy);
+    canvas.getObjects().forEach((obj) => {
+      obj.set({
+        left: (obj.left ?? 0) * sx,
+        top: (obj.top ?? 0) * sy,
+        scaleX: (obj.scaleX ?? 1) * f,
+        scaleY: (obj.scaleY ?? 1) * f,
+      });
+      obj.setCoords();
+    });
+    canvas.requestRenderAll();
+    controller.pushUndoNow();
   };
 
-  const handleClose = () => dispatch({ type: 'CLOSE_PANEL' });
+  const handleApply = () => {
+    if (!canApply) return;
+    const prev = state.canvasSize;
+    const sizeChanged = pxW !== prev.width || pxH !== prev.height;
+    const unitsChanged = unit !== state.canvasUnit || dpi !== state.canvasDpi;
+    const scaling = sizeChanged && resizeMode === 'scale' && !multiPage;
+    if (scaling) scaleLayers(prev.width, prev.height, pxW, pxH);
+    controller.setCanvasSize(pxW, pxH);
+    dispatch({ type: 'SET_CANVAS_SIZE', payload: { width: pxW, height: pxH } });
+    dispatch({ type: 'SET_CANVAS_UNITS', payload: { unit, dpi } });
+    if ((sizeChanged || unitsChanged) && !scaling) dispatch({ type: 'SET_DIRTY', payload: true });
+    dispatch({ type: 'CLOSE_CANVAS_SIZE' });
+  };
+
+  const handleClose = () => dispatch({ type: 'CLOSE_CANVAS_SIZE' });
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === 'Enter') { e.preventDefault(); handleApply(); }
   };
 
   const normalizeFields = () => {
-    setWStr(fmt(pxW, unit, dpi));
-    setHStr(fmt(pxH, unit, dpi));
+    setWStr(formatLength(pxW, unit, dpi));
+    setHStr(formatLength(pxH, unit, dpi));
   };
 
   const preview = useMemo(() => {
@@ -357,7 +438,6 @@ function DesktopCanvasSizeDialog({ controller }: CanvasSizeDialogProps) {
   }, [pxW, pxH]);
 
   const physical = (px: number, u: 'in' | 'mm' | 'cm') => parseFloat(pxToUnit(px, u, dpi).toFixed(u === 'in' ? 2 : 1));
-  const unitSuffix = unit;
 
   const inputStyle = (valid: boolean) => ({
     background: '#0d1117',
@@ -365,10 +445,14 @@ function DesktopCanvasSizeDialog({ controller }: CanvasSizeDialogProps) {
     color: '#e5e7eb',
   });
 
+  const visiblePresets = PRESET_CATEGORIES[category]
+    .map((label) => PRESETS.find((x) => x.label === label))
+    .filter((p): p is (typeof PRESETS)[number] => !!p);
+
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && handleClose()}>
       <DialogContent
-        className="max-w-[560px] gap-0 overflow-hidden rounded-2xl p-0"
+        className="flex w-[92vw] max-w-4xl max-h-[84dvh] flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-4xl sm:rounded-2xl"
         style={{
           background: '#0d1117',
           border: '1px solid rgba(0,242,254,0.22)',
@@ -376,180 +460,257 @@ function DesktopCanvasSizeDialog({ controller }: CanvasSizeDialogProps) {
         }}
         data-testid="canvas-size-dialog"
       >
-        <DialogHeader className="space-y-1 px-6 pb-4 pt-5" style={{ background: '#11141A', borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
+        {/* Pinned header (the built-in × sits at its right edge) */}
+        <DialogHeader
+          className="shrink-0 space-y-0.5 py-3.5 pl-5 pr-12 text-left"
+          style={{ background: '#11141A', borderBottom: '1px solid rgba(255,255,255,0.06)' }}
+          data-testid="canvas-size-header"
+        >
           <DialogTitle className="text-sm font-semibold tracking-wide">Canvas Size</DialogTitle>
           <DialogDescription className="text-xs" style={{ color: '#9ca3af' }}>
-            Current artboard: {state.canvasSize.width} × {state.canvasSize.height} px
+            Current artboard: {formatSize(state.canvasSize.width, state.canvasSize.height, state.canvasUnit, state.canvasDpi)}
+            {state.canvasUnit !== 'px' ? ` (${state.canvasSize.width} × ${state.canvasSize.height} px)` : ''}
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-5 px-6 py-5">
-          {/* Presets */}
-          <div className="space-y-3">
-            {PRESET_GROUPS.map((group) => (
-              <div key={group.title}>
-                <SectionLabel>{group.title}</SectionLabel>
-                <div className="grid grid-cols-3 gap-2">
-                  {group.labels.map((label) => {
-                    const p = PRESETS.find((x) => x.label === label)!;
-                    const on = selectedPreset === label;
-                    return (
-                      <button
-                        key={label}
-                        type="button"
-                        onClick={() => applyPreset(label)}
-                        data-testid={`preset-${label.replace(/\s+/g, '-').toLowerCase()}`}
-                        className="rounded-lg px-3 py-2 text-left text-xs transition-colors hover:bg-white/[0.07]"
-                        style={{
-                          background: on ? 'rgba(0,245,255,0.12)' : 'rgba(255,255,255,0.04)',
-                          border: on ? '1px solid rgba(0,245,255,0.45)' : '1px solid rgba(255,255,255,0.05)',
-                          color: on ? ACCENT : '#9ca3af',
-                        }}
-                      >
-                        <div className="truncate font-medium">{label}</div>
-                        <div className="text-[10px] opacity-70">{p.w > 0 ? `${p.w} × ${p.h} px` : 'Any size'}</div>
-                      </button>
-                    );
-                  })}
+        {/* Body: 2-column split on desktop; scrolls inside the modal on very short windows */}
+        <div className="min-h-0 flex-1 overflow-y-auto" data-testid="canvas-size-body">
+          <div className="grid grid-cols-1 md:grid-cols-2">
+            {/* Left: category pills + compact preset grid */}
+            <div className="space-y-3 p-4 md:border-r" style={{ borderColor: 'rgba(255,255,255,0.06)' }}>
+              <div role="tablist" aria-label="Preset categories" className="flex gap-1.5">
+                {CATEGORIES.map((c) => {
+                  const on = category === c;
+                  return (
+                    <button
+                      key={c}
+                      type="button"
+                      role="tab"
+                      aria-selected={on}
+                      onClick={() => changeCategory(c)}
+                      data-testid={`category-${c.toLowerCase()}`}
+                      className="h-7 rounded-full px-3.5 text-xs font-medium transition-colors"
+                      style={{
+                        background: on ? 'rgba(0,245,255,0.14)' : 'rgba(255,255,255,0.04)',
+                        border: on ? '1px solid rgba(0,245,255,0.45)' : '1px solid rgba(255,255,255,0.08)',
+                        color: on ? ACCENT : '#9ca3af',
+                      }}
+                    >
+                      {c}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="grid grid-cols-2 gap-2" data-testid="preset-grid">
+                {visiblePresets.map((p) => {
+                  const on = selectedPreset === p.label;
+                  return (
+                    <button
+                      key={p.label}
+                      type="button"
+                      onClick={() => applyPreset(p.label)}
+                      data-testid={`preset-${p.label.replace(/\s+/g, '-').toLowerCase()}`}
+                      className="rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-white/[0.07]"
+                      style={{
+                        background: on ? 'rgba(0,245,255,0.12)' : 'rgba(255,255,255,0.04)',
+                        border: on ? '1px solid rgba(0,245,255,0.45)' : '1px solid rgba(255,255,255,0.05)',
+                        color: on ? ACCENT : '#9ca3af',
+                      }}
+                    >
+                      <div className="truncate font-medium">{p.label}</div>
+                      <div className="text-[10px] opacity-70">{p.w > 0 ? `${p.w} × ${p.h} px` : 'Any size'}</div>
+                    </button>
+                  );
+                })}
+              </div>
+              {category === 'Custom' && (
+                <p className="text-[11px] leading-snug" style={{ color: '#9ca3af' }}>
+                  Type any width and height on the right, in px, in, mm or cm.
+                </p>
+              )}
+            </div>
+
+            {/* Right: units, resolution, dimensions, resize mode, bleed, summary */}
+            <div className="space-y-3 p-4">
+              <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+                <div>
+                  <SectionLabel>Units</SectionLabel>
+                  <Segmented value={unit} options={CANVAS_UNITS} onChange={changeUnit} label="Units" testId="unit" />
+                </div>
+                <div>
+                  <SectionLabel>Resolution</SectionLabel>
+                  <Segmented
+                    value={dpi}
+                    options={DPI_OPTIONS}
+                    onChange={changeDpi}
+                    label="Resolution in DPI"
+                    testId="dpi"
+                    format={(v) => (v === 300 ? '300 DPI' : String(v))}
+                  />
                 </div>
               </div>
-            ))}
-          </div>
 
-          <div className="h-px w-full" style={{ background: 'rgba(255,255,255,0.06)' }} />
+              <div>
+                <SectionLabel>Dimensions</SectionLabel>
+                <div className="flex items-end gap-2">
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <Label htmlFor="canvas-width" className="text-xs text-muted-foreground">Width ({unit})</Label>
+                    <Input
+                      id="canvas-width"
+                      ref={widthInputRef}
+                      type="text"
+                      inputMode="decimal"
+                      value={wStr}
+                      onChange={(e) => editWidth(e.target.value)}
+                      onBlur={normalizeFields}
+                      onKeyDown={onKeyDown}
+                      aria-invalid={!wValid}
+                      className="h-8 text-sm"
+                      style={inputStyle(wValid)}
+                      data-testid="input-canvas-width"
+                    />
+                  </div>
 
-          {/* Units + resolution */}
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <SectionLabel>Units</SectionLabel>
-              <Segmented value={unit} options={UNITS} onChange={changeUnit} label="Units" testId="unit" />
-            </div>
-            <div>
-              <SectionLabel>Resolution</SectionLabel>
-              <Segmented
-                value={dpi}
-                options={DPI_OPTIONS}
-                onChange={changeDpi}
-                label="Resolution in DPI"
-                testId="dpi"
-                format={(v) => `${v} DPI`}
-              />
-            </div>
-          </div>
+                  <button
+                    type="button"
+                    onClick={swap}
+                    aria-label="Swap width and height"
+                    title="Swap width and height"
+                    data-testid="button-swap-size"
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors hover:bg-white/[0.08]"
+                    style={{ color: ACCENT, background: 'rgba(0,245,255,0.08)', border: '1px solid rgba(0,245,255,0.25)' }}
+                  >
+                    <ArrowLeftRight size={15} />
+                  </button>
 
-          {/* Dimensions */}
-          <div>
-            <SectionLabel>Dimensions</SectionLabel>
-            <div className="flex items-end gap-2">
-              <div className="flex-1 space-y-1">
-                <Label htmlFor="canvas-width" className="text-xs text-muted-foreground">Width ({unitSuffix})</Label>
-                <Input
-                  id="canvas-width"
-                  ref={widthInputRef}
-                  type="text"
-                  inputMode="decimal"
-                  value={wStr}
-                  onChange={(e) => editWidth(e.target.value)}
-                  onBlur={normalizeFields}
-                  onKeyDown={onKeyDown}
-                  aria-invalid={!wValid}
-                  className="h-9 text-sm"
-                  style={inputStyle(wValid)}
-                  data-testid="input-canvas-width"
-                />
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <Label htmlFor="canvas-height" className="text-xs text-muted-foreground">Height ({unit})</Label>
+                    <Input
+                      id="canvas-height"
+                      type="text"
+                      inputMode="decimal"
+                      value={hStr}
+                      onChange={(e) => editHeight(e.target.value)}
+                      onBlur={normalizeFields}
+                      onKeyDown={onKeyDown}
+                      aria-invalid={!hValid}
+                      className="h-8 text-sm"
+                      style={inputStyle(hValid)}
+                      data-testid="input-canvas-height"
+                    />
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={toggleLock}
+                    aria-pressed={locked}
+                    aria-label="Lock aspect ratio"
+                    title={locked ? 'Aspect ratio locked' : 'Aspect ratio unlocked'}
+                    data-testid="button-lock-aspect"
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors hover:bg-white/[0.08]"
+                    style={{
+                      color: locked ? ACCENT : '#9ca3af',
+                      background: locked ? 'rgba(0,245,255,0.12)' : 'rgba(255,255,255,0.04)',
+                      border: locked ? '1px solid rgba(0,245,255,0.45)' : '1px solid rgba(255,255,255,0.08)',
+                    }}
+                  >
+                    {locked ? <Link2 size={15} /> : <Link2Off size={15} />}
+                  </button>
+                </div>
               </div>
 
-              <div className="flex flex-col items-center gap-1 pb-0.5">
-                <button
-                  type="button"
-                  onClick={swap}
-                  aria-label="Swap width and height"
-                  title="Swap width and height"
-                  data-testid="button-swap-size"
-                  className="flex h-9 w-9 items-center justify-center rounded-lg transition-colors hover:bg-white/[0.08]"
-                  style={{ color: ACCENT, background: 'rgba(0,245,255,0.08)', border: '1px solid rgba(0,245,255,0.25)' }}
-                >
-                  <ArrowLeftRight size={16} />
-                </button>
+              <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+                <div>
+                  <SectionLabel>Resize Mode</SectionLabel>
+                  <Segmented
+                    value={resizeMode}
+                    options={['canvas', 'scale'] as const}
+                    onChange={setResizeMode}
+                    label="Resize mode"
+                    testId="resize-mode"
+                    format={(v) => (v === 'canvas' ? 'Canvas Only' : 'Scale Layers')}
+                    isDisabled={(v) => v === 'scale' && multiPage}
+                  />
+                  {multiPage && (
+                    <p className="mt-1 text-[10px] leading-snug" style={{ color: '#9ca3af' }}>
+                      Scale Layers is for single-page designs.
+                    </p>
+                  )}
+                </div>
+                <div>
+                  <SectionLabel>Bleed</SectionLabel>
+                  <label
+                    className="flex h-8 cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 text-xs"
+                    style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.06)', color: '#9ca3af' }}
+                  >
+                    <span className="truncate">Add {BLEED_MM} mm bleed</span>
+                    <Switch
+                      checked={bleed}
+                      onCheckedChange={toggleBleed}
+                      aria-label={`Add ${BLEED_MM} mm bleed`}
+                      data-testid="toggle-bleed"
+                    />
+                  </label>
+                </div>
               </div>
 
-              <div className="flex-1 space-y-1">
-                <Label htmlFor="canvas-height" className="text-xs text-muted-foreground">Height ({unitSuffix})</Label>
-                <Input
-                  id="canvas-height"
-                  type="text"
-                  inputMode="decimal"
-                  value={hStr}
-                  onChange={(e) => editHeight(e.target.value)}
-                  onBlur={normalizeFields}
-                  onKeyDown={onKeyDown}
-                  aria-invalid={!hValid}
-                  className="h-9 text-sm"
-                  style={inputStyle(hValid)}
-                  data-testid="input-canvas-height"
-                />
-              </div>
-
-              <button
-                type="button"
-                onClick={toggleLock}
-                aria-pressed={locked}
-                aria-label="Lock aspect ratio"
-                title={locked ? 'Aspect ratio locked' : 'Aspect ratio unlocked'}
-                data-testid="button-lock-aspect"
-                className="flex h-9 w-9 items-center justify-center rounded-lg transition-colors hover:bg-white/[0.08]"
-                style={{
-                  color: locked ? ACCENT : '#9ca3af',
-                  background: locked ? 'rgba(0,245,255,0.12)' : 'rgba(255,255,255,0.04)',
-                  border: locked ? '1px solid rgba(0,245,255,0.45)' : '1px solid rgba(255,255,255,0.08)',
-                }}
+              {/* Live artboard preview + summary */}
+              <div
+                className="flex items-center gap-3 rounded-lg px-3 py-2"
+                style={{ background: '#11141A', border: '1px solid rgba(255,255,255,0.06)' }}
+                data-testid="canvas-size-readout"
               >
-                {locked ? <Link2 size={16} /> : <Link2Off size={16} />}
-              </button>
-            </div>
-
-            {/* Readout */}
-            <div
-              className="mt-3 flex items-center gap-3 rounded-lg px-3 py-2.5"
-              style={{ background: '#11141A', border: '1px solid rgba(255,255,255,0.06)' }}
-              data-testid="canvas-size-readout"
-            >
-              <div className="flex h-[60px] w-[60px] flex-shrink-0 items-center justify-center">
-                <div
-                  style={{
-                    width: preview.w,
-                    height: preview.h,
-                    border: '1px solid rgba(0,245,255,0.6)',
-                    background: 'rgba(0,245,255,0.08)',
-                    borderRadius: 2,
-                  }}
-                />
-              </div>
-              <div className="min-w-0 text-xs">
-                <div className="font-medium" style={{ color: ACCENT }}>{pxW} × {pxH} px</div>
-                <div className="text-[11px]" style={{ color: '#9ca3af' }}>
-                  {physical(pxW, 'in')} × {physical(pxH, 'in')} in · {physical(pxW, 'mm')} × {physical(pxH, 'mm')} mm @ {dpi} DPI
+                <div className="flex h-[60px] w-[60px] flex-shrink-0 items-center justify-center">
+                  <div
+                    style={{
+                      width: preview.w,
+                      height: preview.h,
+                      border: '1px solid rgba(0,245,255,0.6)',
+                      background: 'rgba(0,245,255,0.08)',
+                      borderRadius: 2,
+                    }}
+                  />
                 </div>
-                {!canApply && <div className="text-[11px]" style={{ color: '#f87171' }}>Enter a width and height greater than 0.</div>}
-                {canApply && clamped && <div className="text-[11px]" style={{ color: '#fbbf24' }}>Limited to {MAX_PX} px per side.</div>}
+                <div className="min-w-0 text-xs">
+                  <div className="font-medium" style={{ color: ACCENT }}>{formatSize(pxW, pxH, unit, dpi)}</div>
+                  <div className="text-[11px]" style={{ color: '#9ca3af' }}>
+                    {pxW} × {pxH} px @ {dpi} DPI
+                  </div>
+                  <div className="text-[11px]" style={{ color: '#9ca3af' }}>
+                    {physical(pxW, 'in')} × {physical(pxH, 'in')} in · {physical(pxW, 'mm')} × {physical(pxH, 'mm')} mm
+                  </div>
+                  {bleed && (
+                    <div className="text-[11px]" style={{ color: '#9ca3af' }}>
+                      Includes {BLEED_MM} mm bleed per side
+                    </div>
+                  )}
+                  {!canApply && <div className="text-[11px]" style={{ color: '#f87171' }}>Enter a width and height greater than 0.</div>}
+                  {canApply && clamped && <div className="text-[11px]" style={{ color: '#fbbf24' }}>Limited to {MAX_PX} px per side.</div>}
+                </div>
               </div>
             </div>
           </div>
         </div>
 
+        {/* Pinned footer */}
         <DialogFooter
-          className="gap-2 px-6 py-4 sm:space-x-0"
+          className="shrink-0 flex-row items-center justify-end gap-2 px-5 py-3 sm:space-x-0"
           style={{ background: '#11141A', borderTop: '1px solid rgba(255,255,255,0.06)' }}
+          data-testid="canvas-size-footer"
         >
-          <Button variant="ghost" onClick={handleClose} data-testid="button-cancel-size" className="text-xs text-muted-foreground">
+          <Button variant="ghost" onClick={handleClose} data-testid="button-cancel-size" className="h-8 text-xs text-muted-foreground">
             Cancel
+          </Button>
+          <Button variant="ghost" onClick={loadFromDocument} data-testid="button-reset-size" className="h-8 text-xs text-muted-foreground">
+            Reset
           </Button>
           <Button
             onClick={handleApply}
             disabled={!canApply}
             data-testid="button-apply-size"
-            className="min-w-[110px] text-xs font-semibold"
-            style={{ background: '#00f2fe', color: '#0d1117' }}
+            className="h-8 min-w-[110px] text-xs font-semibold"
+            style={{ background: '#00F5FF', color: '#0d1117' }}
           >
             Apply
           </Button>

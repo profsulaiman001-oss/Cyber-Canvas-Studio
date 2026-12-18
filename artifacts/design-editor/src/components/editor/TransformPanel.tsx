@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { useDock } from '@/components/layout/DockContext';
 import DockableTray from '@/components/layout/DockableTray';
+import { UNIT_STEP, formatLength, pxToUnit, unitToPx, type CanvasUnit } from '@/lib/units';
 
 interface TransformPanelProps {
   controller: CanvasController;
@@ -110,7 +111,7 @@ function NumericInput({
             }
           }}
           className="min-w-0 flex-1 bg-transparent py-2 text-sm font-mono tabular-nums text-foreground outline-none"
-          aria-label={`${label} in pixels or degrees`}
+          aria-label={`${label} (${unit})`}
         />
         <span className="text-[10px] font-semibold text-primary">{unit}</span>
       </span>
@@ -122,6 +123,15 @@ export default function TransformPanel({ controller }: TransformPanelProps) {
   const { state } = useEditor();
   const obj = controller.selectedObject;
   const isOpen = state.activePanel === 'transform';
+  // Layer geometry stays in px; only the inspector's W / H / X / Y are shown in the document unit.
+  const unit: CanvasUnit = state.canvasUnit;
+  const dpi = state.canvasDpi;
+  const fmtDim = useCallback((px: number) => (unit === 'px'
+    ? String(Math.max(1, Math.round(px)))
+    : formatLength(px, unit, dpi)), [unit, dpi]);
+  const fmtPos = useCallback((px: number) => (unit === 'px'
+    ? formatCoordinate(px)
+    : formatLength(px, unit, dpi)), [unit, dpi]);
   const [activeProperty, setActiveProperty] = useState<TransformProperty>('scale');
   const [selectorOpen, setSelectorOpen] = useState(false);
   const [expandedLocal, setExpanded] = useState(false);
@@ -149,14 +159,14 @@ export default function TransformPanel({ controller }: TransformPanelProps) {
       setRotation(0);
       return;
     }
-    setWidthInput(String(readDimension(obj, 'width')));
-    setHeightInput(String(readDimension(obj, 'height')));
-    setXInput(formatCoordinate(obj.left ?? 0));
-    setYInput(formatCoordinate(obj.top ?? 0));
+    setWidthInput(fmtDim(unit === 'px' ? readDimension(obj, 'width') : obj.getScaledWidth()));
+    setHeightInput(fmtDim(unit === 'px' ? readDimension(obj, 'height') : obj.getScaledHeight()));
+    setXInput(fmtPos(obj.left ?? 0));
+    setYInput(fmtPos(obj.top ?? 0));
     setRotationInput(String(readAngle(obj)));
     setScalePercent(Math.min(readScalePercent(obj), readScaleMax(obj)));
     setRotation(readAngle(obj));
-  }, [obj]);
+  }, [obj, unit, fmtDim, fmtPos]);
 
   useEffect(() => {
     syncFromObject();
@@ -231,8 +241,9 @@ export default function TransformPanel({ controller }: TransformPanelProps) {
     else setHeightInput(rawValue);
     if (!rawValue.trim()) return;
 
-    const parsed = Number(rawValue);
-    if (!Number.isFinite(parsed) || parsed <= 0) return;
+    const typed = Number(rawValue);
+    if (!Number.isFinite(typed) || typed <= 0) return;
+    const parsed = unitToPx(typed, unit, dpi); // the layer always works in px
 
     const currentWidth = Math.max(0.001, obj.getScaledWidth());
     const currentHeight = Math.max(0.001, obj.getScaledHeight());
@@ -256,19 +267,21 @@ export default function TransformPanel({ controller }: TransformPanelProps) {
       scaleY: nextHeight / baseHeight,
     });
     // Preserve draft text while the controller synchronizes the canvas state.
-    const boundedDraft = parsed > maxInput ? String(Math.round(axis === 'width' ? nextWidth : nextHeight)) : rawValue;
+    const boundedDraft = parsed > maxInput ? fmtDim(axis === 'width' ? nextWidth : nextHeight) : rawValue;
     if (axis === 'width') setWidthInput(boundedDraft);
     else setHeightInput(boundedDraft);
     if (aspectLocked || nextWidth !== currentWidth || nextHeight !== currentHeight) {
-      if (axis === 'width') setHeightInput(String(Math.max(1, Math.round(nextHeight))));
-      else setWidthInput(String(Math.max(1, Math.round(nextWidth))));
+      if (axis === 'width') setHeightInput(fmtDim(nextHeight));
+      else setWidthInput(fmtDim(nextWidth));
     }
   };
 
   const commitDimension = (axis: 'width' | 'height', rawValue: string) => {
-    const parsed = Number(rawValue);
-    const normalized = String(clamp(Number.isFinite(parsed) ? Math.round(parsed) : 1, 1, MAX_TRANSFORM_DIMENSION));
-    applyDimension(axis, normalized);
+    const typed = Number(rawValue);
+    const px = Number.isFinite(typed) ? unitToPx(typed, unit, dpi) : 1;
+    // px stays whole-pixel; physical units keep their fractional px so 5 cm stays 5 cm.
+    const clampedPx = clamp(unit === 'px' ? Math.round(px) : px, 1, MAX_TRANSFORM_DIMENSION);
+    applyDimension(axis, fmtDim(clampedPx));
   };
 
   const applyPosition = (axis: 'x' | 'y', rawValue: string) => {
@@ -277,8 +290,9 @@ export default function TransformPanel({ controller }: TransformPanelProps) {
     else setYInput(rawValue);
     if (!rawValue.trim()) return;
 
-    const parsed = Number(rawValue);
-    if (!Number.isFinite(parsed)) return;
+    const typed = Number(rawValue);
+    if (!Number.isFinite(typed)) return;
+    const parsed = unitToPx(typed, unit, dpi);
     applyObjectTransform(axis === 'x' ? { left: parsed } : { top: parsed });
     if (axis === 'x') setXInput(rawValue);
     else setYInput(rawValue);
@@ -287,11 +301,11 @@ export default function TransformPanel({ controller }: TransformPanelProps) {
   const commitPosition = (axis: 'x' | 'y', rawValue: string) => {
     const parsed = Number(rawValue);
     if (!rawValue.trim() || !Number.isFinite(parsed)) {
-      if (axis === 'x') setXInput(formatCoordinate(obj?.left ?? 0));
-      else setYInput(formatCoordinate(obj?.top ?? 0));
+      if (axis === 'x') setXInput(fmtPos(obj?.left ?? 0));
+      else setYInput(fmtPos(obj?.top ?? 0));
       return;
     }
-    applyPosition(axis, formatCoordinate(parsed));
+    applyPosition(axis, fmtPos(unitToPx(parsed, unit, dpi)));
   };
 
   const applyRotationInput = (rawValue: string) => {
@@ -374,10 +388,10 @@ export default function TransformPanel({ controller }: TransformPanelProps) {
             <NumericInput
               label="Width"
               value={widthInput}
-              unit="px"
-              min={1}
-              max={MAX_TRANSFORM_DIMENSION}
-              step={1}
+              unit={unit}
+              min={pxToUnit(1, unit, dpi)}
+              max={pxToUnit(MAX_TRANSFORM_DIMENSION, unit, dpi)}
+              step={UNIT_STEP[unit]}
               onChange={(value) => applyDimension('width', value)}
               onFocus={showHud}
               onBlur={(value) => {
@@ -403,10 +417,10 @@ export default function TransformPanel({ controller }: TransformPanelProps) {
             <NumericInput
               label="Height"
               value={heightInput}
-              unit="px"
-              min={1}
-              max={MAX_TRANSFORM_DIMENSION}
-              step={1}
+              unit={unit}
+              min={pxToUnit(1, unit, dpi)}
+              max={pxToUnit(MAX_TRANSFORM_DIMENSION, unit, dpi)}
+              step={UNIT_STEP[unit]}
               onChange={(value) => applyDimension('height', value)}
               onFocus={showHud}
               onBlur={(value) => {
@@ -420,7 +434,7 @@ export default function TransformPanel({ controller }: TransformPanelProps) {
             <NumericInput
               label="X Position"
               value={xInput}
-              unit="px"
+              unit={unit}
               onChange={(value) => applyPosition('x', value)}
               onFocus={showHud}
               onBlur={(value) => {
@@ -431,7 +445,7 @@ export default function TransformPanel({ controller }: TransformPanelProps) {
             <NumericInput
               label="Y Position"
               value={yInput}
-              unit="px"
+              unit={unit}
               onChange={(value) => applyPosition('y', value)}
               onFocus={showHud}
               onBlur={(value) => {

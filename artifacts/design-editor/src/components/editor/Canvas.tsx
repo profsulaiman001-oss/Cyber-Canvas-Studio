@@ -3,6 +3,7 @@ import { PenPoint, SmartGuide, VectorAnchor } from '@/hooks/useFabricCanvas';
 import { useLongPress, type LongPressPosition } from '@/hooks/useContextMenu';
 import { TRANSPARENT_CHECKERBOARD_BACKGROUND } from '@/lib/canvasBackground';
 import { PAN_MARGIN, getPanMargin } from '@/lib/panGeometry';
+import { DEFAULT_DPI, buildRulerTicks, type CanvasUnit } from '@/lib/units';
 
 /** Build an SVG path string from committed bezier nodes, in canvas-pixel coords */
 function buildSvgBezierPath(
@@ -66,6 +67,9 @@ interface CanvasProps {
   eyedropperActive?: boolean;
   canvasWidth?: number;
   canvasHeight?: number;
+  /** Document unit + DPI: rulers are graduated in this unit (layer geometry stays px). */
+  canvasUnit?: CanvasUnit;
+  canvasDpi?: number;
   vectorAnchors?: VectorAnchor[];
   onVectorAnchorDragStart?: (idx: number) => void;
   onVectorAnchorDragMove?: (totalDx: number, totalDy: number) => void;
@@ -110,6 +114,8 @@ export default function CanvasWorkspace({
   dragInfo, smartGuides = [], brushActive, eyedropperActive,
   canvasWidth = 1080,
   canvasHeight = 1080,
+  canvasUnit = 'px',
+  canvasDpi = DEFAULT_DPI,
   vectorAnchors = [],
   onVectorAnchorDragStart,
   onVectorAnchorDragMove,
@@ -484,31 +490,58 @@ export default function CanvasWorkspace({
             <>
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-x-0 top-0 z-30 h-5 border-b border-cyan-300/30 bg-[#11141A]/85"
+                data-testid="ruler-x"
+                data-unit={canvasUnit}
+                className="pointer-events-none absolute inset-x-0 top-0 z-30 h-5 overflow-hidden border-b border-cyan-300/30 bg-[#11141A]/85"
               >
-                {Array.from({ length: Math.ceil(canvasWidth / 100) + 1 }, (_, index) => (
-                  <span
-                    key={`ruler-x-${index}`}
-                    className="absolute top-0 h-full border-l border-cyan-300/40 pl-1 text-[8px] text-cyan-200/70"
-                    style={{ left: index * 100 * zoom }}
-                  >
-                    {index * 100}
-                  </span>
+                {buildRulerTicks(canvasWidth, zoom, canvasUnit, canvasDpi).map((tick) => (
+                  tick.major ? (
+                    <span
+                      key={`ruler-x-${tick.px}`}
+                      className="absolute top-0 h-full whitespace-nowrap border-l border-cyan-300/40 pl-1 text-[8px] text-cyan-200/70"
+                      style={{ left: tick.px * zoom }}
+                    >
+                      {tick.label}
+                    </span>
+                  ) : (
+                    <span
+                      key={`ruler-x-${tick.px}`}
+                      className="absolute bottom-0 h-1.5 border-l border-cyan-300/25"
+                      style={{ left: tick.px * zoom }}
+                    />
+                  )
                 ))}
               </div>
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-y-0 left-0 z-30 w-7 border-r border-cyan-300/30 bg-[#11141A]/85"
+                data-testid="ruler-y"
+                data-unit={canvasUnit}
+                className="pointer-events-none absolute inset-y-0 left-0 z-30 w-7 overflow-hidden border-r border-cyan-300/30 bg-[#11141A]/85"
               >
-                {Array.from({ length: Math.ceil(canvasHeight / 100) + 1 }, (_, index) => (
-                  <span
-                    key={`ruler-y-${index}`}
-                    className="absolute left-0 w-full border-t border-cyan-300/40 pl-1 text-[8px] text-cyan-200/70"
-                    style={{ top: index * 100 * zoom }}
-                  >
-                    {index * 100}
-                  </span>
+                {buildRulerTicks(canvasHeight, zoom, canvasUnit, canvasDpi).map((tick) => (
+                  tick.major ? (
+                    <span
+                      key={`ruler-y-${tick.px}`}
+                      className="absolute left-0 w-full whitespace-nowrap border-t border-cyan-300/40 pl-1 text-[8px] text-cyan-200/70"
+                      style={{ top: tick.px * zoom }}
+                    >
+                      {tick.label}
+                    </span>
+                  ) : (
+                    <span
+                      key={`ruler-y-${tick.px}`}
+                      className="absolute right-0 w-1.5 border-t border-cyan-300/25"
+                      style={{ top: tick.px * zoom }}
+                    />
+                  )
                 ))}
+              </div>
+              <div
+                aria-hidden="true"
+                data-testid="ruler-unit"
+                className="pointer-events-none absolute left-0 top-0 z-[31] flex h-5 w-7 items-center justify-center border-b border-r border-cyan-300/30 bg-[#11141A] text-[8px] font-semibold uppercase text-cyan-300"
+              >
+                {canvasUnit}
               </div>
             </>
           )}

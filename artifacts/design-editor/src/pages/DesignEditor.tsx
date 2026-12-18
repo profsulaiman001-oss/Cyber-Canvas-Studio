@@ -17,6 +17,7 @@ import MockupFrameControls from '@/components/editor/MockupFrameControls';
 import ExportDialog from '@/components/editor/ExportDialog';
 import CanvasSizeDialog from '@/components/editor/CanvasSizeDialog';
 import ProjectManager from '@/components/editor/ProjectManager';
+import ProjectBrowserModal from '@/components/editor/ProjectBrowserModal';
 import AlignmentPanel from '@/components/editor/AlignmentPanel';
 import CanvasBgDialog, { type BackgroundEyedropperContext } from '@/components/editor/CanvasBgDialog';
 import ColorStudioPanel, { type ColorStudioEyedropperContext } from '@/components/editor/ColorStudioPanel';
@@ -192,6 +193,8 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
   const [resumed, setResumed] = useState(false);
   const pendingProjectActionRef = useRef<(() => Promise<void>) | null>(null);
   const [exitDialogOpen, setExitDialogOpen] = useState(false);
+  /** Desktop split-pane Project Browser (File ▸ Open Projects… / Ctrl+O). Never touches `activePanel` or the dock. */
+  const [projectBrowserOpen, setProjectBrowserOpen] = useState(false);
   const [exitBusy, setExitBusy] = useState(false);
 
   currentProjectIdRef.current = currentProjectId;
@@ -248,6 +251,7 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
     || quickGuidesOpen
     || whatsNewOpen
     || aboutOpen
+    || (isDesktop && projectBrowserOpen)
     || (isModalPanel(state.activePanel) && !activePanelIsDocked);
 
   const openCropModal = useCallback((mode: CropMode) => {
@@ -472,7 +476,19 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
     dispatch({ type: 'SET_DIRTY', payload: false });
   }, [controller, dispatch]);
 
+  // The browser is desktop-only: it must not linger if the window shrinks to the mobile layout.
+  useEffect(() => {
+    if (!isDesktop) setProjectBrowserOpen(false);
+  }, [isDesktop]);
+
   const requestProjectManager = useCallback(() => {
+    if (isDesktop) {
+      // Desktop: the split-pane browser opens over the workspace. Opening a project
+      // there goes into its own tab (the open design is saved, never discarded), so
+      // there is no unsaved-changes prompt and no dock panel is involved.
+      setProjectBrowserOpen((open) => !open);
+      return;
+    }
     if (state.activePanel === 'project') {
       dispatch({ type: 'TOGGLE_PANEL', payload: 'project' });
       return;
@@ -484,7 +500,7 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
       return;
     }
     dispatch({ type: 'TOGGLE_PANEL', payload: 'project' });
-  }, [dispatch, state.activePanel, state.isDirty]);
+  }, [dispatch, isDesktop, state.activePanel, state.isDirty]);
 
   const requestProjectNavigation = useCallback((action: () => Promise<void>) => {
     if (state.isDirty) {
@@ -593,7 +609,7 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
 
   /* ── Portable .spx projects ── */
   const importSpxRef = useRef<HTMLInputElement>(null);
-  const { exportSpx, importSpx, openPreparedDesign, reportImportError } = useSpxProject({
+  const { exportSpx, exportStoredSpx, importSpx, openPreparedDesign, reportImportError } = useSpxProject({
     controller,
     isDesktop,
     currentProjectIdRef,
@@ -626,6 +642,45 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
     }
     importSpxRef.current?.click();
   }, [importSpx, reportImportError]);
+
+  /* ── Desktop Project Browser: thin adapters over the existing tab + .spx handlers ── */
+  const flushActiveProject = useCallback(async () => {
+    if (currentProjectIdRef.current && editorStateRef.current.isDirty) await saveCurrentProject();
+  }, [saveCurrentProject]);
+
+  const browserOpenInNewTab = useCallback(async (project: { id: string }) => {
+    const opened = await documentTabs.openOrSwitch(project.id, documentTabs.getCanvasBg(project.id));
+    if (!opened) {
+      toast({
+        title: 'Couldn’t open project',
+        description: 'The editor is busy or the project no longer exists. Please try again.',
+        variant: 'destructive',
+      });
+    }
+    return opened;
+  }, [documentTabs.openOrSwitch, documentTabs.getCanvasBg, toast]);
+
+  const browserReplaceCurrent = useCallback(async (project: { id: string; name: string }) => {
+    const replaced = await documentTabs.replaceActive(project.id, documentTabs.getCanvasBg(project.id));
+    if (replaced) {
+      toast({ title: 'Project loaded', description: `“${project.name}” replaced the current design, which stays saved in Recents.` });
+    } else {
+      toast({
+        title: 'Couldn’t replace the current design',
+        description: 'The editor is busy, or that project is already open in another tab.',
+        variant: 'destructive',
+      });
+    }
+    return replaced;
+  }, [documentTabs.replaceActive, documentTabs.getCanvasBg, toast]);
+
+  const browserExportSpx = useCallback(async (project: Parameters<typeof exportStoredSpx>[0]) => {
+    if (project.id === currentProjectIdRef.current) {
+      await exportSpx(); // live canvas, so unsaved edits are included
+      return;
+    }
+    await exportStoredSpx(project, documentTabs.getCanvasBg(project.id));
+  }, [documentTabs.getCanvasBg, exportSpx, exportStoredSpx]);
 
   /* ── Desktop-only: drag OS files (images, SVG, fonts, .spx) onto the window ── */
   const dropBlockedRef = useRef(false);
@@ -1966,6 +2021,21 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
         onImportSpx={isDesktop ? undefined : handleImportSpx}
         onExportSpx={isDesktop ? undefined : () => { void exportSpx(); }}
       />
+      {isDesktop && (
+        <ProjectBrowserModal
+          open={projectBrowserOpen}
+          onOpenChange={setProjectBrowserOpen}
+          activeProjectId={currentProjectId}
+          openProjectIds={documentTabs.tabs.map((tab) => tab.id)}
+          canAddTab={documentTabs.canAddTab}
+          onFlushActive={flushActiveProject}
+          onOpenInNewTab={browserOpenInNewTab}
+          onReplaceCurrent={browserReplaceCurrent}
+          onExportSpx={browserExportSpx}
+          onImportSpx={handleImportSpx}
+          onActiveRenamed={(name) => dispatch({ type: 'SET_PROJECT_NAME', payload: name })}
+        />
+      )}
       <KeyboardShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
       <QuickGuidesDialog open={quickGuidesOpen} onOpenChange={setQuickGuidesOpen} />
       <WhatsNewDialog open={whatsNewOpen} onOpenChange={setWhatsNewOpen} />

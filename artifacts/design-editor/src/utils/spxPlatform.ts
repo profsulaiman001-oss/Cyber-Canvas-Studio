@@ -11,6 +11,11 @@ export const SPX_FOLDER = 'Spiexel';
 
 export interface SpiexelDesktopBridge {
   saveProject: (fileName: string, bytes: Uint8Array) => Promise<{ path: string; fileName: string }>;
+  /** Optional: absent in desktop builds made before the native Save dialog. */
+  saveProjectAs?: (
+    fileName: string,
+    bytes: Uint8Array,
+  ) => Promise<{ canceled: true } | { canceled: false; path: string; fileName: string }>;
   openProject: () => Promise<{ fileName: string; data: Uint8Array } | null>;
   /** Optional: absent in desktop builds made before OS file opening. */
   takePendingFiles?: () => Promise<{ fileName: string; data?: Uint8Array; error?: string }[]>;
@@ -24,6 +29,8 @@ declare global {
 }
 
 export interface SpxSaveResult {
+  /** Desktop: the user dismissed the Save dialog. Nothing was written. */
+  canceled?: boolean;
   /** Toast text describing where the file went. */
   message: string;
   /** Present on Android: opens the native share sheet for the saved file. */
@@ -84,8 +91,15 @@ async function saveToAndroid(bytes: Uint8Array, baseName: string): Promise<SpxSa
 }
 
 export async function saveSpxFile(bytes: Uint8Array, baseName: string): Promise<SpxSaveResult> {
-  if (window.spiexelDesktop) {
-    const saved = await window.spiexelDesktop.saveProject(`${baseName}.spx`, bytes);
+  const desktop = window.spiexelDesktop;
+  if (desktop?.saveProjectAs) {
+    const saved = await desktop.saveProjectAs(`${baseName}.spx`, bytes);
+    if (saved.canceled) return { canceled: true, message: '' };
+    recordExport();
+    return { message: `Saved to ${saved.path}` };
+  }
+  if (desktop) {
+    const saved = await desktop.saveProject(`${baseName}.spx`, bytes);
     recordExport();
     return { message: `Saved to Documents/${SPX_FOLDER}/${saved.fileName}` };
   }

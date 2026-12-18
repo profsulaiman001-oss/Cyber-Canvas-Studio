@@ -115,14 +115,20 @@ export function attachStoredUnits<T extends Json>(json: T, units: DocumentUnits)
 /* ───────────────────────────── rulers ───────────────────────────── */
 
 export interface RulerTick {
-  /** Position along the axis in design pixels. */
+  /** Position along the axis in design pixels (0 = artboard origin). */
   px: number;
   /** Label in the document unit; empty for minor ticks. */
   label: string;
   major: boolean;
+  /** True for the tick at the artboard's far edge (width / height). */
+  edge?: boolean;
 }
 
 const STEP_MULTIPLIERS = [1, 2, 5];
+
+/** Approximate glyph width of a ruler label (8px type), used to keep labels from colliding. */
+const RULER_CHAR_PX = 5;
+const RULER_LABEL_PADDING_PX = 18;
 
 /** Smallest "nice" step (1, 2, 5 × 10ⁿ) in `unit` that is at least `minSpacingPx` on screen. */
 function niceStep(unit: CanvasUnit, dpi: number, zoom: number, minSpacingPx: number): number {
@@ -138,10 +144,23 @@ function niceStep(unit: CanvasUnit, dpi: number, zoom: number, minSpacingPx: num
   return 10 ** (exponent + 1);
 }
 
+function labelDecimalsFor(step: number): number {
+  return Math.max(0, Math.min(4, -Math.floor(Math.log10(step) + 1e-9)));
+}
+
 /**
  * Ruler ticks for an artboard side of `lengthPx` design pixels, graduated in
- * the document unit. Majors are labelled; minors subdivide each major by 5
- * (or 4 when the major is a 2 / 20 / 200 … step) when there is room.
+ * the document unit and starting at 0 on the artboard's top-left corner.
+ *
+ * - Majors are labelled; minors subdivide each major by 5 (or 4 when the major
+ *   is a 2 / 20 / 200 … step) when there is room.
+ * - The major step adapts to the zoomed on-screen spacing *and* to the widest
+ *   label that will be drawn, so a 3000 px side stays legible at any zoom.
+ * - When the side is not a whole number of major steps (e.g. 1080 px with a
+ *   100 px step) an `edge` tick labelled with the exact length is appended so
+ *   the ruler visibly ends at the artboard's right / bottom edge.
+ *
+ * Only labelling is unit-aware: `px` positions stay in design pixels.
  */
 export function buildRulerTicks(
   lengthPx: number,
@@ -151,13 +170,31 @@ export function buildRulerTicks(
   minLabelSpacingPx = 56,
 ): RulerTick[] {
   if (!(lengthPx > 0) || !(zoom > 0)) return [];
-  const step = niceStep(unit, dpi, zoom, minLabelSpacingPx);
   const lengthInUnit = pxToUnit(lengthPx, unit, dpi);
+  const formatValue = (value: number, decimals: number) => {
+    const text = String(parseFloat(value.toFixed(decimals)));
+    return text === '-0' ? '0' : text;
+  };
+
+  // Widen the step until the widest label (incl. the end value) fits between majors.
+  let step = niceStep(unit, dpi, zoom, minLabelSpacingPx);
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const decimals = labelDecimalsFor(step);
+    const lastMajor = Math.floor(lengthInUnit / step + 1e-9) * step;
+    const widest = Math.max(
+      formatValue(lastMajor, decimals).length,
+      formatLength(lengthPx, unit, dpi).length,
+    );
+    const needed = widest * RULER_CHAR_PX + RULER_LABEL_PADDING_PX;
+    if (unitToPx(step, unit, dpi) * zoom >= needed) break;
+    step = niceStep(unit, dpi, zoom, Math.max(needed, minLabelSpacingPx));
+  }
+
   const majorCount = Math.floor(lengthInUnit / step + 1e-9);
   // Safety cap for absurd zoom/size combinations.
   if (majorCount > 2000) return [];
 
-  const labelDecimals = Math.max(0, Math.min(4, -Math.floor(Math.log10(step) + 1e-9)));
+  const labelDecimals = labelDecimalsFor(step);
   const mantissa = Math.round(step / 10 ** Math.floor(Math.log10(step) + 1e-9));
   const subdivisions = mantissa === 2 ? 4 : 5;
   const minorStep = step / subdivisions;
@@ -169,7 +206,7 @@ export function buildRulerTicks(
     const value = i * step;
     ticks.push({
       px: unitToPx(value, unit, dpi),
-      label: String(parseFloat(value.toFixed(labelDecimals))),
+      label: formatValue(value, labelDecimals),
       major: true,
     });
     if (showMinor) {
@@ -179,6 +216,17 @@ export function buildRulerTicks(
         ticks.push({ px: unitToPx(minorValue, unit, dpi), label: '', major: false });
       }
     }
+  }
+
+  // Far-edge tick so the ruler ends exactly at width / height.
+  const lastMajorTick = ticks.filter((t) => t.major)[majorCount];
+  if (lastMajorTick && lengthPx - lastMajorTick.px > 1e-6) {
+    const endLabel = formatLength(lengthPx, unit, dpi);
+    const gapScreen = (lengthPx - lastMajorTick.px) * zoom;
+    const needed = (lastMajorTick.label.length + endLabel.length) * RULER_CHAR_PX + 10;
+    // The last major label reads rightwards, the edge label leftwards: drop the former if they'd touch.
+    if (gapScreen < needed && majorCount > 0) lastMajorTick.label = '';
+    ticks.push({ px: lengthPx, label: endLabel, major: true, edge: true });
   }
   return ticks;
 }

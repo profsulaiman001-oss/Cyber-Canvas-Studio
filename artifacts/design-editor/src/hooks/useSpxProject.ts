@@ -65,6 +65,7 @@ export function useSpxProject(params: UseSpxProjectParams) {
         author: getCreatorAuthor(),
       });
       const result = await saveSpxFile(bytes, sanitizeSpxName(projectName));
+      if (result.canceled) return; // Save dialog dismissed: no toast
       const share = result.share;
       toast({
         title: 'Project exported',

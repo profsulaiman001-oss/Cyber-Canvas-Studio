@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import type { FabricObject } from 'fabric';
-import { ChevronDown, ChevronLeft, Redo2, Share2, Undo2 } from 'lucide-react';
+import { ChevronDown, Redo2, Share2, Undo2 } from 'lucide-react';
 import type { CanvasController } from '@/hooks/useFabricCanvas';
 import { useEditor } from '@/store/editorStore';
 import { CsLogoMark } from '@/components/CyberStudioLogo';
@@ -158,28 +158,9 @@ export default function DesktopMenuBar({
       style={{ background: '#11141A', borderBottom: '1px solid rgba(0,245,255,0.1)' }}
       data-testid="desktop-menu-bar"
     >
-      {onGoHome ? (
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              variant="ghost"
-              className="mr-1 h-7 flex-shrink-0 gap-1 px-1.5 text-xs font-medium text-foreground/80 hover:text-foreground"
-              onClick={onGoHome}
-              aria-label="Back to Home"
-              data-testid="button-go-home"
-            >
-              <ChevronLeft size={15} />
-              <CsLogoMark size={18} />
-              <span>Home</span>
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>Save and return to Home</TooltipContent>
-        </Tooltip>
-      ) : (
-        <div className="mr-1 flex flex-shrink-0 items-center" aria-hidden="true">
-          <CsLogoMark size={20} />
-        </div>
-      )}
+      <div className="mr-1 flex flex-shrink-0 items-center px-1" aria-hidden="true">
+        <CsLogoMark size={20} />
+      </div>
 
       <Menubar className="h-8 flex-shrink-0 space-x-0 border-0 bg-transparent p-0 shadow-none">
         {/* ── File ── */}

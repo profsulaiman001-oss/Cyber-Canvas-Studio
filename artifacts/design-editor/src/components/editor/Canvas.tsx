@@ -5,6 +5,10 @@ import { TRANSPARENT_CHECKERBOARD_BACKGROUND } from '@/lib/canvasBackground';
 import { PAN_MARGIN, getPanMargin } from '@/lib/panGeometry';
 import { DEFAULT_DPI, buildRulerTicks, type CanvasUnit } from '@/lib/units';
 
+/** Ruler thickness (px): top ruler height / left ruler width. */
+const RULER_X_HEIGHT = 20;
+const RULER_Y_WIDTH = 32;
+
 /** Build an SVG path string from committed bezier nodes, in canvas-pixel coords */
 function buildSvgBezierPath(
   pts: PenPoint[], zoom: number, vpX: number, vpY: number,
@@ -168,6 +172,8 @@ export default function CanvasWorkspace({
   const surfaceHeight = canvasHeight * zoom;
   const marginX = getPanMargin(viewportSize.w, surfaceWidth);
   const marginY = getPanMargin(viewportSize.h, surfaceHeight);
+  const scrollWidth = surfaceWidth + 2 * marginX;
+  const scrollHeight = surfaceHeight + 2 * marginY;
   const showPenSvg = penActive && penPoints.length > 0;
   const gridColumnsResolved = gridColumnPositions.length === Math.max(0, gridColumns - 1)
     ? gridColumnPositions
@@ -455,6 +461,109 @@ export default function CanvasWorkspace({
           flexShrink: 0,
         }}
       >
+        {showRulers && (
+          <>
+            {/* Rulers live in the scroll area (not the artboard) so they span the
+                whole workspace: ticks are placed in the same scroll coordinates as
+                the artboard (margin + design px × zoom), which keeps 0 on the
+                artboard's top-left corner and the max on its right/bottom edge
+                through every zoom and pan. Zero-size sticky wrappers pin each
+                ruler to the viewport edge on the perpendicular axis only. */}
+            <div
+              aria-hidden="true"
+              data-testid="ruler-x"
+              data-unit={canvasUnit}
+              data-dpi={canvasDpi}
+              data-length-px={canvasWidth}
+              data-origin-px={marginX}
+              data-zoom={zoom}
+              className="pointer-events-none sticky top-0 z-30"
+              style={{ height: 0, width: scrollWidth }}
+            >
+              <div
+                className="absolute left-0 top-0 overflow-hidden border-b border-cyan-300/30 bg-[#0B0D12]/90"
+                style={{ height: RULER_X_HEIGHT, width: scrollWidth }}
+              >
+                <div
+                  className="absolute inset-y-0 border-x border-b-2 border-cyan-300/50 bg-cyan-300/10"
+                  data-testid="ruler-x-span"
+                  style={{ left: marginX, width: surfaceWidth, borderBottomColor: 'rgba(103,232,249,0.7)' }}
+                />
+                {buildRulerTicks(canvasWidth, zoom, canvasUnit, canvasDpi).map((tick) => (
+                  tick.major ? (
+                    <span
+                      key={`ruler-x-${tick.px}${tick.edge ? '-edge' : ''}`}
+                      className={`absolute top-0 h-full whitespace-nowrap text-[8px] leading-[14px] text-cyan-100/80 ${tick.edge ? 'border-r pr-1' : 'border-l pl-1'} border-cyan-300/50`}
+                      style={{ left: marginX + tick.px * zoom, transform: tick.edge ? 'translateX(-100%)' : undefined }}
+                    >
+                      {tick.label}
+                    </span>
+                  ) : (
+                    <span
+                      key={`ruler-x-${tick.px}`}
+                      className="absolute bottom-0 h-1.5 border-l border-cyan-300/30"
+                      style={{ left: marginX + tick.px * zoom }}
+                    />
+                  )
+                ))}
+              </div>
+            </div>
+            <div
+              aria-hidden="true"
+              data-testid="ruler-y"
+              data-unit={canvasUnit}
+              data-dpi={canvasDpi}
+              data-length-px={canvasHeight}
+              data-origin-px={marginY}
+              data-zoom={zoom}
+              className="pointer-events-none sticky left-0 z-30"
+              style={{ height: 0, width: 0 }}
+            >
+              <div
+                className="absolute left-0 top-0 overflow-hidden border-r border-cyan-300/30 bg-[#0B0D12]/90"
+                style={{ width: RULER_Y_WIDTH, height: scrollHeight }}
+              >
+                <div
+                  className="absolute inset-x-0 border-y border-r-2 border-cyan-300/50 bg-cyan-300/10"
+                  data-testid="ruler-y-span"
+                  style={{ top: marginY, height: surfaceHeight, borderRightColor: 'rgba(103,232,249,0.7)' }}
+                />
+                {buildRulerTicks(canvasHeight, zoom, canvasUnit, canvasDpi).map((tick) => (
+                  tick.major ? (
+                    <span
+                      key={`ruler-y-${tick.px}${tick.edge ? '-edge' : ''}`}
+                      className={`absolute left-0 w-full whitespace-nowrap text-[8px] leading-[10px] text-cyan-100/80 ${tick.edge ? 'border-b pb-px pl-1' : 'border-t pt-px pl-1'} border-cyan-300/50`}
+                      style={{ top: marginY + tick.px * zoom, transform: tick.edge ? 'translateY(-100%)' : undefined }}
+                    >
+                      {tick.label}
+                    </span>
+                  ) : (
+                    <span
+                      key={`ruler-y-${tick.px}`}
+                      className="absolute right-0 w-1.5 border-t border-cyan-300/30"
+                      style={{ top: marginY + tick.px * zoom }}
+                    />
+                  )
+                ))}
+              </div>
+            </div>
+            <div
+              aria-hidden="true"
+              data-testid="ruler-unit"
+              className="pointer-events-none sticky left-0 top-0 z-[31]"
+              style={{ height: 0, width: 0 }}
+            >
+              <div
+                className="absolute left-0 top-0 flex items-center justify-center border-b border-r border-cyan-300/30 bg-[#11141A] text-[8px] font-semibold uppercase text-cyan-300"
+                style={{ width: RULER_Y_WIDTH, height: RULER_X_HEIGHT }}
+                title={`${canvasUnit} @ ${canvasDpi} dpi`}
+              >
+                {canvasUnit}
+              </div>
+            </div>
+          </>
+        )}
+
         {/* The actual design canvas, centered inside the scroll area */}
         <div
           className="overflow-hidden shadow-2xl border border-neutral-800/40"
@@ -485,66 +594,6 @@ export default function CanvasWorkspace({
             data-testid="fabric-canvas"
             onContextMenu={onContextMenu}
           />
-
-          {showRulers && (
-            <>
-              <div
-                aria-hidden="true"
-                data-testid="ruler-x"
-                data-unit={canvasUnit}
-                className="pointer-events-none absolute inset-x-0 top-0 z-30 h-5 overflow-hidden border-b border-cyan-300/30 bg-[#11141A]/85"
-              >
-                {buildRulerTicks(canvasWidth, zoom, canvasUnit, canvasDpi).map((tick) => (
-                  tick.major ? (
-                    <span
-                      key={`ruler-x-${tick.px}`}
-                      className="absolute top-0 h-full whitespace-nowrap border-l border-cyan-300/40 pl-1 text-[8px] text-cyan-200/70"
-                      style={{ left: tick.px * zoom }}
-                    >
-                      {tick.label}
-                    </span>
-                  ) : (
-                    <span
-                      key={`ruler-x-${tick.px}`}
-                      className="absolute bottom-0 h-1.5 border-l border-cyan-300/25"
-                      style={{ left: tick.px * zoom }}
-                    />
-                  )
-                ))}
-              </div>
-              <div
-                aria-hidden="true"
-                data-testid="ruler-y"
-                data-unit={canvasUnit}
-                className="pointer-events-none absolute inset-y-0 left-0 z-30 w-7 overflow-hidden border-r border-cyan-300/30 bg-[#11141A]/85"
-              >
-                {buildRulerTicks(canvasHeight, zoom, canvasUnit, canvasDpi).map((tick) => (
-                  tick.major ? (
-                    <span
-                      key={`ruler-y-${tick.px}`}
-                      className="absolute left-0 w-full whitespace-nowrap border-t border-cyan-300/40 pl-1 text-[8px] text-cyan-200/70"
-                      style={{ top: tick.px * zoom }}
-                    >
-                      {tick.label}
-                    </span>
-                  ) : (
-                    <span
-                      key={`ruler-y-${tick.px}`}
-                      className="absolute right-0 w-1.5 border-t border-cyan-300/25"
-                      style={{ top: tick.px * zoom }}
-                    />
-                  )
-                ))}
-              </div>
-              <div
-                aria-hidden="true"
-                data-testid="ruler-unit"
-                className="pointer-events-none absolute left-0 top-0 z-[31] flex h-5 w-7 items-center justify-center border-b border-r border-cyan-300/30 bg-[#11141A] text-[8px] font-semibold uppercase text-cyan-300"
-              >
-                {canvasUnit}
-              </div>
-            </>
-          )}
 
           {eyedropperActive && eyedropperPoint && (
             <div

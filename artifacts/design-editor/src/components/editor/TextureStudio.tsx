@@ -37,6 +37,12 @@ export interface TextureStudioProps {
   onScaleCommit: () => void;
   onBlendChange: (mode: TextureBlendMode) => void;
   className?: string;
+  /**
+   * Desktop right dock only: the dock header already reads "Texture Studio", so the
+   * in-panel title becomes screen-reader-only and the header row keeps just the
+   * Remove action. Omitted on mobile / compact layouts, which are unchanged.
+   */
+  docked?: boolean;
 }
 
 const ACCENT = '#00F5FF';
@@ -101,13 +107,13 @@ export default function TextureStudio(props: TextureStudioProps) {
     >
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-4 pt-3">
         <div className="space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
+          <div className={`flex items-center gap-2 ${props.docked ? 'justify-end' : 'justify-between'}`}>
+            <div className={props.docked ? 'sr-only' : 'flex items-center gap-2'}>
               <Grip size={14} className="text-primary" aria-hidden="true" />
               <h2 id={titleId} className="text-xs font-semibold text-primary">Texture Studio</h2>
             </div>
             {disabled ? (
-              <span className="text-[10px] text-muted-foreground">Select an object to texture</span>
+              <span className={`text-[10px] text-muted-foreground ${props.docked ? 'mr-auto' : ''}`}>Select an object to texture</span>
             ) : (
               <button
                 type="button"

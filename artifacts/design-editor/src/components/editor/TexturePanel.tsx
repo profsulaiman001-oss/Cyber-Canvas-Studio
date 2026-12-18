@@ -2,6 +2,7 @@ import { useCallback, useRef, useState } from 'react';
 import type { FabricObject } from 'fabric';
 import type { CanvasController } from '@/hooks/useFabricCanvas';
 import { useEditor } from '@/store/editorStore';
+import { useIsDesktop } from '@/hooks/useIsDesktop';
 import {
   DEFAULT_TEXTURE_BLEND,
   DEFAULT_TEXTURE_SCALE,
@@ -33,6 +34,7 @@ function clamp(value: number, min: number, max: number): number {
  */
 export default function TexturePanel({ controller }: TexturePanelProps) {
   const { state } = useEditor();
+  const isDesktop = useIsDesktop();
   const panelRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [customTextures, setCustomTextures] = useState<CustomTextureEntry[]>([]);
@@ -167,6 +169,7 @@ export default function TexturePanel({ controller }: TexturePanelProps) {
   return (
     <div ref={panelRef}>
       <TextureQuickStrip
+        alwaysExpanded={isDesktop}
         hasSelection={targets.length > 0}
         textureKey={texture?.key ?? null}
         activeCustomSource={activeCustomSource}

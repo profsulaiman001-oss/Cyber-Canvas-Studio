@@ -3,7 +3,14 @@ import { ChevronDown, ChevronUp, Grip } from 'lucide-react';
 import { Slider } from '@/components/ui/slider';
 import TextureStudio, { type TextureStudioProps } from './TextureStudio';
 
-export type TextureQuickStripProps = TextureStudioProps;
+export type TextureQuickStripProps = Omit<TextureStudioProps, 'docked'> & {
+  /**
+   * Desktop right dock: show the full Texture Studio immediately (presets, upload,
+   * Blend Strength, Scale, Blend Mode) with no collapse chevron or compact pill.
+   * Leave unset on mobile / compact layouts, where the capsule + chevron is kept.
+   */
+  alwaysExpanded?: boolean;
+};
 
 /**
  * Texture quick-strip.
@@ -13,12 +20,26 @@ export type TextureQuickStripProps = TextureStudioProps;
  * flattens it into the dock, same border / surface / glow / padding):
  *   [texture pill] ── blend strength slider ── NN% ── [expand chevron]
  * The chevron opens the full Texture Studio directly above the capsule.
+ *
+ * With `alwaysExpanded` (desktop right dock) the capsule is skipped and the full
+ * studio is rendered straight away inside the same dock-flattened wrapper.
  */
-export default function TextureQuickStrip(props: TextureQuickStripProps) {
+export default function TextureQuickStrip({ alwaysExpanded = false, ...props }: TextureQuickStripProps) {
   const [expanded, setExpanded] = useState(false);
   const hasTexture = props.textureKey !== null;
   const disabled = !props.hasSelection || !hasTexture;
   const strength = Number.isFinite(props.strength) ? Math.max(0, Math.min(100, Math.round(props.strength))) : 0;
+
+  if (alwaysExpanded) {
+    return (
+      <div
+        className="dock-reset absolute bottom-full left-0 right-0 z-[9999] mx-auto mb-2 w-[min(720px,calc(100vw-20px))]"
+        data-testid="texture-quick-strip"
+      >
+        <TextureStudio {...props} docked />
+      </div>
+    );
+  }
 
   return (
     <div

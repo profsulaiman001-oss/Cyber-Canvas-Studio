@@ -1,5 +1,6 @@
 import { createContext, useContext, useReducer, ReactNode } from 'react';
 import type { BrushPreset } from '@/hooks/useFabricCanvas';
+import { DEFAULT_DPI, DEFAULT_UNIT, normalizeDpi, type CanvasUnit } from '@/lib/units';
 
 export type ActivePanel =
   | 'layers' | 'properties' | 'add' | 'export' | 'project'
@@ -83,6 +84,15 @@ export interface EditorState {
   /** Whether the Single / Multi selection quick-strip popover is showing. */
   selectionStripOpen: boolean;
   canvasSize: { width: number; height: number };
+  /** Display unit of the open document (layer geometry always stays in px). */
+  canvasUnit: CanvasUnit;
+  /** Resolution used to convert px <-> in / mm / cm for the open document. */
+  canvasDpi: number;
+  /**
+   * Desktop Canvas Size modal. Kept apart from `activePanel` so opening or
+   * closing the modal never changes what the right dock is showing.
+   */
+  canvasSizeOpen: boolean;
   projectName: string;
   customFonts: string[];
   recentFonts: string[];
@@ -130,6 +140,9 @@ type EditorAction =
   | { type: 'SET_SELECTION_MODE'; payload: SelectionMode }
   | { type: 'SET_SELECTION_STRIP'; payload: boolean }
   | { type: 'SET_CANVAS_SIZE'; payload: { width: number; height: number } }
+  | { type: 'SET_CANVAS_UNITS'; payload: { unit: CanvasUnit; dpi: number } }
+  | { type: 'OPEN_CANVAS_SIZE' }
+  | { type: 'CLOSE_CANVAS_SIZE' }
   | { type: 'SET_PROJECT_NAME'; payload: string }
   | { type: 'ADD_CUSTOM_FONT'; payload: string }
   | { type: 'REMOVE_CUSTOM_FONT'; payload: string }
@@ -193,6 +206,9 @@ const initialState: EditorState = {
   selectionMode: 'single',
   selectionStripOpen: false,
   canvasSize: { width: 1080, height: 1080 },
+  canvasUnit: DEFAULT_UNIT,
+  canvasDpi: DEFAULT_DPI,
+  canvasSizeOpen: false,
   projectName: 'Untitled Design',
   customFonts: [],
   recentFonts: loadRecentFonts(),
@@ -252,7 +268,7 @@ function reducer(state: EditorState, action: EditorAction): EditorState {
     case 'CLOSE_PANEL':
       return { ...state, activePanel: null };
     case 'DISMISS_OVERLAYS':
-      return { ...state, activePanel: null, activeTool: 'select', selectionStripOpen: false };
+      return { ...state, activePanel: null, activeTool: 'select', selectionStripOpen: false, canvasSizeOpen: false };
     case 'SET_SELECTED':
       return { ...state, selectedObjectIds: action.payload };
     case 'SET_SELECTION_MODE':
@@ -265,6 +281,16 @@ function reducer(state: EditorState, action: EditorAction): EditorState {
         : { ...state, selectionStripOpen: action.payload };
     case 'SET_CANVAS_SIZE':
       return { ...state, canvasSize: action.payload };
+    case 'SET_CANVAS_UNITS': {
+      const dpi = normalizeDpi(action.payload.dpi);
+      return state.canvasUnit === action.payload.unit && state.canvasDpi === dpi
+        ? state
+        : { ...state, canvasUnit: action.payload.unit, canvasDpi: dpi };
+    }
+    case 'OPEN_CANVAS_SIZE':
+      return state.canvasSizeOpen ? state : { ...state, canvasSizeOpen: true, selectionStripOpen: false };
+    case 'CLOSE_CANVAS_SIZE':
+      return state.canvasSizeOpen ? { ...state, canvasSizeOpen: false } : state;
     case 'SET_PROJECT_NAME':
       return { ...state, projectName: action.payload };
     case 'ADD_CUSTOM_FONT':

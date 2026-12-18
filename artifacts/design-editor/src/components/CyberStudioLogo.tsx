@@ -1,58 +1,32 @@
 /**
- * Spiexel brand mark — "The Node"
+ * Spiexel brand mark — the official Spiexel "S" app icon.
  *
- * A bezier anchor point: the fundamental unit of vector design.
- * A filled diamond (anchor node) flanked by circular control handles on
- * perpendicular arms — immediately recognizable to any vector designer,
- * geometric, and clean at every size.
- *
- * Inspired by the precise visual language of Figma, Autodesk, and Affinity.
+ * Renders the exact same asset used for the Electron window title bar /
+ * taskbar (build/icon.*), the favicon and the PWA icons: public/icon.png.
+ * BASE_URL is "/" (or BASE_PATH) on the web and "./" in Electron / Capacitor
+ * builds, so the file resolves offline in every target.
  */
+const ICON_URL = `${import.meta.env.BASE_URL}icon.png`;
 
-/** Scalable SVG mark — use at any size */
+/** Scalable icon — use at any size (same `size` contract as before) */
 export function CsLogoMark({
   size = 28,
-  color = '#00F5FF',
 }: {
   size?: number;
+  /** Kept for backwards compatibility; the official icon has fixed colors. */
   color?: string;
 }) {
   return (
-    <svg
+    <img
+      src={ICON_URL}
       width={size}
       height={size}
-      viewBox="0 0 32 32"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      aria-label="Spiexel"
-    >
-      {/* ── Left control arm ── */}
-      <line
-        x1="1" y1="16" x2="10" y2="16"
-        stroke={color} strokeWidth="1.4" strokeLinecap="round"
-        opacity="0.65"
-      />
-      {/* Left handle: open circle */}
-      <circle cx="1.5" cy="16" r="2.5" stroke={color} strokeWidth="1.4" fill="none" />
-
-      {/* ── Right control arm ── */}
-      <line
-        x1="22" y1="16" x2="30.5" y2="16"
-        stroke={color} strokeWidth="1.4" strokeLinecap="round"
-        opacity="0.65"
-      />
-      {/* Right handle: open circle */}
-      <circle cx="30.5" cy="16" r="2.5" stroke={color} strokeWidth="1.4" fill="none" />
-
-      {/* ── Center anchor node: solid diamond ── */}
-      {/* A 10×10 rect rotated 45° around its own center (16,16) */}
-      <rect
-        x="11" y="11" width="10" height="10"
-        fill={color}
-        rx="1.5"
-        transform="rotate(45 16 16)"
-      />
-    </svg>
+      alt="Spiexel"
+      draggable={false}
+      decoding="async"
+      className="shrink-0 rounded-sm object-contain select-none"
+      style={{ width: size, height: size, display: 'block' }}
+    />
   );
 }
 

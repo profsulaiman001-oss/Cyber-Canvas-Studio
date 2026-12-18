@@ -54,6 +54,7 @@ import type { ActivePanel } from '@/store/editorStore';
 import type { IText } from 'fabric';
 import type { CanvasTextProperties } from '@/types/canvas';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { formatSize } from '@/lib/units';
 
 interface DesktopSecondaryToolbarProps {
   controller: CanvasController;
@@ -595,8 +596,8 @@ export default function DesktopSecondaryToolbar({ controller, onFocusPanel, onCr
           <TextButton key={level} pressed={zoom === level} onClick={() => controller.setZoomLevel(level)} testId={`toolbar-zoom-${level}`}>{level}%</TextButton>
         ))}
         <Divider />
-        <TextButton onClick={() => dispatch({ type: 'TOGGLE_PANEL', payload: 'canvasSize' })} testId="toolbar-artboard-size">
-          {state.canvasSize.width} × {state.canvasSize.height} px
+        <TextButton onClick={() => dispatch({ type: 'OPEN_CANVAS_SIZE' })} testId="toolbar-artboard-size">
+          {formatSize(state.canvasSize.width, state.canvasSize.height, state.canvasUnit, state.canvasDpi)}
         </TextButton>
         <TextButton onClick={() => onFocusPanel('canvasBg')} testId="toolbar-background"><Palette size={13} />Background</TextButton>
         {state.activePanel === 'text' ? (

@@ -216,7 +216,7 @@ export default function DesktopMenuBar({
         <MenubarMenu>
           <MenubarTrigger className={MENU_TRIGGER_CLASS}>Image</MenubarTrigger>
           <MenubarContent className={MENU_CONTENT_CLASS}>
-            <Entry label="Canvas Size…" onSelect={() => dispatch({ type: 'TOGGLE_PANEL', payload: 'canvasSize' })} />
+            <Entry label="Canvas Size…" onSelect={() => dispatch({ type: 'OPEN_CANVAS_SIZE' })} />
             <Entry label="Canvas Background…" onSelect={openPanel('canvasBg')} />
             <MenubarSeparator />
             <Entry label="Crop…" onSelect={onCropImage} />

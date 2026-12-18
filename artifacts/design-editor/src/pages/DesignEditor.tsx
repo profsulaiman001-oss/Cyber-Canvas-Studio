@@ -44,6 +44,8 @@ import TexturePanel from '@/components/editor/TexturePanel';
 import TypographyPanel from '@/components/editor/TypographyPanel';
 import VectorsPanel from '@/components/editor/VectorsPanel';
 import VectorNodePanel from '@/components/editor/VectorNodePanel';
+import VectorStyleControls from '@/components/editor/VectorStyleControls';
+import { isEditableVectorPath } from '@/lib/vectorTarget';
 import CropModal from '@/components/editor/CropModal';
 import BrushPanel from '@/components/editor/BrushPanel';
 import KeyboardShortcutsDialog from '@/components/editor/KeyboardShortcutsDialog';
@@ -766,6 +768,11 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
   }, [dispatch]);
 
   const vectorEditActive = controller.isVectorEditActive;
+  // While the Vector Node Editor is open the Fabric selection is discarded, so
+  // style handlers (Style & Fill opacity, inline Fill / Stroke) target the path
+  // being edited instead.
+  const vectorEditObject = vectorEditActive ? controller.getVectorEditObject() : null;
+  const styleTarget = controller.selectedObject ?? vectorEditObject;
 
   const handleVectorEditStart = useCallback(() => {
     const obj = controller.selectedObject ?? controller.getCanvas()?.getActiveObject() ?? null;
@@ -1026,15 +1033,44 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
     dispatch({ type: 'TOGGLE_PANEL', payload: panel });
   }, [dispatch, dockOpen, handlePenCancel, penActive, state.activePanel]);
 
-  // Docked Vector Node panel → "Stroke" / "Fill": commit the node edit (selection
-  // returns to the path) and open the matching style panel, never toggling it shut.
-  const handleVectorOpenStyle = useCallback((requested: 'stroke' | 'properties') => {
-    // The Style panel is desktop-only; on mobile its Fill shortcut opens Colors.
-    const panel: DockTabId = requested === 'properties' && !isDesktop ? 'colorStudio' : requested;
-    handleVectorEditEnd();
+  /* ── Vector Node Editor re-entry + advanced style sub-views ──
+     `Edit Vector` (Vector Workshop) is derived from the selection, so closing
+     the dock or any panel never loses the editable target. */
+  const handleEditVector = useCallback(() => {
+    const target = controller.getVectorEditObject()
+      ?? controller.selectedObject
+      ?? controller.getCanvas()?.getActiveObject()
+      ?? null;
+    if (!isEditableVectorPath(target)) return;
+    if (penActive) handlePenCancel();
+    if (brushActive) handleBrushDone();
+    // Close the Vector Workshop so the Vector Node Editor leads the dock.
+    dispatch({ type: 'CLOSE_PANEL' });
+    setDockOpen(true);
+    if (controller.getVectorEditObject() !== target) controller.activateVectorEdit(target);
+  }, [brushActive, controller, dispatch, handleBrushDone, handlePenCancel, penActive]);
+
+  // Where the user came from when an advanced Fill / Stroke sub-view is open. The
+  // node-edit session stays alive underneath, so returning is always possible.
+  const [vectorReturn, setVectorReturn] = useState<'stroke' | 'properties' | null>(null);
+
+  const handleVectorAdvancedStyle = useCallback((panel: 'stroke' | 'properties') => {
+    if (!controller.isVectorEditActive) return;
+    setVectorReturn(panel);
+    setDockOpen(true);
     if (state.activePanel !== panel) openDockPanel(panel);
-    else setDockOpen(true);
-  }, [handleVectorEditEnd, isDesktop, openDockPanel, state.activePanel]);
+  }, [controller, openDockPanel, state.activePanel]);
+
+  const handleReturnToVectorEditor = useCallback(() => {
+    setVectorReturn(null);
+    dispatch({ type: 'CLOSE_PANEL' });
+    setDockOpen(true);
+  }, [dispatch]);
+
+  // The return target only lives while its sub-view is open over a live edit session.
+  useEffect(() => {
+    if (vectorReturn && (!vectorEditActive || state.activePanel !== vectorReturn)) setVectorReturn(null);
+  }, [vectorReturn, vectorEditActive, state.activePanel]);
 
   // Opens (never toggles shut) the Background Remover from the mobile Photo hub
   // or the desktop Image menu, leaving any canvas-owning tool first.
@@ -1185,7 +1221,7 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
   const radiusRestoreValueRef = useRef(8);
 
   useEffect(() => {
-    const obj = controller.selectedObject;
+    const obj = styleTarget;
     if (!obj) { setQuickFillOpacity(100); setQuickCornerRadius(0); return; }
     setQuickFillOpacity(Math.round(controller.getFillOpacity(obj) * 100));
     if (obj.type === 'rect') {
@@ -1206,11 +1242,12 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
   // Include activePanel so re-opening the radius tray always re-syncs the
   // max from live object dimensions (fixes the stale-max / two-step bug).
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [controller.selectedObject, radiusTarget, state.activePanel]);
+  }, [styleTarget, radiusTarget, state.activePanel]);
 
   const handleFillOpacityChange = useCallback((v: number) => {
     setQuickFillOpacity(v);
-    const obj = controller.selectedObject;
+    const obj = controller.selectedObject
+      ?? (controller.isVectorEditActive ? controller.getVectorEditObject() : null);
     if (!obj) return;
     const activeObjects = controller.getCanvas()?.getActiveObjects() ?? [];
     const selectionContainsImage = activeObjects.some((candidate) => {
@@ -1462,7 +1499,7 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
           {/* Vector Node Panel — replaces nudge/zoom trays when in vector edit mode */}
           {/* The panel root is a DockableTray, so it positions itself (floating on
               mobile, in-flow inside the right dock) like the 3D tray: no wrapper. */}
-          {vectorEditActive && (
+          {vectorEditActive && !(vectorReturn && state.activePanel === vectorReturn) && (
             <VectorNodePanel
               vectorAnchors={controller.vectorAnchors}
               selectedAnchorIdx={controller.selectedVectorAnchorIdx}
@@ -1479,7 +1516,13 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
               onSetNodeMirrored={controller.setSelectedVectorNodeMirrored}
               onReactivatePen={handleReactivatePen}
               onFinish={handleVectorEditEnd}
-              onOpenStyle={handleVectorOpenStyle}
+              styleSlot={(
+                <VectorStyleControls
+                  controller={controller}
+                  target={vectorEditObject}
+                  onAdvanced={handleVectorAdvancedStyle}
+                />
+              )}
             />
           )}
 
@@ -1564,7 +1607,10 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
             </div>
           )}
 
-          <StrokePanel controller={controller} />
+          <StrokePanel
+            controller={controller}
+            onReturnToVectorEditor={vectorReturn === 'stroke' && vectorEditActive ? handleReturnToVectorEditor : undefined}
+          />
     </>
   );
 
@@ -1705,7 +1751,7 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
           <DesktopRightDock
             open={dockOpen}
             onOpenChange={setDockOpen}
-            hasSelection={hasSelection}
+            hasSelection={hasSelection || vectorEditActive}
             selectedIsText={selectedIsText}
             vectorEditActive={vectorEditActive}
             penActive={penActive}
@@ -1827,6 +1873,7 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
         <LayersPanel controller={controller} />
         <PropertiesPanel
           controller={controller}
+          onReturnToVectorEditor={vectorReturn === 'properties' && vectorEditActive ? handleReturnToVectorEditor : undefined}
           appearance={{
             opacity: quickFillOpacity,
             onOpacityChange: handleFillOpacityChange,
@@ -1857,7 +1904,7 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
         />
         <TextPanel controller={controller} />
         <ShapeModifiersPanel controller={controller} />
-        <VectorsPanel controller={controller} onPenStart={handleVectorsPenStart} />
+        <VectorsPanel controller={controller} onPenStart={handleVectorsPenStart} onEditVector={handleEditVector} />
       </DockContext.Provider>
       <ExportDialog controller={controller} />
       <CanvasSizeDialog controller={controller} />

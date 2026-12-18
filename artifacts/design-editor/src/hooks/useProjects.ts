@@ -49,6 +49,23 @@ export async function setOpenTabsSession(session: OpenTabsSession): Promise<void
   await localforage.setItem(OPEN_TABS_KEY, session);
 }
 
+/**
+ * Forget which designs were open in the desktop tab bar. Only the open-tabs
+ * list is cleared — saved projects are never touched, so everything stays in
+ * Recents / "Open Projects…". Per-design canvas backgrounds can optionally be
+ * kept (they are keyed by project id and only used when that design reopens).
+ */
+export async function clearOpenTabsSession(options: { keepBackgrounds?: boolean } = {}): Promise<void> {
+  if (options.keepBackgrounds) {
+    const existing = await getOpenTabsSession();
+    if (existing && Object.keys(existing.backgrounds).length > 0) {
+      await setOpenTabsSession({ ids: [], activeId: null, ordinals: {}, backgrounds: existing.backgrounds });
+      return;
+    }
+  }
+  await localforage.removeItem(OPEN_TABS_KEY);
+}
+
 /** Serialized empty Fabric canvas — same shape the editor uses for "new". */
 export function blankCanvasJSON(background = '#ffffff'): object {
   return { version: '7.3.1', objects: [], background };

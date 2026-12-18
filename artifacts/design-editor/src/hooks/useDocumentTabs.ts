@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import type { CanvasController, CanvasHistoryState } from '@/hooks/useFabricCanvas';
 import {
+  clearOpenTabsSession,
   deleteProjectById,
   getOpenTabsSession,
-  listAllProjects,
   loadProjectById,
   setActiveProjectId,
   setOpenTabsSession,
@@ -12,6 +12,7 @@ import {
 import { useEditor, type CanvasBgConfig } from '@/store/editorStore';
 import { readBackgroundImageMeta, resolveCanvasBackground } from '@/lib/canvasBackground';
 import { createBlankProject } from '@/lib/projectLaunch';
+import { loadAppSettings } from '@/lib/appSettings';
 
 /** Name a design has until the user renames it. Tabs show "Design N" for it. */
 export const DEFAULT_DESIGN_NAME = 'Untitled Design';
@@ -58,6 +59,11 @@ interface UseDocumentTabsParams {
   saveCurrentProject: () => Promise<void>;
   /** Called after the last open tab is closed (e.g. return to Home). */
   onLastTabClosed?: () => void;
+  /**
+   * Called when the open design is discarded with its last tab (a pristine
+   * design that was deleted), so nothing re-saves or re-seeds a deleted project.
+   */
+  onActiveProjectDiscarded?: () => void;
 }
 
 function nextOrdinal(tabs: DocumentTab[]): number {
@@ -83,6 +89,7 @@ export function useDocumentTabs({
   setCurrentProjectId,
   saveCurrentProject,
   onLastTabClosed,
+  onActiveProjectDiscarded,
 }: UseDocumentTabsParams) {
   const { state, dispatch } = useEditor();
   const { saveProject } = useProjects();
@@ -100,6 +107,10 @@ export function useDocumentTabs({
   activeIdRef.current = activeId;
   const lastTabClosedRef = useRef(onLastTabClosed);
   lastTabClosedRef.current = onLastTabClosed;
+  const discardedRef = useRef(onActiveProjectDiscarded);
+  discardedRef.current = onActiveProjectDiscarded;
+  /** Set once the tab session has been ended (last tab closed / back to Home): nothing may re-seed or re-persist it. */
+  const sessionEndedRef = useRef(false);
 
   const runtimeRef = useRef(new Map<string, TabRuntime>());
   const backgroundsRef = useRef<Record<string, CanvasBgConfig>>({});
@@ -109,46 +120,35 @@ export function useDocumentTabs({
 
   /* ── session seeding ───────────────────────────────────────────── */
   const seed = useCallback(async () => {
-    if (seededRef.current) return;
+    if (seededRef.current || sessionEndedRef.current) return;
     if (seedingRef.current) return seedingRef.current;
     const run = (async () => {
       // A never-saved first design has no project yet: persist it so the tab has an id.
       if (!currentProjectIdRef.current) await saveCurrentProject();
       const activeProjectId = currentProjectIdRef.current;
-      if (!activeProjectId) return;
+      if (!activeProjectId || sessionEndedRef.current) return;
 
+      // Every editor launch starts with exactly ONE tab: the design that was just
+      // opened or created. The previously persisted tab list is never restored, so
+      // tabs from an earlier (closed) session cannot come back as ghosts. Other
+      // designs only join the bar when the user opens them (Open Projects…, .spx).
+      // Only the per-design background configs are read back: gradients cannot be
+      // rebuilt from the canvas JSON alone.
       let session = null;
-      let existing: Awaited<ReturnType<typeof listAllProjects>> = [];
       try { session = await getOpenTabsSession(); } catch { /* start fresh */ }
-      try { existing = await listAllProjects(); } catch { /* names fall back below */ }
-      const byId = new Map(existing.map((p) => [p.id, p]));
-
-      const ids = (session?.ids ?? []).filter((id, i, arr) => arr.indexOf(id) === i && byId.has(id));
-      if (!ids.includes(activeProjectId)) ids.push(activeProjectId);
-
-      const ordinals: Record<string, number> = { ...(session?.ordinals ?? {}) };
-      const built: DocumentTab[] = [];
-      for (const id of ids.slice(0, MAX_DOCUMENT_TABS)) {
-        const stored = ordinals[id];
-        const taken = new Set(built.map((t) => t.ordinal));
-        const ordinal = stored && !taken.has(stored) ? stored : nextOrdinal(built);
-        built.push({
-          id,
-          name: id === activeProjectId ? stateRef.current.projectName : (byId.get(id)?.name ?? DEFAULT_DESIGN_NAME),
-          ordinal,
-          dirty: false,
-        });
-      }
-      // The active design must always have a tab, even past the cap.
-      if (!built.some((t) => t.id === activeProjectId)) {
-        built.push({ id: activeProjectId, name: stateRef.current.projectName, ordinal: nextOrdinal(built), dirty: false });
-      }
 
       for (const [id, cfg] of Object.entries(session?.backgrounds ?? {})) {
         if (isBgConfig(cfg)) backgroundsRef.current[id] = cfg;
       }
       const activeBg = backgroundsRef.current[activeProjectId];
       if (activeBg) dispatch({ type: 'SET_CANVAS_BG', payload: activeBg });
+
+      const built: DocumentTab[] = [{
+        id: activeProjectId,
+        name: stateRef.current.projectName,
+        ordinal: 1,
+        dirty: false,
+      }];
 
       seededRef.current = true;
       setTabs(built);
@@ -159,7 +159,7 @@ export function useDocumentTabs({
   }, [currentProjectIdRef, dispatch, saveCurrentProject]);
 
   useEffect(() => {
-    if (!enabled || seededRef.current || !currentProjectId) return;
+    if (!enabled || seededRef.current || sessionEndedRef.current || !currentProjectId) return;
     void seed();
   }, [enabled, currentProjectId, seed]);
 
@@ -198,7 +198,7 @@ export function useDocumentTabs({
 
   /* ── persist the open-tab session offline ──────────────────────── */
   useEffect(() => {
-    if (!seededRef.current || !activeId) return;
+    if (!seededRef.current || !activeId || sessionEndedRef.current) return;
     const backgrounds: Record<string, CanvasBgConfig> = {};
     for (const tab of tabs) {
       const bg = tab.id === activeId
@@ -214,6 +214,29 @@ export function useDocumentTabs({
       backgrounds,
     }).catch(() => { /* session is a convenience; projects themselves are saved separately */ });
   }, [tabs, activeId, state.canvasBg]);
+
+  /** Write the open-tab list immediately (closing a tab must not wait for the next render). */
+  const writeSessionNow = useCallback((list: DocumentTab[], active: string | null) => {
+    if (sessionEndedRef.current || !active || list.length === 0) return;
+    void setOpenTabsSession({
+      ids: list.map((t) => t.id),
+      activeId: active,
+      ordinals: Object.fromEntries(list.map((t) => [t.id, t.ordinal])),
+      backgrounds: backgroundsRef.current,
+    }).catch(() => { /* session is a convenience; projects themselves are saved separately */ });
+  }, []);
+
+  /**
+   * End the tab session (last tab closed, or File ▸ Back to Home): forget the open-tab
+   * list in storage and block any later re-seed/persist. Saved projects are untouched.
+   */
+  const endSession = useCallback(async () => {
+    sessionEndedRef.current = true;
+    runtimeRef.current.clear();
+    try {
+      await clearOpenTabsSession({ keepBackgrounds: true });
+    } catch { /* the seed ignores a stale list anyway */ }
+  }, []);
 
   /* ── helpers ───────────────────────────────────────────────────── */
   /** Snapshot the live canvas (flushing pending history) and persist it if it changed. */
@@ -333,7 +356,10 @@ export function useDocumentTabs({
     runtimeRef.current.set(from, captured);
 
     const latest = stateRef.current;
-    const project = await createBlankProject(latest.canvasSize.width, latest.canvasSize.height);
+    // A "+" tab is a standalone design: it starts from the app's default canvas size,
+    // not from whatever size the design that was open happens to have.
+    const defaults = loadAppSettings();
+    const project = await createBlankProject(defaults.defaultWidth, defaults.defaultHeight);
     const ordinal = nextOrdinal(tabsRef.current);
     setTabs((current) => [...current, { id: project.id, name: project.name, ordinal, dirty: false }]);
     await applyDocument(project.id, {
@@ -402,14 +428,24 @@ export function useDocumentTabs({
       const captured = await captureActive();
       if (!captured) return;
       if (list.length === 1) {
-        // Last document closed: never leave the editor with no tab.
-        if (isPristine(captured)) await deleteProjectById(id).catch(() => undefined);
+        // Last document closed: end the session so these tabs can never come back.
+        const hasHome = Boolean(lastTabClosedRef.current);
+        if (isPristine(captured)) {
+          await deleteProjectById(id).catch(() => undefined);
+          // The discarded design must not be re-saved (and resurrected) while leaving.
+          discardedRef.current?.();
+        }
         runtimeRef.current.clear();
         backgroundsRef.current = {};
         setTabs([]);
         seededRef.current = false;
         setActiveId(null);
-        void setOpenTabsSession({ ids: [], activeId: null, ordinals: {}, backgrounds: {} }).catch(() => undefined);
+        if (hasHome) {
+          sessionEndedRef.current = true;
+          await clearOpenTabsSession().catch(() => undefined);
+        } else {
+          void setOpenTabsSession({ ids: [], activeId: null, ordinals: {}, backgrounds: {} }).catch(() => undefined);
+        }
         lastTabClosedRef.current?.();
         return;
       }
@@ -421,6 +457,7 @@ export function useDocumentTabs({
       }
       runtimeRef.current.delete(neighbour.id);
       setTabs((current) => current.filter((t) => t.id !== id));
+      writeSessionNow(list.filter((t) => t.id !== id), neighbour.id);
       if (isPristine(captured)) await deleteProjectById(id).catch(() => undefined);
       await applyDocument(neighbour.id, target);
       return;
@@ -440,7 +477,8 @@ export function useDocumentTabs({
     }
     runtimeRef.current.delete(id);
     setTabs((current) => current.filter((t) => t.id !== id));
-  }), [applyDocument, captureActive, loadStoredRuntime, saveProject, seed, withBusy]);
+    writeSessionNow(list.filter((t) => t.id !== id), activeIdRef.current);
+  }), [applyDocument, captureActive, loadStoredRuntime, saveProject, seed, withBusy, writeSessionNow]);
 
   /** Tabs to render. Before the session is seeded the single open design still shows as "Design N". */
   const visibleTabs = useMemo<DocumentTab[]>(() => {
@@ -457,6 +495,7 @@ export function useDocumentTabs({
     newTab,
     closeTab,
     openDocument,
+    endSession,
     enabled,
   };
 }

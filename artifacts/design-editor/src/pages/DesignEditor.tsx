@@ -1206,7 +1206,8 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
       dispatch({ type: 'SET_CANVAS_BG', payload: nextBackground });
       controller.setCanvasBackground(nextBackground);
     },
-    onCanvasDimensions: () => dispatch({ type: 'TOGGLE_PANEL', payload: 'canvasSize' }),
+    // Desktop opens Canvas Size as a modal that leaves the right dock untouched; mobile keeps its panel flow.
+    onCanvasDimensions: () => dispatch(isDesktop ? { type: 'OPEN_CANVAS_SIZE' } : { type: 'TOGGLE_PANEL', payload: 'canvasSize' }),
     onImportAsset: handleImportImages,
     onExportCanvas: () => dispatch({ type: 'TOGGLE_PANEL', payload: 'export' }),
     onCut: () => { controller.copySelected(); controller.deleteSelected(); },
@@ -1833,6 +1834,8 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
                   eyedropperActive={controller.eyedropperActive}
                   canvasWidth={state.canvasSize.width}
                   canvasHeight={state.canvasSize.height}
+                  canvasUnit={state.canvasUnit}
+                  canvasDpi={state.canvasDpi}
                   vectorAnchors={controller.vectorAnchors}
                   onVectorAnchorDragStart={controller.vectorAnchorDragStart}
                   onVectorAnchorDragMove={controller.vectorAnchorDragMove}

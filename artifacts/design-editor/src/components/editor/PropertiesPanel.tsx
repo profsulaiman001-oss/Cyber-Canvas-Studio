@@ -4,6 +4,7 @@ import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
 import {
+  ArrowLeft,
   Check,
   ChevronDown,
   Copy,
@@ -30,6 +31,7 @@ import { FabricObject } from 'fabric';
 import ColorPicker from './ColorPicker';
 import { ResponsiveDrawerWrapper } from './ResponsiveDrawerWrapper';
 import type { CornerRadiusTarget } from '@/lib/radiusUtils';
+import { readFillState, writeObjectProps } from '@/lib/objectStyle';
 
 /**
  * Desktop-only "Style Studio" (Style & Fill) panel, docked in the right dock.
@@ -57,6 +59,11 @@ export interface StyleAppearanceControls {
 interface PropertiesPanelProps {
   controller: CanvasController;
   appearance: StyleAppearanceControls;
+  /**
+   * Set when this panel was opened from the Vector Node Editor's advanced
+   * options: renders a button that returns to the node editor.
+   */
+  onReturnToVectorEditor?: () => void;
 }
 
 const CARD_BG = '#161B22';
@@ -91,7 +98,7 @@ function SectionTitle({ icon, children }: { icon: React.ReactNode; children: Rea
 }
 
 /** Label left, live cyan readout right, full-width slider underneath. */
-function StudioSlider({ label, labelNode, value, min, max, step = 1, unit = '', onChange, testId, disabled }: {
+export function StudioSlider({ label, labelNode, value, min, max, step = 1, unit = '', onChange, testId, disabled }: {
   label: string;
   labelNode?: React.ReactNode;
   value: number;
@@ -150,7 +157,7 @@ function NumField({ label, value, min, onChange, unit, testId }: {
   );
 }
 
-function ColorRow({ label, value, onChange, testId }: {
+export function ColorRow({ label, value, onChange, testId }: {
   label: string; value: string; onChange: (v: string) => void; testId: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -180,11 +187,14 @@ function ColorRow({ label, value, onChange, testId }: {
 const iconButton =
   'flex h-7 w-7 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-muted-foreground transition-colors hover:bg-white/10 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
-export default function PropertiesPanel({ controller, appearance }: PropertiesPanelProps) {
+export default function PropertiesPanel({ controller, appearance, onReturnToVectorEditor }: PropertiesPanelProps) {
   const { state, dispatch } = useEditor();
   const isDesktop = useIsDesktop();
   const isOpen = state.activePanel === 'properties';
-  const obj = controller.selectedObject;
+  // While the Vector Node Editor is open the Fabric selection is discarded;
+  // the edited path is the target then.
+  const obj = controller.selectedObject
+    ?? (controller.isVectorEditActive ? controller.getVectorEditObject() : null);
 
   const [objWidth, setObjWidth] = useState(100);
   const [objHeight, setObjHeight] = useState(100);
@@ -200,6 +210,9 @@ export default function PropertiesPanel({ controller, appearance }: PropertiesPa
   const [glowIntensity, setGlowIntensity] = useState(20);
 
   const fillImageRef = useRef<HTMLInputElement>(null);
+  // Latest fill values, so re-reading the object never has to re-run on every edit.
+  const fillSnapshotRef = useRef({ solid: fill, stop1: gradStop1, stop2: gradStop2 });
+  fillSnapshotRef.current = { solid: fill, stop1: gradStop1, stop2: gradStop2 };
 
   const isText = obj?.type === 'i-text' || obj?.type === 'text' || obj?.type === 'textbox';
   const isImage = obj?.type === 'image';
@@ -219,17 +232,11 @@ export default function PropertiesPanel({ controller, appearance }: PropertiesPa
     setObjHeight(Math.round(obj.getScaledHeight()));
     setRotation(Math.round(Number(obj.angle) || 0));
 
-    if (obj.fill && typeof obj.fill === 'object') {
-      const gf = obj.fill as { type?: string; colorStops?: { offset: number; color: string }[] };
-      if (gf.type === 'linear' || gf.type === 'radial') {
-        setFillMode(gf.type);
-        const stops = gf.colorStops ?? [];
-        if (stops.length >= 2) { setGradStop1(stops[0].color); setGradStop2(stops[stops.length - 1].color); }
-      } else { setFillMode('solid'); }
-    } else {
-      setFillMode('solid');
-      setFill(typeof o.fill === 'string' ? o.fill : '#00F5FF');
-    }
+    const fillState = readFillState(obj, fillSnapshotRef.current);
+    setFillMode(fillState.mode);
+    setFill(fillState.solid);
+    setGradStop1(fillState.stop1);
+    setGradStop2(fillState.stop2);
 
     const glow = (o as Record<string, unknown>)._glow as { enabled?: boolean; color?: string; intensity?: number } | undefined;
     if (glow?.enabled) {
@@ -245,14 +252,7 @@ export default function PropertiesPanel({ controller, appearance }: PropertiesPa
 
   const apply = useCallback((props: Record<string, unknown>) => {
     if (!obj) return;
-    obj.set(props);
-    obj.dirty = true;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (obj as any).setDirty?.(true);
-    const canvas = controller.getCanvas();
-    canvas?.renderAll();
-    canvas?.requestRenderAll();
-    controller.commitChange();
+    writeObjectProps(controller, obj, props);
   }, [obj, controller]);
 
   const applyWidth = useCallback((v: number) => {
@@ -315,6 +315,17 @@ export default function PropertiesPanel({ controller, appearance }: PropertiesPa
                 <SlidersHorizontal size={14} className="text-primary" aria-hidden="true" />
                 <h2 className="text-xs font-semibold text-primary">Style Studio</h2>
               </div>
+              {onReturnToVectorEditor && (
+                <button
+                  type="button"
+                  onClick={onReturnToVectorEditor}
+                  className="flex h-7 min-w-0 items-center gap-1 rounded-lg border border-primary/40 bg-primary/10 px-2 text-[10px] font-medium text-primary transition-colors hover:bg-primary/20"
+                  data-testid="style-return-vector"
+                >
+                  <ArrowLeft size={12} className="shrink-0" />
+                  <span className="truncate">Vector Node Editor</span>
+                </button>
+              )}
               <div className="flex flex-shrink-0 items-center gap-1.5">
                 <button type="button" className={iconButton} onClick={() => controller.duplicateSelected()} aria-label="Duplicate layer" title="Duplicate" data-testid="button-duplicate">
                   <Copy size={13} />

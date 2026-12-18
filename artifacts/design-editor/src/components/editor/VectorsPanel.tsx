@@ -2,17 +2,20 @@ import { useState } from 'react';
 import { Sheet, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { useEditor } from '@/store/editorStore';
 import { CanvasController } from '@/hooks/useFabricCanvas';
-import { PenTool, Minus, Spline, GitBranch, Scissors, Unlink } from 'lucide-react';
+import { PenTool, Minus, Spline, GitBranch, Scissors, Unlink, Crosshair } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { ResponsiveDrawerWrapper } from './ResponsiveDrawerWrapper';
+import { isEditableVectorPath } from '@/lib/vectorTarget';
 
 interface VectorsPanelProps {
   controller: CanvasController;
   onPenStart: () => void;
+  /** Opens / focuses the Vector Node Editor for the editable path and enters node-edit mode. */
+  onEditVector: () => void;
 }
 
 function ToolCard({
-  icon, label, onClick, active = false, disabled = false, accent = '#00F5FF',
+  icon, label, onClick, active = false, disabled = false, accent = '#00F5FF', testId,
 }: {
   icon: React.ReactNode;
   label: string;
@@ -20,9 +23,11 @@ function ToolCard({
   active?: boolean;
   disabled?: boolean;
   accent?: string;
+  testId?: string;
 }) {
   return (
     <button
+      data-testid={testId}
       onClick={disabled ? undefined : onClick}
       disabled={disabled}
       className="flex min-w-0 w-full flex-col gap-1.5 p-3 rounded-xl border transition-all active:scale-95 disabled:opacity-30 text-left"
@@ -39,13 +44,22 @@ function ToolCard({
   );
 }
 
-export default function VectorsPanel({ controller, onPenStart }: VectorsPanelProps) {
+export default function VectorsPanel({ controller, onPenStart, onEditVector }: VectorsPanelProps) {
   const { state, dispatch } = useEditor();
   const { toast } = useToast();
   const isOpen = state.activePanel === 'vectors';
   const isPenActive = state.activeTool === 'pen';
   const hasSelection = state.selectedObjectIds.length > 0;
   const multiSelection = state.selectedObjectIds.length >= 2;
+
+  // `Edit Vector` is derived from the selection (or the path already being
+  // edited), never from dock / panel state: dismissing the dock or this panel
+  // cannot lose the target, and it stays reachable for as long as the path
+  // remains selected. Hidden entirely when nothing editable is selected.
+  const editingPath = controller.isVectorEditActive ? controller.getVectorEditObject() : null;
+  const selectedPath = state.selectedObjectIds.length <= 1 ? controller.selectedObject : null;
+  const canEditVector = isEditableVectorPath(editingPath) || isEditableVectorPath(selectedPath);
+  const isEditingVector = !!editingPath;
 
   const [maskMode, setMaskMode] = useState<'apply' | 'release' | null>(null);
 
@@ -142,6 +156,16 @@ export default function VectorsPanel({ controller, onPenStart }: VectorsPanelPro
                 onClick={addSpline}
                 accent="#00F5FF"
               />
+              {canEditVector && (
+                <ToolCard
+                  icon={<Crosshair size={18} />}
+                  label="Edit Vector"
+                  onClick={onEditVector}
+                  active={isEditingVector}
+                  accent="#00F5FF"
+                  testId="vectors-edit-vector"
+                />
+              )}
             </div>
           </div>
 

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
   ArrowDown,
   ArrowLeft,
@@ -12,8 +12,6 @@ import {
   Crosshair,
   Minus,
   Move,
-  PaintBucket,
-  PenLine,
   PenTool,
   Plus,
   Spline,
@@ -60,8 +58,12 @@ interface VectorNodePanelProps {
   onReactivatePen: () => void;
   /** Docked layout only: finish node editing and return to the normal selection. */
   onFinish?: () => void;
-  /** Docked layout only: finish node editing, then open the Stroke or Style & Fill panel. */
-  onOpenStyle?: (panel: 'stroke' | 'properties') => void;
+  /**
+   * Docked layout only: Fill and Stroke controls rendered inside the editor
+   * (wired by the host to the existing Style & Fill / Stroke handlers), so
+   * styling never ends the node-edit session.
+   */
+  styleSlot?: ReactNode;
 }
 
 /** Mobile / floating tray position: identical to the 3D and Zoom trays. */
@@ -118,7 +120,7 @@ export default function VectorNodePanel({
   onSetNodeMirrored,
   onReactivatePen,
   onFinish,
-  onOpenStyle,
+  styleSlot,
 }: VectorNodePanelProps) {
   const [activeParameter, setActiveParameter] = useState<VectorParameter>('point');
   const [expandedLocal, setExpanded] = useState(false);
@@ -386,41 +388,19 @@ export default function VectorNodePanel({
               </div>
             </div>
 
-            {(onOpenStyle || onFinish) && (
-              <div className="space-y-2 border-t border-border pt-3">
-                {onOpenStyle && (
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => onOpenStyle('stroke')}
-                      className={`${DOCK_BTN} ${DOCK_BTN_IDLE}`}
-                      data-testid="vector-open-stroke"
-                      title="Finish node editing and open Stroke"
-                    >
-                      <PenLine size={13} className="shrink-0" /> Stroke
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onOpenStyle('properties')}
-                      className={`${DOCK_BTN} ${DOCK_BTN_IDLE}`}
-                      data-testid="vector-open-fill"
-                      title="Finish node editing and open Style & Fill"
-                    >
-                      <PaintBucket size={13} className="shrink-0" /> Fill
-                    </button>
-                  </div>
-                )}
-                {onFinish && (
-                  <button
-                    type="button"
-                    onClick={onFinish}
-                    className="flex h-9 w-full min-w-0 items-center justify-center gap-1.5 rounded-lg border px-2 text-[11px] font-medium transition-colors hover:bg-primary/20"
-                    style={{ borderColor: 'rgba(0,245,255,0.4)', background: 'rgba(0,245,255,0.1)', color: '#00F5FF' }}
-                    data-testid="vector-finish"
-                  >
-                    <Check size={14} className="shrink-0" /> Finish editing
-                  </button>
-                )}
+            {styleSlot}
+
+            {onFinish && (
+              <div className="border-t border-border pt-3">
+                <button
+                  type="button"
+                  onClick={onFinish}
+                  className="flex h-9 w-full min-w-0 items-center justify-center gap-1.5 rounded-lg border px-2 text-[11px] font-medium transition-colors hover:bg-primary/20"
+                  style={{ borderColor: 'rgba(0,245,255,0.4)', background: 'rgba(0,245,255,0.1)', color: '#00F5FF' }}
+                  data-testid="vector-finish"
+                >
+                  <Check size={14} className="shrink-0" /> Finish editing
+                </button>
               </div>
             )}
           </div>

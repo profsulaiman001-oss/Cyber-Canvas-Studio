@@ -5,7 +5,7 @@ import { Label } from '@/components/ui/label';
 import { useEditor } from '@/store/editorStore';
 import { CanvasController, extractColorAlpha, withAlpha } from '@/hooks/useFabricCanvas';
 import { FabricObject } from 'fabric';
-import { ChevronDown, ChevronUp, PenLine } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ChevronUp, PenLine } from 'lucide-react';
 import ColorPicker from './ColorPicker';
 import { usePanelOutsideDismissal } from './usePanelOutsideDismissal';
 import {
@@ -19,8 +19,16 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { useDock } from '@/components/layout/DockContext';
 import DockableTray from '@/components/layout/DockableTray';
+import { colorToHex, writeStrokeStyle } from '@/lib/objectStyle';
 
-interface StrokePanelProps { controller: CanvasController }
+interface StrokePanelProps {
+  controller: CanvasController;
+  /**
+   * Set when this panel was opened from the Vector Node Editor's advanced
+   * options: renders a button that returns to the node editor.
+   */
+  onReturnToVectorEditor?: () => void;
+}
 
 function SliderRow({ label, value, min, max, step = 1, onChange, unit = '', decimals = 0, disabled = false }: {
   label: string; value: number; min: number; max: number; step?: number;
@@ -90,34 +98,14 @@ function extractGap(da: number[] | null | undefined): number {
   return da[1] ?? 8;
 }
 
-function colorToHex(cssColor: string): string {
-  const value = cssColor.trim();
-  const hexMatch = value.match(/^#([0-9a-f]{3,8})$/i);
-  if (hexMatch) {
-    const raw = hexMatch[1];
-    const rgbPart = raw.length === 4 || raw.length === 8 ? raw.slice(0, raw.length === 4 ? 3 : 6) : raw;
-    const expanded = rgbPart.length === 3
-      ? rgbPart.split('').map((channel) => channel + channel).join('')
-      : rgbPart;
-    return `#${expanded.slice(0, 6).toLowerCase()}`;
-  }
-
-  const rgbMatch = value.match(/^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)/i);
-  if (rgbMatch) {
-    const channels = rgbMatch.slice(1, 4).map((channel) => (
-      Math.max(0, Math.min(255, Math.round(Number(channel))))
-    ));
-    return `#${channels.map((channel) => channel.toString(16).padStart(2, '0')).join('')}`;
-  }
-
-  return '#000000';
-}
-
-export default function StrokePanel({ controller }: StrokePanelProps) {
+export default function StrokePanel({ controller, onReturnToVectorEditor }: StrokePanelProps) {
   const { state } = useEditor();
   const isOpen = state.activePanel === 'stroke';
   const panelRef = useRef<HTMLDivElement>(null);
-  const obj = controller.selectedObject;
+  // While the Vector Node Editor is open the Fabric selection is discarded;
+  // the edited path is the target then.
+  const obj = controller.selectedObject
+    ?? (controller.isVectorEditActive ? controller.getVectorEditObject() : null);
   usePanelOutsideDismissal({
     active: isOpen && !!obj,
     panelRef,
@@ -184,18 +172,13 @@ export default function StrokePanel({ controller }: StrokePanelProps) {
     if (!obj) return;
     const dashArr = en ? buildDashArray(preset, gap) : null;
     const finalStroke = en ? buildStrokeColor(c, opacityPct) : undefined;
-    obj.set({
+    writeStrokeStyle(controller, obj, {
       stroke: finalStroke,
       strokeWidth: en ? w : 0,
       strokeDashArray: dashArr,
       strokeLineCap: cap,
       strokeLineJoin: join,
     });
-    obj.setCoords();
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (obj as any).setDirty?.(true);
-    controller.getCanvas()?.requestRenderAll();
-    controller.commitChange();
   }, [obj, controller, lineCap, lineJoin]);
 
   const isDashed = dashPreset !== 'solid';
@@ -347,9 +330,22 @@ export default function StrokePanel({ controller }: StrokePanelProps) {
           className="space-y-4 px-4 pb-4 pt-3"
           style={{ paddingBottom: 'max(16px, env(safe-area-inset-bottom))' }}
         >
-          <div className="flex items-center gap-2">
-            <PenLine size={14} className="text-primary" />
-            <span className="text-xs font-semibold text-primary">Stroke Studio</span>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <PenLine size={14} className="text-primary" />
+              <span className="text-xs font-semibold text-primary">Stroke Studio</span>
+            </div>
+            {onReturnToVectorEditor && (
+              <button
+                type="button"
+                onClick={onReturnToVectorEditor}
+                className="flex h-7 min-w-0 items-center gap-1 rounded-lg border border-primary/40 bg-primary/10 px-2 text-[10px] font-medium text-primary transition-colors hover:bg-primary/20"
+                data-testid="stroke-return-vector"
+              >
+                <ArrowLeft size={12} className="shrink-0" />
+                <span className="truncate">Vector Node Editor</span>
+              </button>
+            )}
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">

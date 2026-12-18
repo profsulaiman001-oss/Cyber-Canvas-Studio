@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useIncomingFiles } from '@/hooks/useIncomingFiles';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { Toaster } from '@/components/ui/toaster';
@@ -6,7 +6,7 @@ import DesignEditor from '@/pages/DesignEditor';
 import HomeScreen, { type HomeTab, type OpenProjectOptions } from '@/pages/HomeScreen';
 import { EditorProvider, useEditor, type CanvasBgConfig } from '@/store/editorStore';
 import { readBackgroundImageMeta, resolveCanvasBackground } from '@/lib/canvasBackground';
-import { setActiveProjectId, type Project } from '@/hooks/useProjects';
+import { clearOpenTabsSession, setActiveProjectId, type Project } from '@/hooks/useProjects';
 
 type View = 'home' | 'editor';
 
@@ -67,6 +67,12 @@ function AppShell() {
     // DesignEditor restores this project from storage when it mounts.
     return setActiveProjectId(project.id).finally(() => setView('editor'));
   }, [dispatch]);
+
+  // App launch always starts on Home: drop any open-tab list left by a previous session
+  // (saved projects are untouched and remain in Recents / Open Projects…).
+  useEffect(() => {
+    void clearOpenTabsSession({ keepBackgrounds: true }).catch(() => undefined);
+  }, []);
 
   const exitToHome = useCallback(() => {
     setHomeTab('home');

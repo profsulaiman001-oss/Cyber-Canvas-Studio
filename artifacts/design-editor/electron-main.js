@@ -31,6 +31,18 @@ function ensureProjectsDir() {
   return dir;
 }
 
+/** basename + character filter: the renderer can never pick a path outside the folder. */
+function safeProjectBaseName(requestedName) {
+  return (
+    path
+      .basename(String(requestedName))
+      .replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_')
+      .replace(/\.spx$/i, '')
+      .replace(/^[.\s]+|[.\s]+$/g, '')
+      .slice(0, 90) || 'spiexel-project'
+  );
+}
+
 /* ── Opening .spx files from the OS (double-click, "Open with", command line) ── */
 let mainWindow = null;
 /** Paths waiting for the renderer. Only the main process ever adds to this. */
@@ -96,6 +108,29 @@ function registerProjectHandlers() {
       }
     }
     throw new Error('Too many projects with this name');
+  });
+
+  // Export Project: OS "Save As" dialog, starting in Documents/Spiexel.
+  ipcMain.handle('spx:save-as', async (event, requestedName, bytes) => {
+    if (!(bytes instanceof Uint8Array)) throw new Error('Invalid project data');
+    const dir = ensureProjectsDir();
+    const options = {
+      title: 'Export Spiexel Project',
+      defaultPath: path.join(dir, `${safeProjectBaseName(requestedName)}.spx`),
+      buttonLabel: 'Export',
+      filters: [{ name: 'Spiexel Project', extensions: ['spx'] }],
+      // createDirectory: "New Folder" on macOS. Windows and Linux dialogs always offer it.
+      // showOverwriteConfirmation: asks before replacing a file on Linux.
+      properties: ['createDirectory', 'showOverwriteConfirmation'],
+    };
+    const owner = BrowserWindow.fromWebContents(event.sender);
+    const result = owner ? await dialog.showSaveDialog(owner, options) : await dialog.showSaveDialog(options);
+    if (result.canceled || !result.filePath) return { canceled: true };
+
+    const target = /\.spx$/i.test(result.filePath) ? result.filePath : `${result.filePath}.spx`;
+    await fs.promises.mkdir(path.dirname(target), { recursive: true });
+    await fs.promises.writeFile(target, bytes); // the user confirmed this exact path
+    return { canceled: false, path: target, fileName: path.basename(target) };
   });
 
   ipcMain.handle('spx:open', async (event) => {

@@ -133,7 +133,7 @@ function GridControls({ tool }: { tool: PerspectiveTool }) {
 }
 
 function ResetButton({ tool }: { tool: PerspectiveTool }) {
-  const dirty = !!tool.ui?.dirty;
+  const dirty = !!tool.ui?.canReset;
   const busy = !!tool.ui?.busy;
   return (
       <button

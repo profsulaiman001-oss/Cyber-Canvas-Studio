@@ -1,4 +1,4 @@
-import { FabricObject, util } from 'fabric';
+import { FabricImage, FabricObject, util } from 'fabric';
 
 /**
  * Contact / Floor Shadow and Cast Perspective Shadow.
@@ -19,7 +19,10 @@ import { FabricObject, util } from 'fabric';
 export interface ContactShadowConfig {
   enabled: boolean;
   color: string;
-  /** Hover height in px. 0 = resting on the floor. */
+  /**
+   * Hover height in px (-150..150). 0 = resting on the layer's visible base,
+   * positive = floating above the floor, negative = tucked up under the object.
+   */
   elevation: number;
   /** Ellipse width relative to the layer width, percent (30-160). */
   widthScale: number;
@@ -89,7 +92,7 @@ export function normalizeContactShadow(raw: unknown): ContactShadowConfig | null
   return {
     enabled: r.enabled !== false && opacity > 0,
     color: typeof r.color === 'string' ? r.color : d.color,
-    elevation: clamp(num(r.elevation, d.elevation), 0, 150),
+    elevation: clamp(num(r.elevation, d.elevation), -150, 150),
     widthScale: clamp(num(r.widthScale, d.widthScale), 30, 160),
     depth: clamp(num(r.depth, d.depth), 10, 100),
     core: clamp(num(r.core, d.core), 0, 100),
@@ -176,6 +179,212 @@ function parentPlaneBounds(obj: FabricObject): Bounds | null {
   return { minX, maxX, minY, maxY };
 }
 
+/* ───────────────── Visible (non-transparent) bounds of image layers ───────────────── */
+
+/** Alpha above this counts as a visible pixel. */
+const VISIBLE_ALPHA_THRESHOLD = 15;
+/** The alpha scan runs on a copy no larger than this (longest side, px). */
+const VISIBLE_SCAN_MAX = 256;
+/** While an in-place edit keeps marking the layer dirty, rescan at most this often. */
+const VISIBLE_RESCAN_MS = 150;
+
+/** Visible rectangle as fractions (0..1) of the image's drawn (cropped) area. */
+interface VisibleFractions {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+interface VisibleBoundsEntry {
+  key: string;
+  /** null = no usable transparency (solid image) or the scan failed. */
+  fractions: VisibleFractions | null;
+  scannedAt: number;
+  /** An edit arrived while throttled; rescan on the next paint. */
+  stale: boolean;
+}
+
+const visibleBoundsCache = new WeakMap<FabricObject, VisibleBoundsEntry>();
+
+/** Drops the cached visible bounds of a layer so the next paint rescans its alpha. */
+export function invalidateVisibleBounds(obj: FabricObject) {
+  visibleBoundsCache.delete(obj);
+}
+
+function isImageLayer(obj: FabricObject): boolean {
+  const type = typeof obj.type === 'string' ? obj.type.toLowerCase() : '';
+  return type === 'image' && typeof (obj as unknown as { getElement?: unknown }).getElement === 'function';
+}
+
+function visibleBoundsKey(obj: FabricObject, element: object): string {
+  const o = obj as FabricObject & Record<string, unknown>;
+  const el = element as { width?: number; height?: number; naturalWidth?: number; naturalHeight?: number };
+  return [
+    elementId(element),
+    el.naturalWidth ?? el.width ?? 0,
+    el.naturalHeight ?? el.height ?? 0,
+    o.cropX ?? 0,
+    o.cropY ?? 0,
+    obj.width,
+    obj.height,
+  ].join('|');
+}
+
+/**
+ * Scans the alpha channel of the image's drawn area on a small (<= 256 px)
+ * offscreen copy. Returns null when the whole image is visible (nothing to
+ * anchor to), nothing is visible, or the pixels cannot be read (tainted / CORS).
+ */
+function scanVisibleFractions(obj: FabricObject, element: unknown): VisibleFractions | null {
+  try {
+    const el = element as CanvasImageSource & {
+      width?: number;
+      height?: number;
+      naturalWidth?: number;
+      naturalHeight?: number;
+      videoWidth?: number;
+    };
+    const srcW = el.naturalWidth || el.videoWidth || el.width || 0;
+    const srcH = el.naturalHeight || el.height || 0;
+    if (!srcW || !srcH) return null;
+    const o = obj as FabricObject & { cropX?: number; cropY?: number };
+    const sx = clamp(Math.round(o.cropX ?? 0), 0, srcW - 1);
+    const sy = clamp(Math.round(o.cropY ?? 0), 0, srcH - 1);
+    const sw = clamp(Math.round(obj.width || srcW), 1, srcW - sx);
+    const sh = clamp(Math.round(obj.height || srcH), 1, srcH - sy);
+    const scale = Math.min(1, VISIBLE_SCAN_MAX / Math.max(sw, sh));
+    const cw = Math.max(1, Math.round(sw * scale));
+    const ch = Math.max(1, Math.round(sh * scale));
+    const canvas = util.createCanvasElement();
+    canvas.width = cw;
+    canvas.height = ch;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return null;
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(el, sx, sy, sw, sh, 0, 0, cw, ch);
+    const data = ctx.getImageData(0, 0, cw, ch).data;
+    let minX = cw;
+    let maxX = -1;
+    let minY = ch;
+    let maxY = -1;
+    for (let y = 0; y < ch; y += 1) {
+      const row = y * cw * 4;
+      for (let x = 0; x < cw; x += 1) {
+        if (data[row + x * 4 + 3] > VISIBLE_ALPHA_THRESHOLD) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+    if (maxX < 0 || maxY < 0) return null; // fully transparent: keep the layer box
+    const fractions: VisibleFractions = {
+      left: minX / cw,
+      right: (maxX + 1) / cw,
+      top: minY / ch,
+      bottom: (maxY + 1) / ch,
+    };
+    // Solid rectangle (no transparent padding): the layer box is already exact.
+    const epsX = 1 / cw;
+    const epsY = 1 / ch;
+    if (fractions.left <= epsX && fractions.right >= 1 - epsX && fractions.top <= epsY && fractions.bottom >= 1 - epsY) {
+      return null;
+    }
+    return fractions;
+  } catch {
+    return null;
+  }
+}
+
+function getVisibleFractions(obj: FabricObject): VisibleFractions | null {
+  const element = (obj as unknown as { getElement: () => unknown }).getElement();
+  if (!element || typeof element !== 'object') return null;
+  const loaded = (element as { complete?: boolean }).complete;
+  if (loaded === false) return null; // still decoding: keep the box, do not cache
+  const key = visibleBoundsKey(obj, element);
+  const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  const cached = visibleBoundsCache.get(obj);
+  if (cached && cached.key === key) {
+    // In-place pixel edits (Color Eraser / Blur Brush sessions) mark the layer
+    // dirty without swapping the element. Rescan those, throttled.
+    const edited = obj.dirty === true || cached.stale;
+    if (!edited) return cached.fractions;
+    if (now - cached.scannedAt < VISIBLE_RESCAN_MS) {
+      if (!cached.stale) {
+        cached.stale = true;
+        const canvas = obj.canvas;
+        if (canvas && typeof setTimeout === 'function') {
+          setTimeout(() => canvas.requestRenderAll(), VISIBLE_RESCAN_MS);
+        }
+      }
+      return cached.fractions;
+    }
+  }
+  const entry: VisibleBoundsEntry = {
+    key,
+    fractions: scanVisibleFractions(obj, element),
+    scannedAt: now,
+    stale: false,
+  };
+  visibleBoundsCache.set(obj, entry);
+  return entry.fractions;
+}
+
+/**
+ * Bounds the Contact Shadow anchors to, in the parent plane. Image layers with
+ * transparent padding use their tight visible rectangle; shapes, text, solid
+ * images and failed scans use the normal geometric bounds `fallback`.
+ */
+function contactAnchorBounds(obj: FabricObject, fallback: Bounds): Bounds {
+  if (!isImageLayer(obj)) return fallback;
+  const f = getVisibleFractions(obj);
+  if (!f) return fallback;
+  const w = obj.width ?? 0;
+  const h = obj.height ?? 0;
+  if (w <= 0 || h <= 0) return fallback;
+  const m = obj.calcTransformMatrix(true) as Matrix;
+  const x0 = -w / 2 + f.left * w;
+  const x1 = -w / 2 + f.right * w;
+  const y0 = -h / 2 + f.top * h;
+  const y1 = -h / 2 + f.bottom * h;
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const [x, y] of [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]) {
+    const px = m[0] * x + m[2] * y + m[4];
+    const py = m[1] * x + m[3] * y + m[5];
+    if (px < minX) minX = px;
+    if (px > maxX) maxX = px;
+    if (py < minY) minY = py;
+    if (py > maxY) maxY = py;
+  }
+  if (!Number.isFinite(minX + maxX + minY + maxY)) return fallback;
+  return { minX, maxX, minY, maxY };
+}
+
+/** Edits that replace or re-filter the pixels must drop the cached visible bounds. */
+let imagePatched = false;
+function patchImageInvalidation() {
+  if (imagePatched) return;
+  imagePatched = true;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const proto = FabricImage.prototype as any;
+  for (const name of ['setElement', 'applyFilters']) {
+    const original = proto[name] as ((...args: unknown[]) => unknown) | undefined;
+    if (typeof original !== 'function') continue;
+    proto[name] = function (this: FabricObject, ...args: unknown[]) {
+      invalidateVisibleBounds(this);
+      const result = original.apply(this, args);
+      invalidateVisibleBounds(this);
+      return result;
+    };
+  }
+}
+patchImageInvalidation();
+
 /* ───────────────────────── Contact / floor shadow ───────────────────────── */
 
 function paintSoftEllipse(
@@ -220,6 +429,8 @@ function drawContactShadow(
   const master = clamp01(cfg.opacity / 100) * objectAlpha;
 
   // Hovering: the shadow drops away from the base, shrinks, softens and fades.
+  // Negative hover tucks the shadow up under the object; it never shrinks or
+  // softens it (hover is clamped at 0), it only moves the baseline.
   const hover = clamp01(cfg.elevation / 150);
   const shrink = 1 - 0.35 * hover;
   const soften = clamp01(cfg.blur / 100) * (1 + 2.2 * hover);
@@ -487,7 +698,7 @@ function paintGroundShadows(ctx: CanvasRenderingContext2D, obj: GroundShadowHost
   try {
     // Cast first: the tight contact core must sit on top of the long shadow.
     if (wantCast && cast) drawCastShadow(ctx, obj, cast, bounds);
-    if (wantContact && contact) drawContactShadow(ctx, obj, contact, bounds);
+    if (wantContact && contact) drawContactShadow(ctx, obj, contact, contactAnchorBounds(obj, bounds));
   } finally {
     ctx.restore();
   }

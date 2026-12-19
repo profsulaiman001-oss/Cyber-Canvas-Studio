@@ -98,6 +98,10 @@ interface DesktopRightDockProps {
    * are portalled into. Called with null when the dock unmounts.
    */
   onHostReady: (element: HTMLDivElement | null) => void;
+  /** A desktop crop session is running; the dock leads with the CROP panel. */
+  cropActive?: boolean;
+  /** Receives the DOM node the CROP panel is portalled into. */
+  onCropHostReady?: (element: HTMLDivElement | null) => void;
   /** Floating tool panels (shadows, 3D, typography, ...) rendered in flow. */
   children?: ReactNode;
 }
@@ -123,6 +127,8 @@ export default function DesktopRightDock({
   onToolDone,
   onSelectPanel,
   onHostReady,
+  cropActive = false,
+  onCropHostReady,
   children,
 }: DesktopRightDockProps) {
   const { state } = useEditor();
@@ -139,7 +145,8 @@ export default function DesktopRightDock({
   // While nodes are being edited the Vector Node card leads the dock, even if
   // the Zoom tray is also open underneath it.
   const vectorLeads = vectorEditActive && (state.activePanel === null || state.activePanel === 'zoom');
-  const title = (vectorLeads ? 'Vector Node Editor' : undefined)
+  const title = (cropActive ? 'Crop' : undefined)
+    ?? (vectorLeads ? 'Vector Node Editor' : undefined)
     ?? activeTab?.label
     ?? (state.activePanel ? EXTRA_TITLES[state.activePanel] : undefined)
     ?? (penActive ? 'Pen Tool' : undefined)
@@ -240,9 +247,10 @@ export default function DesktopRightDock({
               </div>
             </div>
           )}
+          <div ref={onCropHostReady} className="dock-crop-host min-w-0" data-testid="dock-crop-host" />
           <div ref={onHostReady} className="dock-sheet-host" data-testid="dock-sheet-host" />
           <div className="dock-flow">{children}</div>
-          {!toolCard && (
+          {!toolCard && !cropActive && (
             <div
               className="dock-fallback min-w-0 px-4 py-8 text-center text-xs leading-relaxed text-muted-foreground"
               data-testid="dock-empty-hint"

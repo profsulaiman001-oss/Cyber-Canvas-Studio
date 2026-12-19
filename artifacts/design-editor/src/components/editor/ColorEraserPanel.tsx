@@ -112,26 +112,42 @@ function ScopeToggle({ tool }: { tool: ColorEraserTool }) {
 
 const revealPicker = (node: HTMLDivElement | null) => node?.scrollIntoView({ block: 'nearest' });
 
-function ReplacementPicker({ tool }: { tool: ColorEraserTool }) {
+function ReplacementPicker({ tool, studio }: { tool: ColorEraserTool; studio?: boolean }) {
   const color = tool.settings.replacement;
   const [open, setOpen] = useState(false);
   return (
     <div className="min-w-0 space-y-2">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-expanded={open}
-        data-testid="color-eraser-replacement-input"
-        className="flex w-full min-w-0 items-center justify-between gap-2 rounded-lg border bg-[#0d1117] px-2 py-1.5"
-        style={{ borderColor: open ? ACCENT : 'rgba(255,255,255,0.1)' }}
-      >
-        <span className="truncate text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Replacement color</span>
-        <span className="flex shrink-0 items-center gap-2">
-          <span className="h-5 w-5 rounded-md border border-white/20" style={{ background: color }} />
-          <span className="font-mono text-[10px] uppercase text-foreground">{color}</span>
-          <Pipette size={12} style={{ color: ACCENT }} />
-        </span>
-      </button>
+      {studio ? (
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          aria-expanded={open}
+          data-testid="color-eraser-replacement-input"
+          className="flex w-full min-w-0 items-center justify-between gap-2 rounded-lg px-2 py-1.5 hover:bg-white/5"
+        >
+          <span className="truncate text-[11px] text-muted-foreground">Replacement color</span>
+          <span className="flex shrink-0 items-center gap-2">
+            <span className="h-5 w-5 rounded-md border border-white/20" style={{ background: color }} />
+            <span className="font-mono text-[10px] text-muted-foreground">{color.toUpperCase()}</span>
+          </span>
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          aria-expanded={open}
+          data-testid="color-eraser-replacement-input"
+          className="flex w-full min-w-0 items-center justify-between gap-2 rounded-lg border bg-[#0d1117] px-2 py-1.5"
+          style={{ borderColor: open ? ACCENT : 'rgba(255,255,255,0.1)' }}
+        >
+          <span className="truncate text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Replacement color</span>
+          <span className="flex shrink-0 items-center gap-2">
+            <span className="h-5 w-5 rounded-md border border-white/20" style={{ background: color }} />
+            <span className="font-mono text-[10px] uppercase text-foreground">{color}</span>
+            <Pipette size={12} style={{ color: ACCENT }} />
+          </span>
+        </button>
+      )}
       <div className="flex min-w-0 flex-wrap gap-1.5">
         {SWATCHES.map((c) => {
           const active = color.toLowerCase() === c.toLowerCase();
@@ -235,6 +251,87 @@ function ApplyButton({ tool, iconOnly }: { tool: ColorEraserTool; iconOnly?: boo
   );
 }
 
+const studioChip = (on = false) => `shrink-0 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition-colors ${on
+  ? 'border-[#00F5FF] bg-[#00F5FF]/15 text-[#00F5FF]' : 'border-white/10 bg-white/[0.04] text-slate-300 hover:border-[#00F5FF]/40 hover:text-[#00F5FF]'} disabled:cursor-not-allowed disabled:opacity-40`;
+
+function StudioSlider({ label, value, onChange }: { label: string; value: number; onChange: (v: number) => void }) {
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between">
+        <span className="text-[11px] text-muted-foreground">{label}</span>
+        <span className="font-mono text-[11px] text-primary">{Math.round(value)}%</span>
+      </div>
+      <Slider min={0} max={100} step={1} value={[value]} onValueChange={([v]) => onChange(v)} aria-label={label} />
+    </div>
+  );
+}
+
+function StudioMode({ tool }: { tool: ColorEraserTool }) {
+  return (
+    <div className="space-y-2">
+      <span className="text-[11px] text-muted-foreground">Mode</span>
+      <div role="radiogroup" aria-label="Color eraser mode" className="flex flex-wrap gap-2" data-testid="color-eraser-mode-selector">
+        {MODES.map((m) => {
+          const active = tool.settings.mode === m.id;
+          return (
+            <button
+              key={m.id}
+              type="button"
+              role="radio"
+              aria-checked={active}
+              onClick={() => tool.update({ mode: m.id })}
+              data-testid={`color-eraser-mode-${m.id}`}
+              className={studioChip(active)}
+            >
+              {m.label}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function StudioScope({ tool }: { tool: ColorEraserTool }) {
+  const { contiguous } = tool.settings;
+  return (
+    <div className="space-y-2">
+      <span className="text-[11px] text-muted-foreground">Match area</span>
+      <div role="radiogroup" aria-label="Match area" className="flex flex-wrap gap-2">
+        {[{ v: true, l: 'Contiguous' }, { v: false, l: 'Global' }].map((o) => (
+          <button
+            key={o.l}
+            type="button"
+            role="radio"
+            aria-checked={contiguous === o.v}
+            onClick={() => tool.update({ contiguous: o.v })}
+            data-testid={`color-eraser-scope-${o.l.toLowerCase()}`}
+            className={studioChip(contiguous === o.v)}
+          >
+            {o.l}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function StudioTarget({ tool }: { tool: ColorEraserTool }) {
+  const t = tool.ui.target;
+  return (
+    <div className="flex min-w-0 items-center justify-between gap-2 rounded-lg px-2 py-1.5" data-testid="color-eraser-target">
+      <span className="text-[11px] text-muted-foreground">Target color</span>
+      <div className="flex items-center gap-2">
+        <div
+          className="h-5 w-5 rounded-md border border-white/20"
+          style={{ background: t?.hex ?? 'transparent', backgroundImage: t ? undefined : 'repeating-conic-gradient(#2a2f3a 0% 25%, #1a1d25 0% 50%)', backgroundSize: '6px 6px' }}
+        />
+        <span className="font-mono text-[10px] text-muted-foreground">{t ? t.hex.toUpperCase() : 'No color selected'}</span>
+      </div>
+    </div>
+  );
+}
+
 function Controls({ tool }: { tool: ColorEraserTool }) {
   const { settings } = tool;
   return (
@@ -265,30 +362,44 @@ export default function ColorEraserPanel({ tool }: ColorEraserPanelProps) {
     <p className="min-w-0 text-[10px] leading-snug text-muted-foreground" data-testid="color-eraser-message">{tool.ui.message}</p>
   );
 
-  // Desktop dock: one full-width inspector card.
+  // Desktop dock: same studio drawer card as Eraser Studio / 3D Extrusion Studio.
   if (docked) {
+    const { settings: ds } = tool;
     return (
       <DockableTray floatingClassName={FLOATING} data-testid="color-eraser-panel">
         <div
-          className="w-full min-w-0 max-w-full space-y-3 rounded-2xl border px-3.5 py-3"
-          style={{ background: '#11141A', borderColor: 'rgba(0,245,255,0.3)' }}
+          className="overflow-hidden rounded-2xl"
+          style={{ background: '#11141A', border: '1px solid rgba(0,245,255,0.25)', boxShadow: '0 -8px 30px rgba(0,0,0,0.45)' }}
         >
-          <div className="flex min-w-0 items-center gap-2">
-            <ColorEraserIcon size={14} className="shrink-0 text-primary" />
-            <span className="truncate text-xs font-semibold text-primary">Color Eraser &amp; Replacer</span>
+          <div className="space-y-4 px-4 pb-4 pt-3">
+            <div className="flex items-center gap-2">
+              <ColorEraserIcon size={14} className="text-primary" />
+              <span className="text-xs font-semibold text-primary">Color Eraser &amp; Replacer</span>
+            </div>
+            <StudioMode tool={tool} />
+            <div className="space-y-3 border-t border-border pt-3">
+              <StudioTarget tool={tool} />
+              {ds.mode === 'replace' && <ReplacementPicker tool={tool} studio />}
+              {message}
+            </div>
+            <div className="space-y-3 border-t border-border pt-3">
+              <StudioSlider label="Tolerance" value={ds.tolerance} onChange={(v) => tool.update({ tolerance: v })} />
+              <StudioSlider label="Softness / Feather" value={ds.softness} onChange={(v) => tool.update({ softness: v })} />
+              {ds.mode === 'replace' && (
+                <StudioSlider label="Shade Preservation" value={ds.shading} onChange={(v) => tool.update({ shading: v })} />
+              )}
+            </div>
+            <div className="border-t border-border pt-3">
+              <StudioScope tool={tool} />
+            </div>
+            <div className="flex justify-end gap-2 border-t border-border pt-3">
+              <button type="button" className={`${studioChip()} inline-flex items-center gap-1`} onClick={tool.reset} disabled={!tool.ui.dirty} data-testid="color-eraser-reset">
+                <RotateCcw size={12} />Reset
+              </button>
+              <button type="button" className={studioChip()} onClick={tool.close} data-testid="color-eraser-close">Close</button>
+              <button type="button" className={studioChip(true)} onClick={tool.apply} disabled={!tool.ui.dirty} data-testid="color-eraser-apply" aria-label="Apply color change">Apply</button>
+            </div>
           </div>
-          <ModeSelector tool={tool} />
-          <TargetChip tool={tool} />
-          {message}
-          <Controls tool={tool} />
-          <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 border-t border-white/10 pt-3">
-            <ResetButton tool={tool} />
-            <CloseButton tool={tool} />
-            <ApplyButton tool={tool} />
-          </div>
-          <p className="text-[10px] text-muted-foreground">
-            Click the image to pick a color. Nothing changes permanently until Apply (one Undo step).
-          </p>
         </div>
       </DockableTray>
     );

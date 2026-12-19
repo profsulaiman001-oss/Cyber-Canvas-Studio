@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FabricObject } from 'fabric';
 import { ChevronDown, Redo2, Share2, Undo2 } from 'lucide-react';
 import type { CanvasController } from '@/hooks/useFabricCanvas';
@@ -26,6 +26,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import GridSettingsSheet from '@/components/editor/GridSettingsSheet';
 import HistoryDropdown from './HistoryDropdown';
 import { DOCK_TABS, type DockTabId } from './DesktopRightDock';
+import { isDocumentFullscreen, subscribeFullscreen, toggleDocumentFullscreen } from '@/lib/fullscreen';
 
 interface DesktopMenuBarProps {
   controller: CanvasController;
@@ -139,6 +140,9 @@ export default function DesktopMenuBar({
   const [editingName, setEditingName] = useState(false);
   const [name, setName] = useState(state.projectName);
   const nameInputRef = useRef<HTMLInputElement>(null);
+  const [fullscreen, setFullscreen] = useState(isDocumentFullscreen);
+  useEffect(() => subscribeFullscreen(setFullscreen), []);
+  const hasGuides = state.guides.h.length > 0 || state.guides.v.length > 0;
 
   const zoomPercent = Math.round(controller.zoom * 100);
 
@@ -263,6 +267,11 @@ export default function DesktopMenuBar({
           <MenubarContent className={MENU_CONTENT_CLASS}>
             <Entry label="Select All" shortcut="Ctrl+A" onSelect={controller.selectAll} />
             <Entry label="Deselect" shortcut="Esc" disabled={!hasSelection} onSelect={controller.clearSelection} />
+            <MenubarSeparator />
+            <Entry label="Inverse Selection" onSelect={controller.selectInverse} />
+            <Entry label="Select Same Type" disabled={!hasSelection} onSelect={controller.selectSameType} />
+            <Entry label="Select Next Layer" shortcut="Tab" onSelect={controller.selectNextLayer} />
+            <Entry label="Select Previous Layer" shortcut="Shift+Tab" onSelect={controller.selectPreviousLayer} />
           </MenubarContent>
         </MenubarMenu>
 
@@ -274,6 +283,7 @@ export default function DesktopMenuBar({
             <Entry label="Zoom Out" shortcut="Ctrl+-" onSelect={controller.zoomOut} />
             <Entry label="Fit to Screen" shortcut="Ctrl+0" onSelect={controller.resetZoom} />
             <Entry label="Actual Size (100%)" onSelect={() => controller.setZoomLevel(100)} />
+            <Entry label="Zoom to Selection" disabled={!hasSelection} onSelect={controller.zoomToSelection} />
             <MenubarSeparator />
             <Toggle label="Rulers" checked={state.showRulers} onSelect={() => dispatch({ type: 'TOGGLE_RULERS' })} />
             <Toggle label="Guides" checked={state.showGuides} onSelect={() => dispatch({ type: 'TOGGLE_GUIDES' })} />
@@ -281,6 +291,10 @@ export default function DesktopMenuBar({
             <Toggle label="Smart Snapping" checked={state.snapToGrid} onSelect={() => dispatch({ type: 'TOGGLE_SNAP' })} />
             <Entry label="Grid Settings…" onSelect={() => onGridSettingsOpenChange(true)} />
             <MenubarSeparator />
+            <Toggle label="Lock Guides" checked={state.guidesLocked} onSelect={() => dispatch({ type: 'TOGGLE_GUIDES_LOCKED' })} />
+            <Entry label="Clear Guides" disabled={!hasGuides} onSelect={() => dispatch({ type: 'SET_GUIDES', payload: { h: [], v: [] } })} />
+            <MenubarSeparator />
+            <Toggle label="Full Screen" shortcut="F11" checked={fullscreen} onSelect={() => void toggleDocumentFullscreen()} />
             <Toggle label="Show Panels" checked={dockOpen} onSelect={onToggleDock} />
           </MenubarContent>
         </MenubarMenu>

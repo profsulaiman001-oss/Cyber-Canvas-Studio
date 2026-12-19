@@ -461,13 +461,7 @@ export default function AddElementSheet({ controller }: AddElementSheetProps) {
             role="tablist"
             aria-label="Element categories"
             data-testid="vector-category-tabs"
-            className={`flex gap-1.5 overflow-x-auto pb-2.5 ${inDock ? 'px-3' : 'px-4'}`}
-            style={{
-              scrollbarWidth: 'none',
-              touchAction: 'pan-x',
-              overscrollBehaviorX: 'contain',
-              WebkitOverflowScrolling: 'touch',
-            }}
+            className={`flex flex-wrap gap-1.5 pb-2.5 ${inDock ? 'px-3' : 'px-4'}`}
           >
             {pills.map((pill) => {
               const active = category === pill.id;
@@ -479,7 +473,7 @@ export default function AddElementSheet({ controller }: AddElementSheetProps) {
                   aria-selected={active}
                   onClick={() => selectCategory(pill.id)}
                   data-testid={`vector-tab-${pill.id}`}
-                  className="flex-shrink-0 whitespace-nowrap rounded-full border px-3 py-1 text-xs font-medium transition-colors"
+                  className="flex-shrink-0 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors sm:px-3 sm:py-1"
                   style={{
                     color: active ? ACCENT : '#9ca3af',
                     background: active ? 'rgba(0,242,254,0.12)' : 'rgba(255,255,255,0.04)',

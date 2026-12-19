@@ -1200,6 +1200,7 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
     onEyedropper: handleKeyboardEyedropper,
     onShowHelp: openShortcutsDialog,
     onNudge: handleNudgeElement,
+    desktopMenuShortcuts: isDesktop,
   });
 
   useEffect(() => {
@@ -1899,6 +1900,7 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
                   onEyedropperFinish={controller.finishEyedropper}
                   guides={state.guides}
                   gridLocked={state.gridLocked}
+                  guidesLocked={isDesktop ? state.guidesLocked : undefined}
                   onGuideMove={handleGuideMove}
                   gridColumns={state.gridColumns}
                   gridRows={state.gridRows}

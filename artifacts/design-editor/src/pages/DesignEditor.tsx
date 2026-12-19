@@ -226,6 +226,11 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
   const [cropMode,    setCropMode]    = useState<CropMode>('image');
   // fill mode
   const [pendingFillFile, setPendingFillFile] = useState<File | null>(null);
+  // Desktop docked crop: the layer being cropped, the dock node the CROP panel
+  // is portalled into, and the dock panel to bring back when the session ends.
+  const [cropTarget, setCropTarget] = useState<import('fabric').FabricObject | null>(null);
+  const [cropHost, setCropHost] = useState<HTMLElement | null>(null);
+  const prevDockPanelRef = useRef<DockTabId | null>(null);
   const pendingFillTargetRef = useRef<import('fabric').FabricObject | null>(null);
   // raster mode
   const [rasterDataUrl, setRasterDataUrl] = useState('');
@@ -255,10 +260,14 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
     || (isModalPanel(state.activePanel) && !activePanelIsDocked);
 
   const openCropModal = useCallback((mode: CropMode) => {
+    const dockedSession = isDesktop && mode !== 'fill';
+    prevDockPanelRef.current = dockedSession ? state.activePanel : null;
     dispatch({ type: 'DISMISS_OVERLAYS' });
+    setCropTarget(dockedSession ? rasterObjRef.current : null);
+    if (dockedSession) setDockOpen(true);
     setCropMode(mode);
     setCropOpen(true);
-  }, [dispatch]);
+  }, [dispatch, isDesktop, state.activePanel]);
 
   const openShortcutsDialog = useCallback(() => {
     dispatch({ type: 'DISMISS_OVERLAYS' });
@@ -1554,9 +1563,16 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
 
   const closeCrop = useCallback(() => {
     setCropOpen(false);
+    setCropTarget(null);
     setPendingFillFile(null);
     pendingFillTargetRef.current = null;
-  }, []);
+    // Desktop: bring back the dock panel that was open before the session.
+    const previous = prevDockPanelRef.current;
+    prevDockPanelRef.current = null;
+    if (previous && isDesktop && backStateRef.current.activePanel === null) {
+      dispatch({ type: 'TOGGLE_PANEL', payload: previous });
+    }
+  }, [dispatch, isDesktop]);
 
   /* Tool trays (shadows, 3D, typography, stroke, zoom, nudge, brush, ...).
      Mobile draws them floating above the bottom toolbar; the desktop layout
@@ -1861,6 +1877,8 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
             onToolDone={() => setActiveTool('select')}
             onSelectPanel={openDockPanel}
             onHostReady={setDockHost}
+            cropActive={isDesktop && cropOpen && cropMode !== 'fill'}
+            onCropHostReady={setCropHost}
           >
             <DockContext.Provider value={dockContextValue}>
               {blockingModalOpen ? null : toolOverlays}
@@ -1968,6 +1986,9 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
          onFlipH={cropMode === 'fill' ? undefined : () => controller.flipHorizontal()}
          onFlipV={cropMode === 'fill' ? undefined : () => controller.flipVertical()}
          onRotate90={cropMode === 'fill' ? undefined : () => controller.rotate90()}
+        targetObj={cropMode === 'fill' ? null : cropTarget}
+        dockHost={cropHost}
+        rasterScale={{ x: rasterScaleX.current, y: rasterScaleY.current }}
       />
 
       {/* Panels & Dialogs */}

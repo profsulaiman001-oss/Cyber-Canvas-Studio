@@ -26,6 +26,7 @@ import {
 import type { TPointerEvent } from 'fabric';
 import type { SelectionMode } from '@/store/editorStore';
 import '@/lib/fabricWordSpacing';
+import { installPerspectiveHook, getPerspectiveDisplayQuad } from '@/lib/perspectiveLayer';
 import { installCurvedTextHook } from '@/lib/curvedText';
 import { installGroundShadowHook } from '@/lib/groundShadow';
 import { loadAppSettings } from '@/lib/appSettings';
@@ -627,6 +628,8 @@ const EXTRA_PROPS = [
   '_adjustments',
   '_isPenAux',
   '_isAuxLayer',
+  // Non-destructive Perspective (4 relative corner offsets), any layer type.
+  '_perspective',
   // Mockup frames: frame state on the group, role on every child part/image.
   '_mockup',
   '_mockupRole',
@@ -1431,6 +1434,8 @@ export function install3DRenderHooks(objects: FabricObject[]) {
     installGroundShadowHook(obj);
     installInnerShadowRenderHook(obj);
     installCurvedTextHook(obj);
+    // Last: the warp wraps the composite result of every other hook.
+    installPerspectiveHook(obj);
     const children = (obj as FabricObject & { getObjects?: () => FabricObject[] }).getObjects?.();
     if (children) install3DRenderHooks(children);
   });
@@ -5304,6 +5309,7 @@ export function useFabricCanvas(
       '_textCurve',
       '_textEffect',
       '_gradientConfig',
+      '_perspective',
       'cornerRadius',
       'innerShadow',
       'effect3D',
@@ -5340,7 +5346,18 @@ export function useFabricCanvas(
     cloned.set('visible', true);
     cloned.setCoords();
 
-    const bounds = cloned.getBoundingRect();
+    // A perspective-warped layer is exported with its warped footprint.
+    install3DRenderHooks([cloned]);
+    const warpQuad = getPerspectiveDisplayQuad(cloned);
+    const bounds = warpQuad
+      ? (() => {
+        const xs = warpQuad.map((p) => p.x);
+        const ys = warpQuad.map((p) => p.y);
+        const left = Math.min(...xs);
+        const top = Math.min(...ys);
+        return { left, top, width: Math.max(...xs) - left, height: Math.max(...ys) - top };
+      })()
+      : cloned.getBoundingRect();
     const shadow = cloned.shadow;
     const shadowPadding = shadow
       ? Math.ceil(Math.max(0, shadow.blur * 2 + Math.abs(shadow.offsetX) + Math.abs(shadow.offsetY)))

@@ -105,6 +105,8 @@ export interface EditorState {
   snapToGrid: boolean;
   gridSize: number;
   gridLocked: boolean;
+  /** Desktop View > Lock Guides: blocks dragging user guide lines (independent of the grid divider lock). */
+  guidesLocked: boolean;
   guides: { h: number[]; v: number[] };
   gridColumns: number;
   gridRows: number;
@@ -155,6 +157,7 @@ type EditorAction =
   | { type: 'TOGGLE_SNAP' }
   | { type: 'SET_GRID_SIZE'; payload: number }
   | { type: 'TOGGLE_GRID_LOCKED' }
+  | { type: 'TOGGLE_GUIDES_LOCKED' }
   | { type: 'SET_GRID_COLUMNS'; payload: number }
   | { type: 'SET_GRID_ROWS'; payload: number }
   | { type: 'SET_GRID_GAP'; payload: { axis: 'x' | 'y'; value: number } }
@@ -221,6 +224,7 @@ const initialState: EditorState = {
   snapToGrid: false,
   gridSize: 20,
   gridLocked: true,
+  guidesLocked: true,
   guides: { h: [], v: [] },
   gridColumns: 12,
   gridRows: 12,
@@ -319,6 +323,8 @@ function reducer(state: EditorState, action: EditorAction): EditorState {
       return { ...state, gridSize: action.payload };
     case 'TOGGLE_GRID_LOCKED':
       return { ...state, gridLocked: !state.gridLocked };
+    case 'TOGGLE_GUIDES_LOCKED':
+      return { ...state, guidesLocked: !state.guidesLocked };
     case 'SET_GRID_COLUMNS':
       return { ...state, gridColumns: Math.max(1, Math.min(200, Math.round(action.payload))), gridColumnPositions: [] };
     case 'SET_GRID_ROWS':

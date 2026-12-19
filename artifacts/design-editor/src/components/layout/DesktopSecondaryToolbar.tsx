@@ -40,12 +40,12 @@ import {
   CaseSensitive,
   PenLine,
   Blend,
-  Sun,
   Type,
 } from 'lucide-react';
 import type { AlignType, CanvasController } from '@/hooks/useFabricCanvas';
 import { useEditor } from '@/store/editorStore';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import ShadowIcon from '@/components/icons/ShadowIcon';
 import ColorPicker from '@/components/editor/ColorPicker';
 import FontPicker, { SYSTEM_FONTS } from '@/components/editor/FontPicker';
 import { formatRgba, parseColor } from '@/components/editor/colorUtils';
@@ -433,7 +433,7 @@ export default function DesktopSecondaryToolbar({ controller, onFocusPanel, onCr
       onCommit={(v) => { controller.applyObjectOpacity(activeObject, v / 100); refresh(); }} testId="toolbar-opacity" />
   ) : null;
 
-  const shadows = <TextButton onClick={() => onFocusPanel('shadows')} testId="toolbar-shadows"><Sun size={13} />Shadow</TextButton>;
+  const shadows = <TextButton onClick={() => onFocusPanel('shadows')} testId="toolbar-shadows"><ShadowIcon size={13} />Shadow</TextButton>;
 
   const alignButtons = (
     <>
@@ -534,9 +534,6 @@ export default function DesktopSecondaryToolbar({ controller, onFocusPanel, onCr
   } else if (mode === 'shape' && activeObject) {
     content = (
       <>
-        <Swatch label="Fill" value={colorValue(activeObject.fill, '#00F5FF')} onChange={(fill) => applyProps({ fill })} testId="toolbar-fill" />
-        <Swatch label="Stroke" value={colorValue(activeObject.stroke, '#000000')} testId="toolbar-stroke-color"
-          onChange={(stroke) => applyProps({ stroke, strokeWidth: activeObject.strokeWidth || 2 })} />
         <NumField label="Stroke width" value={activeObject.stroke ? Math.round(activeObject.strokeWidth || 0) : 0} min={0} max={100} disabled={isLocked}
           onCommit={(strokeWidth) => applyProps({ strokeWidth, stroke: activeObject.stroke || '#000000' })} testId="toolbar-stroke-width" />
         <TextButton onClick={() => onFocusPanel('stroke')} testId="toolbar-stroke"><PenLine size={13} />More stroke</TextButton>

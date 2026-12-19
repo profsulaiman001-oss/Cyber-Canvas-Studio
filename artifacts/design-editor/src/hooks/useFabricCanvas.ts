@@ -5231,6 +5231,67 @@ export function useFabricCanvas(
     })) ?? '';
   }, [withExportFrame]);
 
+  /**
+   * Blob-based raster export for saving / sharing. Unlike `exportCanvas` it never builds a
+   * base64 data URL (huge strings fail silently on mobile WebViews) and it steps the scale
+   * down when the device cannot allocate a canvas that large, so the export still succeeds.
+   * Rendering is identical to `exportCanvas`: same export frame, same artboard clip.
+   */
+  const exportCanvasBlob = useCallback(async (
+    format: 'png' | 'jpeg' | 'webp',
+    quality: number,
+    multiplier: number,
+    options?: { transparent?: boolean },
+  ): Promise<{ blob: Blob; multiplier: number; requested: number }> => {
+    const transparent = Boolean(options?.transparent) && format !== 'jpeg';
+    const mime = format === 'png' ? 'image/png' : format === 'jpeg' ? 'image/jpeg' : 'image/webp';
+    const w = designWidth.current;
+    const h = designHeight.current;
+
+    const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+    const isIOS = /iPad|iPhone|iPod/.test(ua) || (typeof navigator !== 'undefined' && navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const isMobile = isIOS || /Android/i.test(ua);
+    // iOS Safari silently produces blank / null canvases above 16.7 MP; Android WebViews are memory-bound.
+    const areaLimit = isIOS ? 16_777_216 : isMobile ? 67_108_864 : 268_435_456;
+    const safeScale = Math.floor(Math.sqrt(areaLimit / Math.max(1, w * h)) * 20) / 20;
+
+    // Requested scale first (desktop), then progressively smaller scales that are safe on this device.
+    const attempts: number[] = [];
+    const push = (m: number) => {
+      if (m > 0 && m <= multiplier && !attempts.some((a) => Math.abs(a - m) < 0.01)) attempts.push(m);
+    };
+    if (!isMobile || multiplier <= safeScale) push(multiplier);
+    push(safeScale);
+    push(2);
+    push(1.5);
+    push(1);
+    if (attempts.length === 0) attempts.push(1);
+
+    let lastReason = 'The design could not be rendered';
+    for (const m of attempts) {
+      let el: HTMLCanvasElement | null = null;
+      try {
+        el = withExportFrame(transparent, (c) => c.toCanvasElement(m, { left: 0, top: 0, width: w, height: h })) ?? null;
+      } catch (error) {
+        lastReason = error instanceof Error ? error.message : lastReason;
+      }
+      if (!el || el.width === 0 || el.height === 0) {
+        lastReason = 'The device could not allocate a canvas this large';
+        continue;
+      }
+      const target = el;
+      const blob = await new Promise<Blob | null>((resolve) => {
+        try { target.toBlob(resolve, mime, quality); } catch { resolve(null); }
+      });
+      // Release the backing store right away; mobile browsers cap total canvas memory.
+      target.width = 1;
+      target.height = 1;
+      if (blob && blob.size > 0) return { blob, multiplier: m, requested: multiplier };
+      lastReason = 'The browser could not encode the image at this size';
+    }
+    throw new Error(`${lastReason}. Try a smaller scale.`);
+  }, [withExportFrame]);
+
   /** Clean vector export of the whole artboard (no raster flattening of paths/shapes). */
   const exportSVG = useCallback((options?: { transparent?: boolean }): string => {
     const width = designWidth.current;
@@ -6245,7 +6306,7 @@ export function useFabricCanvas(
     activateEyedropper, deactivateEyedropper, sampleEyedropperAt, finishEyedropper,
     // Undo/redo/export
     pushUndoNow, commitChange,
-    undo, redo, exportCanvas, exportSVG, getJSON, loadFromJSON,
+    undo, redo, exportCanvas, exportCanvasBlob, exportSVG, getJSON, loadFromJSON,
     // Per-document history transfer (document tabs)
     captureHistory, restoreHistory,
     // History timeline

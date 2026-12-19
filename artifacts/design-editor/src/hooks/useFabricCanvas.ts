@@ -675,6 +675,25 @@ function autoLayerName(obj: FabricObject, kind = obj.type): string {
   return labels[kind] || 'Object';
 }
 
+/** A top-level layer the Select menu may pick: not helper geometry, visible and not locked. */
+function isPickableLayer(obj: FabricObject): boolean {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const o = obj as any;
+  if (o._isPenAux || o._isAuxLayer) return false;
+  if (obj.visible === false || obj.selectable === false || obj.evented === false) return false;
+  const movementLocked = o.lockMovementX === true && o.lockMovementY === true
+    && o.lockRotation === true && o.lockScalingX === true && o.lockScalingY === true;
+  return !movementLocked;
+}
+
+/** Coarse layer category used by Select > Select Same Type. */
+function layerKind(obj: FabricObject): string {
+  const type = obj.type || 'object';
+  if (type === 'i-text' || type === 'text' || type === 'textbox') return 'text';
+  if (['rect', 'circle', 'ellipse', 'triangle', 'polygon', 'polyline', 'line'].includes(type)) return 'shape';
+  return type;
+}
+
 function objId(obj: FabricObject): string {
   if (!obj.get('_uid')) {
     (obj as FabricObject & { _uid: string })._uid = `obj_${Date.now()}_${Math.random().toString(36).slice(2)}`;
@@ -5943,6 +5962,62 @@ export function useFabricCanvas(
     c.requestRenderAll();
   }, []);
 
+  /** Select > Inverse Selection: every unlocked, visible layer that is not currently selected. */
+  const selectInverse = useCallback(() => {
+    const c = canvasRef.current; if (!c) return;
+    const selected = new Set<FabricObject>(c.getActiveObjects());
+    selectObjectsByIds(c.getObjects().filter((o) => isPickableLayer(o) && !selected.has(o)).map(objId));
+  }, [selectObjectsByIds]);
+
+  /** Select > Select Same Type: every unlocked, visible layer sharing a type with the selection. */
+  const selectSameType = useCallback(() => {
+    const c = canvasRef.current; if (!c) return;
+    const active = c.getActiveObjects();
+    if (active.length === 0) return;
+    const kinds = new Set(active.map(layerKind));
+    selectObjectsByIds(c.getObjects().filter((o) => isPickableLayer(o) && kinds.has(layerKind(o))).map(objId));
+  }, [selectObjectsByIds]);
+
+  /** Tab / Shift+Tab: walk the Layers panel order (top to bottom), wrapping around. */
+  const cycleLayerSelection = useCallback((direction: 1 | -1) => {
+    const c = canvasRef.current; if (!c) return;
+    const layers = [...c.getObjects()].reverse().filter(isPickableLayer);
+    if (layers.length === 0) return;
+    const positions = c.getActiveObjects().map((o) => layers.indexOf(o)).filter((i) => i >= 0);
+    let next: number;
+    if (positions.length === 0) next = direction === 1 ? 0 : layers.length - 1;
+    else {
+      const base = direction === 1 ? Math.max(...positions) : Math.min(...positions);
+      next = (base + direction + layers.length) % layers.length;
+    }
+    selectObjectsByIds([objId(layers[next])]);
+  }, [selectObjectsByIds]);
+  const selectNextLayer = useCallback(() => cycleLayerSelection(1), [cycleLayerSelection]);
+  const selectPreviousLayer = useCallback(() => cycleLayerSelection(-1), [cycleLayerSelection]);
+
+  /** View > Zoom to Selection: fit and center the selected layer(s) with padding. */
+  const zoomToSelection = useCallback(() => {
+    const c = canvasRef.current;
+    const ct = containerEl.current;
+    const active = c?.getActiveObject();
+    if (!c || !ct || !active) return;
+    const rect = active.getBoundingRect();
+    if (![rect.left, rect.top, rect.width, rect.height].every(Number.isFinite)) return;
+    const pad = 64;
+    const vw = ct.clientWidth;
+    const vh = ct.clientHeight;
+    const fit = Math.min(
+      Math.max(vw - pad * 2, 1) / Math.max(rect.width, 1),
+      Math.max(vh - pad * 2, 1) / Math.max(rect.height, 1),
+    );
+    applyZoom(Math.min(fit, 4));
+    const z = c.getZoom();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    ct.scrollLeft = cx * z + getPanMargin(ct.clientWidth, designWidth.current * z) - ct.clientWidth / 2;
+    ct.scrollTop = cy * z + getPanMargin(ct.clientHeight, designHeight.current * z) - ct.clientHeight / 2;
+  }, [applyZoom, containerEl]);
+
   const groupSelected = useCallback(() => {
     const c = canvasRef.current; if (!c) return;
     const selected = c.getActiveObjects();
@@ -6161,13 +6236,14 @@ export function useFabricCanvas(
     // Canvas ops
     setCanvasSize, setCanvasBackground, setCanvasBackgroundImage, getPaintedBackground, setGridOptions,
     // Pan + Zoom
-    setPanMode, setZoomLevel, zoomIn, zoomOut, resetZoom, centerCanvas,
+    setPanMode, setZoomLevel, zoomIn, zoomOut, resetZoom, centerCanvas, zoomToSelection,
     // Selection mode (single / multi)
     setSelectionMode,
     // Mask (clipPath)
     applyMaskFromSelection, releaseMask,
     // Object ops
     deleteSelected, duplicateSelected, copySelected, pasteSelected, selectAll, clearSelection,
+    selectInverse, selectSameType, selectNextLayer, selectPreviousLayer,
     copyStyle, pasteStyle, resetRotation, resetScale, hasClipboard, hasStyleClipboard,
     bringForward, sendBackward, bringToFront, sendToBack,
     toggleVisibility, toggleLock, setLayerLockMode, setLayersVisibility, setLayersLockMode,

@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { ActivePanel, ActiveTool } from '@/store/editorStore';
 import type { CanvasController } from './useFabricCanvas';
+import { toggleDocumentFullscreen } from '@/lib/fullscreen';
 
 interface KeyboardShortcutOptions {
   controller: CanvasController;
@@ -14,6 +15,23 @@ interface KeyboardShortcutOptions {
   onEyedropper: () => void | Promise<void>;
   onShowHelp: () => void;
   onNudge: (direction: 'up' | 'down' | 'left' | 'right', amount: number) => void;
+  /** Desktop only: enables Tab / Shift+Tab layer cycling and F11 fullscreen. */
+  desktopMenuShortcuts?: boolean;
+}
+
+const INTERACTIVE_TAGS = new Set(['BUTTON', 'A', 'SUMMARY', 'SELECT', 'INPUT', 'TEXTAREA']);
+const INTERACTIVE_ROLES = new Set([
+  'button', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'tab', 'slider',
+  'checkbox', 'switch', 'option', 'combobox', 'radio', 'link',
+]);
+
+/** True when Tab should move layer selection rather than browser focus. */
+function canCycleLayersWithTab(target: EventTarget | null): boolean {
+  if (document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]')) return false;
+  if (!(target instanceof HTMLElement)) return true;
+  if (INTERACTIVE_TAGS.has(target.tagName)) return false;
+  const role = target.getAttribute('role');
+  return !(role && INTERACTIVE_ROLES.has(role));
 }
 
 function isTypingTarget(target: EventTarget | null, controller: CanvasController): boolean {
@@ -67,7 +85,20 @@ export function useKeyboardShortcuts(options: KeyboardShortcutOptions): void {
         return;
       }
 
+      if (current.desktopMenuShortcuts && key === 'F11' && !modifier && !alt && !shift) {
+        event.preventDefault();
+        void toggleDocumentFullscreen();
+        return;
+      }
+
       if (isTypingTarget(event.target, current.controller)) return;
+
+      if (current.desktopMenuShortcuts && key === 'Tab' && !modifier && !alt && canCycleLayersWithTab(event.target)) {
+        event.preventDefault();
+        if (shift) current.controller.selectPreviousLayer();
+        else current.controller.selectNextLayer();
+        return;
+      }
 
       if (modifier && shift && lowerKey === 'e') {
         event.preventDefault();

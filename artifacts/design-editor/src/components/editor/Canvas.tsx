@@ -80,6 +80,8 @@ interface CanvasProps {
   onVectorAnchorDragEnd?: () => void;
   guides?: { h: number[]; v: number[] };
   gridLocked?: boolean;
+  /** Desktop-only override for guide dragging. When undefined, guides follow `gridLocked` (mobile behaviour). */
+  guidesLocked?: boolean;
   onGuideMove?: (axis: 'h' | 'v', idx: number, newDesignPos: number) => void;
   gridColumns?: number;
   gridRows?: number;
@@ -126,6 +128,7 @@ export default function CanvasWorkspace({
   onVectorAnchorDragEnd,
   guides,
   gridLocked = false,
+  guidesLocked,
   onGuideMove,
   gridColumns = 12,
   gridRows = 12,
@@ -297,6 +300,7 @@ export default function CanvasWorkspace({
   const onGuideMoveRef = useRef(onGuideMove);
   useEffect(() => { onGuideMoveRef.current = onGuideMove; }, [onGuideMove]);
 
+  const guideLocked = guidesLocked ?? gridLocked;
   const gridDragRef = useRef<{
     axis: 'h' | 'v';
     idx: number;
@@ -339,7 +343,7 @@ export default function CanvasWorkspace({
   }, [canvasHeight, canvasWidth, gridLocked, zoom]);
 
   useEffect(() => {
-    if (gridLocked) return;
+    if (guideLocked) { guideDragRef.current = null; return; }
     const onMove = (e: PointerEvent) => {
       const drag = guideDragRef.current; if (!drag) return;
       const delta = drag.axis === 'h' ? e.clientY - drag.startClient : e.clientX - drag.startClient;
@@ -355,7 +359,7 @@ export default function CanvasWorkspace({
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
     };
-  }, [gridLocked, zoom]);
+  }, [guideLocked, zoom]);
 
   /* ── Single-finger touch pan on container when pan tool is active ── */
   const touchPanRef = useRef<{ lastX: number; lastY: number } | null>(null);
@@ -810,7 +814,7 @@ export default function CanvasWorkspace({
                 <div
                   role="slider"
                   aria-label={`Move horizontal guide ${i + 1}`}
-                  tabIndex={gridLocked ? -1 : 0}
+                  tabIndex={guideLocked ? -1 : 0}
                   style={{
                     position: 'absolute',
                     left: 12,
@@ -819,16 +823,16 @@ export default function CanvasWorkspace({
                     height: 14,
                     transform: 'translateY(-50%)',
                     borderRadius: 999,
-                    background: gridLocked ? 'rgba(148,163,184,0.12)' : 'rgba(0,245,255,0.2)',
-                    border: `1px solid ${gridLocked ? 'rgba(148,163,184,0.35)' : 'rgba(0,245,255,0.9)'}`,
-                    boxShadow: gridLocked ? 'none' : '0 0 8px rgba(0,245,255,0.35)',
-                    cursor: gridLocked ? 'default' : 'ns-resize',
-                    pointerEvents: gridLocked ? 'none' : 'auto',
+                    background: guideLocked ? 'rgba(148,163,184,0.12)' : 'rgba(0,245,255,0.2)',
+                    border: `1px solid ${guideLocked ? 'rgba(148,163,184,0.35)' : 'rgba(0,245,255,0.9)'}`,
+                    boxShadow: guideLocked ? 'none' : '0 0 8px rgba(0,245,255,0.35)',
+                    cursor: guideLocked ? 'default' : 'ns-resize',
+                    pointerEvents: guideLocked ? 'none' : 'auto',
                     touchAction: 'none',
                     zIndex: 16,
                   }}
                   onPointerDown={(e) => {
-                    if (e.button === 2 || gridLocked) return;
+                    if (e.button === 2 || guideLocked) return;
                     e.preventDefault();
                     e.stopPropagation();
                     try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* pointer capture is optional */ }
@@ -859,7 +863,7 @@ export default function CanvasWorkspace({
                 <div
                   role="slider"
                   aria-label={`Move vertical guide ${i + 1}`}
-                  tabIndex={gridLocked ? -1 : 0}
+                  tabIndex={guideLocked ? -1 : 0}
                   style={{
                     position: 'absolute',
                     left: xPx,
@@ -868,16 +872,16 @@ export default function CanvasWorkspace({
                     height: 34,
                     transform: 'translateX(-50%)',
                     borderRadius: 999,
-                    background: gridLocked ? 'rgba(148,163,184,0.12)' : 'rgba(0,245,255,0.2)',
-                    border: `1px solid ${gridLocked ? 'rgba(148,163,184,0.35)' : 'rgba(0,245,255,0.9)'}`,
-                    boxShadow: gridLocked ? 'none' : '0 0 8px rgba(0,245,255,0.35)',
-                    cursor: gridLocked ? 'default' : 'ew-resize',
-                    pointerEvents: gridLocked ? 'none' : 'auto',
+                    background: guideLocked ? 'rgba(148,163,184,0.12)' : 'rgba(0,245,255,0.2)',
+                    border: `1px solid ${guideLocked ? 'rgba(148,163,184,0.35)' : 'rgba(0,245,255,0.9)'}`,
+                    boxShadow: guideLocked ? 'none' : '0 0 8px rgba(0,245,255,0.35)',
+                    cursor: guideLocked ? 'default' : 'ew-resize',
+                    pointerEvents: guideLocked ? 'none' : 'auto',
                     touchAction: 'none',
                     zIndex: 16,
                   }}
                   onPointerDown={(e) => {
-                    if (e.button === 2 || gridLocked) return;
+                    if (e.button === 2 || guideLocked) return;
                     e.preventDefault();
                     e.stopPropagation();
                     try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* pointer capture is optional */ }

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Slider } from '@/components/ui/slider';
+import { Switch } from '@/components/ui/switch';
 import { useEditor } from '@/store/editorStore';
 import { CanvasController } from '@/hooks/useFabricCanvas';
 import { FabricObject, Shadow } from 'fabric';
@@ -139,19 +140,16 @@ function hexToRgba(hex: string, opacityPercent: number): string {
 }
 
 /**
- * Shadow Studio has no "Enabled" switch. Whether a shadow exists is derived
- * purely from the slider values:
+ * Every shadow type (Drop, Inner, Contact, Cast) has its own On/Off switch,
+ * shown in the quick bar and in Shadow Studio for the selected type only.
  *
- *   active  =  opacity > 0  AND  (blur > 0  OR  offsetX !== 0  OR  offsetY !== 0)
+ * A shadow is painted when its switch is On AND it has something to draw:
  *
- * - Everything at 0 (the default)            -> no shadow on the object.
- * - Opacity 0                                -> invisible, so no shadow is applied.
- * - Blur and both offsets 0                  -> nothing to draw, so no shadow is applied.
- * - Any other combination                    -> shadow is applied live.
+ *   painted  =  enabled  AND  opacity > 0  AND  (blur > 0  OR  offsetX !== 0  OR  offsetY !== 0)
  *
- * Moving Blur / Offset X / Offset Y away from a pristine all-zero state while
- * Opacity is still 0 would otherwise look "broken" (nothing visible happens),
- * so Opacity is seeded once with DEFAULT_ACTIVATION_OPACITY in that case.
+ * Switching a type Off keeps its parameters, so switching it back On restores
+ * the exact same look. A pristine all-zero type is seeded with a visible
+ * default the first time it is switched On.
  */
 interface ShadowValues {
   color: string;
@@ -162,6 +160,20 @@ interface ShadowValues {
 }
 
 const DEFAULT_ACTIVATION_OPACITY = 60;
+/** Look given to a Drop / Inner shadow that is switched On while still all-zero. */
+const DEFAULT_ACTIVATION_SHADOW = { blur: 12, offsetX: 4, offsetY: 4 };
+
+type ShadowEnabledMap = Record<ShadowMode, boolean>;
+const ALL_OFF: ShadowEnabledMap = { drop: false, inner: false, contact: false, cast: false };
+
+/**
+ * Drop Shadow lives on Fabric's own `shadow` property, which cannot be
+ * disabled without being cleared. While Drop Shadow is switched Off its
+ * parameters are parked in this optional plain-JSON property (part of the
+ * layer's serialized state, absent on every older project) so they come back
+ * untouched when it is switched On again.
+ */
+type DropShadowStash = ShadowValues | null | undefined;
 
 const EMPTY_SHADOW: ShadowValues = { color: '#000000', blur: 0, offsetX: 0, offsetY: 0, opacity: 0 };
 
@@ -191,13 +203,15 @@ export default function ShadowsPanel({ controller }: ShadowsPanelProps) {
   const isImage = obj?.type === 'image';
   const [activeShadowMode, setActiveShadowMode] = useState<ShadowMode>('drop');
   const [activeParameters, setActiveParameters] = useState<Record<ShadowMode, string>>(DEFAULT_PARAMETER_BY_MODE);
-  const [modeMenuOpen, setModeMenuOpen] = useState(false);
   const [parameterMenuOpen, setParameterMenuOpen] = useState(false);
   const [expandedLocal, setExpanded] = useState(false);
   // Docked panels are permanent inspectors: the studio drawer is always open
   // and the collapse chevron is hidden (see `data-dock-toggle` in index.css).
   const { docked } = useDock();
   const expanded = expandedLocal || docked;
+  // Per-type On/Off. Each shadow type is switched independently; the toggle in
+  // the quick bar and in Shadow Studio both read / write this one map.
+  const [enabledModes, setEnabledModes] = useState<ShadowEnabledMap>(ALL_OFF);
   const [shadows, setShadows] = useState<Record<FlatShadowMode, ShadowValues>>({
     drop: EMPTY_SHADOW,
     inner: EMPTY_SHADOW,
@@ -216,6 +230,8 @@ export default function ShadowsPanel({ controller }: ShadowsPanelProps) {
     const glow = object._glow as { enabled?: boolean } | undefined;
     const multiplier = obj.type === 'image' ? 2 : 1;
 
+    const dropOn = !!(shadow && !glow?.enabled);
+    const dropStash = object._dropShadowOff as DropShadowStash;
     const drop: ShadowValues = shadow && !glow?.enabled
       ? {
           color: parseColorToHex(shadow.color || '#000000'),
@@ -224,10 +240,14 @@ export default function ShadowsPanel({ controller }: ShadowsPanelProps) {
           offsetY: Math.round((shadow.offsetY || 0) / multiplier),
           opacity: parseAlphaPercent(shadow.color || 'rgba(0,0,0,0.8)'),
         }
-      : EMPTY_SHADOW;
+      : dropStash && typeof dropStash === 'object'
+        ? { ...EMPTY_SHADOW, ...dropStash }
+        : EMPTY_SHADOW;
 
+    // Inner shadow keeps its values while disabled (`enabled: false`), which
+    // is also what the quick "toggle shadow" action in the editor writes.
     const inner = object._innerShadow as Partial<InnerShadowConfig> | null | undefined;
-    const innerValues: ShadowValues = inner?.enabled
+    const innerValues: ShadowValues = inner
       ? {
           color: parseColorToHex(inner.color || '#000000'),
           blur: inner.blur ?? 0,
@@ -243,32 +263,45 @@ export default function ShadowsPanel({ controller }: ShadowsPanelProps) {
     setContact(storedContact ? stripEnabled(storedContact) : CONTACT_DEFAULT_VALUES);
     const storedCast = normalizeCastShadow(object._castShadow);
     setCast(storedCast ? stripEnabled(storedCast) : CAST_DEFAULT_VALUES);
+
+    setEnabledModes({
+      drop: dropOn,
+      inner: !!inner?.enabled,
+      contact: !!storedContact?.enabled,
+      cast: !!storedCast?.enabled,
+    });
   }, [obj]);
 
   useEffect(() => {
     syncFromObj();
     setExpanded(false);
-    setModeMenuOpen(false);
     setParameterMenuOpen(false);
   }, [syncFromObj]);
 
   // Writes the shadow to the object (or clears it when inactive), repaints,
   // and uses the controller's debounced commitChange() so a slider drag
   // becomes a single undo step - the same convention the drop shadow used.
-  const applyShadow = useCallback((mode: FlatShadowMode, values: ShadowValues) => {
+  //
+  // `enabled` is the per-type On/Off switch. Switching a type Off never throws
+  // its parameters away: Drop parks them in `_dropShadowOff`, Inner keeps its
+  // config with `enabled: false`.
+  const applyShadow = useCallback((mode: FlatShadowMode, values: ShadowValues, enabled: boolean) => {
     if (!obj) return;
-    const active = isShadowActive(values);
+    const painted = enabled && isShadowActive(values);
 
     if (mode === 'drop') {
       const multiplier = isImage ? 2 : 1;
-      obj.set('shadow', active ? new Shadow({
+      obj.set('shadow', painted ? new Shadow({
         color: hexToRgba(values.color, values.opacity),
         blur: values.blur * multiplier,
         offsetX: values.offsetX * multiplier,
         offsetY: values.offsetY * multiplier,
       }) : null);
+      const keep = !enabled && (isShadowActiveIgnoringOpacity(values) || values.opacity > 0);
+      (obj as FabricObject & { _dropShadowOff?: DropShadowStash })._dropShadowOff = keep ? { ...values } : undefined;
     } else {
-      const config: InnerShadowConfig | null = active ? { enabled: true, ...values } : null;
+      const pristine = !isShadowActiveIgnoringOpacity(values) && values.opacity === 0;
+      const config: InnerShadowConfig | null = pristine ? null : { enabled: painted, ...values };
       (obj as FabricObject & { _innerShadow?: InnerShadowConfig | null })._innerShadow = config;
     }
 
@@ -290,11 +323,11 @@ export default function ShadowsPanel({ controller }: ShadowsPanelProps) {
   // part of the layer's serialized state). They are painted by the render hook
   // in lib/groundShadow.ts, so a slider tick only has to write the config and
   // request a repaint - no object cache is invalidated.
-  const applyGround = useCallback((mode: 'contact' | 'cast', values: ContactValues | CastValues) => {
+  const applyGround = useCallback((mode: 'contact' | 'cast', values: ContactValues | CastValues, enabled: boolean) => {
     if (!obj) return;
     const target = obj as FabricObject & { _contactShadow?: unknown; _castShadow?: unknown };
     installGroundShadowHook(obj);
-    const config = { enabled: values.opacity > 0, ...values };
+    const config = { enabled: enabled && values.opacity > 0, ...values };
     if (mode === 'contact') target._contactShadow = config;
     else target._castShadow = config;
     let parent = obj.group;
@@ -309,12 +342,12 @@ export default function ShadowsPanel({ controller }: ShadowsPanelProps) {
   if (!obj || state.activePanel !== 'shadows') return null;
 
   const isGround = activeShadowMode === 'contact' || activeShadowMode === 'cast';
+  const activeEnabled = enabledModes[activeShadowMode];
   const modeOption = SHADOW_MODE_OPTIONS.find(({ key }) => key === activeShadowMode) ?? SHADOW_MODE_OPTIONS[0];
   const current = (
     activeShadowMode === 'contact' ? contact : activeShadowMode === 'cast' ? cast : shadows[activeShadowMode]
   ) as unknown as Record<string, number | string>;
   const activeLabel = modeOption.label;
-  const ActiveShadowIcon = modeOption.icon;
   const parameterOptions = PARAMETERS_BY_MODE[activeShadowMode];
   const activeParameter = activeParameters[activeShadowMode];
   const activeParameterOption = parameterOptions.find(({ key }) => key === activeParameter) ?? parameterOptions[0];
@@ -329,7 +362,7 @@ export default function ShadowsPanel({ controller }: ShadowsPanelProps) {
       next = { ...next, opacity: DEFAULT_ACTIVATION_OPACITY };
     }
     setShadows((all) => ({ ...all, [mode]: next }));
-    applyShadow(mode, next);
+    applyShadow(mode, next, enabledModes[mode]);
   };
 
   // Moving any control of an untouched Contact / Cast shadow switches it on
@@ -344,7 +377,7 @@ export default function ShadowsPanel({ controller }: ShadowsPanelProps) {
     }
     if (mode === 'contact') setContact(next as ContactValues);
     else setCast(next as CastValues);
-    applyGround(mode, next);
+    applyGround(mode, next, enabledModes[mode]);
   };
 
   const updateContact = (patch: Partial<ContactValues>) => updateGround('contact', patch);
@@ -354,6 +387,29 @@ export default function ShadowsPanel({ controller }: ShadowsPanelProps) {
     if (mode === 'contact') updateContact({ [parameter]: value } as Partial<ContactValues>);
     else if (mode === 'cast') updateCast({ [parameter]: value } as Partial<CastValues>);
     else updateShadow(mode, { [parameter]: value } as Partial<ShadowValues>);
+  };
+
+  // Switches ONLY the currently selected shadow type On or Off. The other
+  // types are not touched, and the type's parameters are kept either way.
+  const setActiveEnabled = (next: boolean) => {
+    const mode = activeShadowMode;
+    if (mode === 'contact' || mode === 'cast') {
+      const previous = mode === 'contact' ? contact : cast;
+      const values = next && previous.opacity === 0 ? { ...previous, opacity: DEFAULT_ACTIVATION_OPACITY } : previous;
+      if (mode === 'contact') setContact(values as ContactValues);
+      else setCast(values as CastValues);
+      setEnabledModes((all) => ({ ...all, [mode]: next }));
+      applyGround(mode, values, next);
+      return;
+    }
+    let values = shadows[mode];
+    if (next) {
+      if (values.opacity === 0) values = { ...values, opacity: DEFAULT_ACTIVATION_OPACITY };
+      if (!isShadowActiveIgnoringOpacity(values)) values = { ...values, ...DEFAULT_ACTIVATION_SHADOW };
+    }
+    setShadows((all) => ({ ...all, [mode]: values }));
+    setEnabledModes((all) => ({ ...all, [mode]: next }));
+    applyShadow(mode, values, next);
   };
 
   const setActiveColor = (value: string) => {
@@ -380,6 +436,9 @@ export default function ShadowsPanel({ controller }: ShadowsPanelProps) {
         cast={cast}
         onContactChange={updateContact}
         onCastChange={updateCast}
+        enabled={activeEnabled}
+        onEnabledChange={setActiveEnabled}
+        enabledModes={enabledModes}
         onModeChange={setActiveShadowMode}
         onColorChange={setActiveColor}
         onBlurChange={(value) => setShadowParameterValue(activeShadowMode, 'blur', value)}
@@ -399,59 +458,8 @@ export default function ShadowsPanel({ controller }: ShadowsPanelProps) {
         data-testid="shadow-mini-bar"
       >
         <DropdownMenu
-          open={modeMenuOpen}
-          onOpenChange={(open) => {
-            setModeMenuOpen(open);
-            if (open) setParameterMenuOpen(false);
-          }}
-        >
-          <DropdownMenuTrigger asChild>
-            <button
-              type="button"
-              className="flex h-8 w-12 max-w-[48px] shrink-0 items-center justify-center gap-0.5 rounded-lg border border-white/10 bg-white/[0.04] px-1.5 text-primary transition-colors hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              aria-label={`Shadow type: ${activeLabel}`}
-              title={activeLabel}
-              data-testid="shadow-mode-trigger"
-            >
-              <ActiveShadowIcon size={14} aria-hidden="true" />
-              <ChevronDown size={11} className="shrink-0" aria-hidden="true" />
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent
-            align="start"
-            sideOffset={8}
-            className="w-52 border-cyan-400/20 bg-[#11141A] text-foreground"
-            data-testid="shadow-mode-menu"
-          >
-            <DropdownMenuLabel className="text-[10px] uppercase tracking-wider text-cyan-300">Shadow Type</DropdownMenuLabel>
-            <DropdownMenuSeparator className="bg-white/10" />
-            {SHADOW_MODE_OPTIONS.map(({ key, label, icon: Icon }) => {
-              const selected = activeShadowMode === key;
-              return (
-                <DropdownMenuItem
-                  key={key}
-                  onSelect={() => setActiveShadowMode(key)}
-                  className={`gap-2 text-xs focus:bg-primary/10 focus:text-foreground ${selected ? 'text-primary' : 'text-foreground'}`}
-                  aria-current={selected ? 'true' : undefined}
-                  data-testid={`shadow-mode-option-${key}`}
-                >
-                  <Icon size={14} className="shrink-0 text-primary" aria-hidden="true" />
-                  <span>{label}</span>
-                  <span className="ml-auto flex h-2 w-2 items-center justify-center" aria-hidden="true">
-                    {selected && <span className="h-1.5 w-1.5 rounded-full bg-primary shadow-[0_0_7px_rgba(0,245,255,0.95)]" />}
-                  </span>
-                </DropdownMenuItem>
-              );
-            })}
-          </DropdownMenuContent>
-        </DropdownMenu>
-
-        <DropdownMenu
           open={parameterMenuOpen}
-          onOpenChange={(open) => {
-            setParameterMenuOpen(open);
-            if (open) setModeMenuOpen(false);
-          }}
+          onOpenChange={setParameterMenuOpen}
         >
           <DropdownMenuTrigger asChild>
             <button
@@ -504,6 +512,7 @@ export default function ShadowsPanel({ controller }: ShadowsPanelProps) {
             step={1}
             value={[activeParameterValue]}
             onValueChange={([value]) => setShadowParameterValue(activeShadowMode, activeParameterOption.key, value)}
+            disabled={!activeEnabled}
             className="w-full"
             aria-label={`${activeLabel} ${activeParameterOption.label}`}
             data-testid={`shadow-slider-${activeParameterOption.key}`}
@@ -515,6 +524,12 @@ export default function ShadowsPanel({ controller }: ShadowsPanelProps) {
         >
           {activeParameterValue}{activeParameterOption.unit}
         </span>
+        <Switch
+          checked={activeEnabled}
+          onCheckedChange={setActiveEnabled}
+          aria-label={`Toggle ${activeLabel}`}
+          data-testid="shadow-enabled-toggle"
+        />
         <button
           type="button"
           onClick={() => setExpanded((open) => !open)}

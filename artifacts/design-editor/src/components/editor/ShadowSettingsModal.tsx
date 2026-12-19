@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { createContext, useContext, useState } from 'react';
 import { Label } from '@/components/ui/label';
 import { Slider } from '@/components/ui/slider';
+import { Switch } from '@/components/ui/switch';
 import { Layers2 } from 'lucide-react';
 import ShadowIcon from '@/components/icons/ShadowIcon';
 import { CastShadowIcon, ContactShadowIcon } from '@/components/icons/GroundShadowIcons';
@@ -16,8 +17,16 @@ export const SHADOW_MODE_OPTIONS = [
   { key: 'cast' as const, label: 'Cast Shadow', short: 'Cast', icon: CastShadowIcon },
 ];
 
+/** Sliders of a shadow type that is switched Off are inactive (like the 3D panel). */
+const StudioDisabledContext = createContext(false);
+
 interface ShadowSettingsModalProps {
   expanded: boolean;
+  /** On/Off state of the currently selected shadow type. */
+  enabled: boolean;
+  onEnabledChange: (enabled: boolean) => void;
+  /** On/Off state of every type, used for the small status dots on the type tabs. */
+  enabledModes: Record<ShadowMode, boolean>;
   mode: ShadowMode;
   color: string;
   blur: number;
@@ -56,6 +65,7 @@ function StudioSlider({
   onChange: (value: number) => void;
   testId: string;
 }) {
+  const disabled = useContext(StudioDisabledContext);
   return (
     <div className="min-w-0 space-y-1.5">
       <div className="flex min-w-0 items-center justify-between gap-2">
@@ -72,6 +82,7 @@ function StudioSlider({
         step={1}
         value={[value]}
         onValueChange={([next]) => onChange(next)}
+        disabled={disabled}
         className="w-full"
         aria-label={`${title ?? label} shadow`}
         data-testid={testId}
@@ -82,6 +93,9 @@ function StudioSlider({
 
 export default function ShadowSettingsModal({
   expanded,
+  enabled,
+  onEnabledChange,
+  enabledModes,
   mode,
   color,
   blur,
@@ -125,6 +139,17 @@ export default function ShadowSettingsModal({
             <ModeIcon size={14} className="shrink-0 text-primary" aria-hidden="true" />
             <span className="truncate text-xs font-semibold uppercase tracking-[0.12em] text-primary">Shadow Studio</span>
           </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <span className="text-[11px] text-muted-foreground" data-testid="shadow-studio-enabled-label">
+              {activeOption.label}
+            </span>
+            <Switch
+              checked={enabled}
+              onCheckedChange={onEnabledChange}
+              aria-label={`Toggle ${activeOption.label}`}
+              data-testid="shadow-studio-enabled-toggle"
+            />
+          </div>
         </div>
 
         <section className="space-y-2 border-t border-border pt-3">
@@ -152,12 +177,17 @@ export default function ShadowSettingsModal({
                 >
                   <Icon size={15} className="shrink-0" aria-hidden="true" />
                   <span className="max-w-full truncate">{short}</span>
+                  <span
+                    className={`h-1 w-1 rounded-full ${enabledModes[key] ? 'bg-primary shadow-[0_0_6px_rgba(0,245,255,0.9)]' : 'bg-transparent'}`}
+                    aria-hidden="true"
+                  />
                 </button>
               );
             })}
           </div>
         </section>
 
+        <StudioDisabledContext.Provider value={!enabled}>
         <section className="grid min-w-0 gap-3 border-t border-border pt-3 sm:grid-cols-2">
           <div className="min-w-0 space-y-3">
             <div>
@@ -230,6 +260,7 @@ export default function ShadowSettingsModal({
             )}
           </div>
         </section>
+        </StudioDisabledContext.Provider>
       </div>
     </div>
   );

@@ -9,6 +9,7 @@ const RULES: [string, string[]][] = [
   ['Inner Shadow', ['innerShadow', '_innerShadow']],
   ['3D Extrusion', ['effect3D', '_depth3d']],
   ['Apply Glow', ['_glow']],
+  ['Apply Perspective', ['_perspective']],
   ['Apply Texture', ['_texture', '_textureKey']],
   ['Adjust Image', ['filters', '_adjustments']],
   ['Text Effect', ['_textEffect', '_textCurve', 'typographyNeon', 'typographyTransform']],

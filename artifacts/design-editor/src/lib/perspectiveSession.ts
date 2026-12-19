@@ -1,4 +1,4 @@
-import { FabricImage, type Canvas, type FabricObject } from 'fabric';
+import type { Canvas, FabricObject } from 'fabric';
 import {
   CORNER_LABELS,
   EDGE_ORDER,
@@ -13,30 +13,40 @@ import {
   meshDivisions,
   projectedGridLines,
   quadBounds,
-  rectToQuad,
   type EdgeId,
   type PerspectiveAdjust,
   type PerspectiveMode,
   type Pt,
   type Quad,
 } from '@/lib/perspectiveMath';
+import {
+  capturePerspectiveSource,
+  flatQuad,
+  getPerspectiveData,
+  isIdentityOffsets,
+  offsetsToQuad,
+  quadToOffsets,
+  setPerspectiveData,
+} from '@/lib/perspectiveLayer';
 
 /**
- * Interactive 4-corner Perspective / Distort session for one Fabric object.
+ * Interactive 4-corner Perspective / Distort session for one Fabric object
+ * (image, text, shape, vector path or group).
  *
- * How it stays non-destructive and offline:
- *  1. On start the object is rasterised once at high resolution (its original
- *     vectors / pixels are untouched and stay on the canvas).
+ * Non-destructive and offline:
+ *  1. On start the layer is rasterised once, unrotated and unwarped, at high
+ *     resolution. The layer itself is untouched and keeps its real type.
  *  2. While editing, the object's own `render` is swapped for a projective mesh
- *     warp of that raster, so the live preview is drawn by Fabric itself - at
- *     the object's real z-order, zoom and device pixel ratio, and exports stay
- *     WYSIWYG. Its `toObject` is wrapped so history snapshots, autosave and
- *     JSON export keep serialising the untouched original.
+ *     warp of that raster, drawn by Fabric at the layer's real z-order, zoom
+ *     and device pixel ratio. `toObject` is wrapped so history snapshots keep
+ *     the layer's real lock flags.
  *  3. The cyan cage is a throw-away SVG layer inside the canvas wrapper. It is
  *     not a Fabric object, so nothing can be left behind on the canvas.
- *  4. Apply bakes the warp into a new image at full resolution, swaps it in at
- *     the same layer index and commits exactly one undo step. Cancel / destroy
- *     restore the original object and remove every overlay node.
+ *  4. Apply stores four relative corner offsets on the layer (`_perspective`,
+ *     see perspectiveLayer.ts) and commits exactly one undo step. Nothing is
+ *     baked: text stays editable text, shapes and paths stay editable vectors.
+ *     Re-opening the tool resumes from the stored corners. Cancel / destroy
+ *     restore the layer and remove every overlay node.
  */
 
 const ACCENT = '#00F5FF';
@@ -57,7 +67,10 @@ export interface PerspectiveUiState {
   adjust: PerspectiveAdjust;
   gridOn: boolean;
   gridDivisions: number;
+  /** Corners differ from when the tool opened (Apply is meaningful). */
   dirty: boolean;
+  /** Corners differ from the flat box (Reset is meaningful). */
+  canReset: boolean;
   busy: boolean;
   /** Non-fatal problem to show in the panel (e.g. Apply failed). */
   error: string | null;
@@ -162,16 +175,21 @@ export class PerspectiveSession {
   private gridOn = false;
   private gridDivisions = 4;
 
+  /** Corners when the session opened (the stored warp, or the flat box). */
   private readonly initialQuad: Quad;
+  /** The flat, un-warped box: what Reset returns to. */
+  private readonly flat: Quad;
   private quad: Quad;
   private baseQuad: Quad;
+  private readonly boxW: number;
+  private readonly boxH: number;
+  private readonly center: Pt;
+  private readonly angle: number;
 
   /** High-res snapshot used by Apply. */
   private source: HTMLCanvasElement;
   private previewLo: HTMLCanvasElement;
   private previewHi: HTMLCanvasElement;
-  /** Raster pixels per design unit of `source`. */
-  private readonly density: number;
 
   // Saved original state, restored on cancel.
   private readonly saved: {
@@ -212,14 +230,19 @@ export class PerspectiveSession {
     deps: PerspectiveSessionDeps,
     source: HTMLCanvasElement,
     quad: Quad,
-    density: number,
+    flat: Quad,
+    box: { W: number; H: number; center: Pt; angle: number },
   ) {
     this.canvas = canvas;
     this.target = target;
     this.deps = deps;
     this.source = source;
-    this.density = density;
     this.initialQuad = cloneQuad(quad);
+    this.flat = cloneQuad(flat);
+    this.boxW = box.W;
+    this.boxH = box.H;
+    this.center = box.center;
+    this.angle = box.angle;
     this.quad = cloneQuad(quad);
     this.baseQuad = cloneQuad(quad);
     this.previewHi = fitCanvas(source, PREVIEW_HI);
@@ -273,53 +296,18 @@ export class PerspectiveSession {
   /** Starts a session, or returns null when the object cannot be rasterised. */
   static start(canvas: Canvas, target: FabricObject, deps: PerspectiveSessionDeps): PerspectiveSession | null {
     if (!isPerspectiveEligible(target)) return null;
-    const t = target as AnyObj;
+    const src = capturePerspectiveSource(target);
+    if (!src) return null;
+    const raster = src.canvas;
 
-    const bounds = target.getBoundingRect();
-    const bw = Math.max(1, bounds.width);
-    const bh = Math.max(1, bounds.height);
+    const center = target.getCenterPoint();
+    const angle = (target as AnyObj).angle ?? 0;
+    const flat = flatQuad(center, angle, src.W, src.H);
+    const stored = getPerspectiveData(target);
+    let quad = stored ? offsetsToQuad(stored.offsets, center, angle, src.W, src.H) : flat;
+    if (!isValidQuad(quad)) quad = flat;
 
-    // Pick raster density: native resolution for images, 2x minimum for
-    // vectors / text, always within canvas size limits.
-    let mult = 2;
-    if (t.type === 'image') {
-      const sx = Math.abs(t.scaleX ?? 1) || 1;
-      const sy = Math.abs(t.scaleY ?? 1) || 1;
-      mult = 1 / Math.min(sx, sy);
-    }
-    mult = clamp(mult, 2, 8);
-    mult = Math.min(mult, MAX_RASTER_SIDE / Math.max(bw, bh), Math.sqrt(MAX_RASTER_PIXELS / (bw * bh)));
-    mult = Math.max(0.1, mult);
-
-    // Snapshot with neutral opacity / blend / shadow so they are carried over
-    // as live layer properties instead of being baked into the pixels.
-    const prevOpacity = t.opacity;
-    const prevBlend = t.globalCompositeOperation;
-    let raster: HTMLCanvasElement | null = null;
-    try {
-      t.opacity = 1;
-      t.globalCompositeOperation = 'source-over';
-      raster = (t as FabricObject).toCanvasElement({
-        multiplier: mult,
-        enableRetinaScaling: false,
-        withoutShadow: true,
-      }) as HTMLCanvasElement;
-    } catch {
-      raster = null;
-    } finally {
-      t.opacity = prevOpacity;
-      t.globalCompositeOperation = prevBlend;
-    }
-    if (!raster || raster.width < 2 || raster.height < 2) return null;
-
-    // Fabric centres the object in its raster, so the raster covers
-    // [centre - size/2, centre + size/2] in design units.
-    const centre = target.getCenterPoint();
-    const wUnits = raster.width / mult;
-    const hUnits = raster.height / mult;
-    const quad = rectToQuad(centre.x - wUnits / 2, centre.y - hUnits / 2, wUnits, hUnits);
-
-    const session = new PerspectiveSession(canvas, target, deps, raster, quad, mult);
+    const session = new PerspectiveSession(canvas, target, deps, raster, quad, flat, { W: src.W, H: src.H, center, angle });
     try {
       session.install();
     } catch (error) {
@@ -466,6 +454,7 @@ export class PerspectiveSession {
       gridOn: this.gridOn,
       gridDivisions: this.gridDivisions,
       dirty: this.isDirty(),
+      canReset: this.quad.some((p, i) => Math.abs(p.x - this.flat[i].x) > 0.01 || Math.abs(p.y - this.flat[i].y) > 0.01),
       busy: this.busy,
       error: this.lastError,
       sourceSize: { width: this.source.width, height: this.source.height },
@@ -506,8 +495,8 @@ export class PerspectiveSession {
   /** Restores the original four corners and zeroes every slider. */
   reset() {
     if (!this.alive || this.busy) return;
-    this.quad = cloneQuad(this.initialQuad);
-    this.baseQuad = cloneQuad(this.initialQuad);
+    this.quad = cloneQuad(this.flat);
+    this.baseQuad = cloneQuad(this.flat);
     this.adjust = { ...ZERO_ADJUST };
     this.markLive();
     this.refresh();
@@ -524,8 +513,8 @@ export class PerspectiveSession {
   }
 
   /**
-   * Bakes the warp into a new high-resolution image, swaps it in at the same
-   * layer index and pushes one undo step. Resolves true on success.
+   * Stores the warp on the layer (no pixels are baked, the layer keeps its
+   * type and every editable property) and pushes one undo step.
    */
   async apply(): Promise<boolean> {
     if (!this.alive || this.busy || !this.isDirty()) return false;
@@ -535,78 +524,15 @@ export class PerspectiveSession {
     if (!this.alive) return false;
 
     try {
-      const quad = cloneQuad(this.quad);
-      const b = quadBounds(quad);
-      const pad = 2;
-
-      // Output density: keep the source's pixel density, within canvas limits.
-      let density = this.density;
-      const maxByWidth = (MAX_RASTER_SIDE - pad * 2) / Math.max(b.width, 1);
-      const maxByHeight = (MAX_RASTER_SIDE - pad * 2) / Math.max(b.height, 1);
-      const maxByPixels = Math.sqrt(MAX_RASTER_PIXELS / Math.max(b.width * b.height, 1));
-      density = Math.max(0.05, Math.min(density, maxByWidth, maxByHeight, maxByPixels));
-
-      const outW = Math.max(2, Math.ceil(b.width * density) + pad * 2);
-      const outH = Math.max(2, Math.ceil(b.height * density) + pad * 2);
-      const out = document.createElement('canvas');
-      out.width = outW;
-      out.height = outH;
-      const ctx = out.getContext('2d');
-      if (!ctx) throw new Error('2D canvas unavailable');
-
-      const quadPx = quad.map((p) => ({
-        x: (p.x - b.left) * density + pad,
-        y: (p.y - b.top) * density + pad,
-      })) as Quad;
-      const ok = drawProjectiveMesh(
-        ctx,
-        this.source,
-        this.source.width,
-        this.source.height,
-        quadPx,
-        meshDivisions(quadPx, 24, 48),
-        0.6,
-      );
-      if (!ok) throw new Error('Degenerate corner layout');
-
-      const dataUrl = out.toDataURL('image/png');
-      releaseCanvas(out);
-      const img = await FabricImage.fromURL(dataUrl);
-      if (!this.alive) return false;
-
+      const offsets = quadToOffsets(cloneQuad(this.quad), this.center, this.angle, this.boxW, this.boxH);
+      if (offsets.some(([x, y]) => !Number.isFinite(x) || !Number.isFinite(y))) throw new Error('Degenerate corner layout');
       const t = this.target as AnyObj;
-      const s = this.saved;
-      const asAny = img as AnyObj;
-      img.set({
-        left: b.left - pad / density,
-        top: b.top - pad / density,
-        originX: 'left',
-        originY: 'top',
-        scaleX: 1 / density,
-        scaleY: 1 / density,
-        angle: 0,
-        opacity: s.opacity,
-      });
-      if (s.blend) asAny.globalCompositeOperation = s.blend;
-      if (t.shadow) asAny.shadow = t.shadow;
-      for (const k of LOCK_KEYS) {
-        if (s.locks[k] !== undefined) asAny[k] = s.locks[k];
-      }
-      const customName = t._isCustomName === true && typeof t._name === 'string' && t._name.trim();
-      asAny._name = customName ? t._name : `Perspective ${typeof t._name === 'string' && t._name ? t._name : 'Layer'}`;
-      asAny._isCustomName = true;
-      if (t._layerTag) asAny._layerTag = t._layerTag;
-      img.setCoords();
 
-      // Swap in place. `applying` stops the object:removed listener from
-      // treating this as a lost target.
       this.applying = true;
-      const index = this.canvas.getObjects().indexOf(this.target);
       this.alive = false;
       this.uninstall(true);
-      this.canvas.remove(this.target);
-      this.canvas.insertAt(index < 0 ? this.canvas.getObjects().length : index, img);
-      this.canvas.setActiveObject(img);
+      setPerspectiveData(this.target, isIdentityOffsets(offsets) ? null : { v: 1, offsets });
+      t.dirty = true;
       this.canvas.requestRenderAll();
       this.deps.commit();
       this.applying = false;
@@ -617,7 +543,7 @@ export class PerspectiveSession {
       this.applying = false;
       if (this.alive) {
         this.busy = false;
-        this.lastError = 'Apply failed. Try a smaller distortion or reduce the object size.';
+        this.lastError = 'Apply failed. Try a smaller distortion.';
         this.emit();
       }
       return false;
@@ -745,6 +671,7 @@ export class PerspectiveSession {
           this.cache = cache;
           this.cacheKey = key;
         }
+        t._setShadow?.(ctx);
         ctx.drawImage(
           this.cache,
           b.left - padPx / scale,

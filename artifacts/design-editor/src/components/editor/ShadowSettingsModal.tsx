@@ -219,7 +219,7 @@ export default function ShadowSettingsModal({
 
             {mode === 'contact' && (
               <>
-                <StudioSlider label="Hover Height" title="Elevation / Hover Height" value={contact.elevation} min={0} max={150} unit="px" onChange={(v) => onContactChange({ elevation: v })} testId="shadow-studio-contact-elevation" />
+                <StudioSlider label="Hover Height" title="Elevation / Hover Height" value={contact.elevation} min={-150} max={150} unit="px" onChange={(v) => onContactChange({ elevation: v })} testId="shadow-studio-contact-elevation" />
                 <StudioSlider label="Width Scale" value={contact.widthScale} min={30} max={160} unit="%" onChange={(v) => onContactChange({ widthScale: v })} testId="shadow-studio-contact-width" />
                 <StudioSlider label="Floor Depth" title="Floor Perspective / Depth" value={contact.depth} min={10} max={100} unit="%" onChange={(v) => onContactChange({ depth: v })} testId="shadow-studio-contact-depth" />
                 <StudioSlider label="Contact Core" title="Contact Core Intensity" value={contact.core} min={0} max={100} unit="%" onChange={(v) => onContactChange({ core: v })} testId="shadow-studio-contact-core" />

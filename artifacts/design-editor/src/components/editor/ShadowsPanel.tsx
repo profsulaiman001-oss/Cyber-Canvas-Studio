@@ -62,7 +62,7 @@ const DROP_INNER_PARAMETERS: ShadowParameterOption[] = [
 ];
 
 const CONTACT_PARAMETERS: ShadowParameterOption[] = [
-  { key: 'elevation', label: 'Hover Height', icon: ArrowDownToLine, min: 0, max: 150, unit: 'px' },
+  { key: 'elevation', label: 'Hover Height', icon: ArrowDownToLine, min: -150, max: 150, unit: 'px' },
   { key: 'widthScale', label: 'Width Scale', icon: MoveHorizontal, min: 30, max: 160, unit: '%' },
   { key: 'depth', label: 'Floor Depth', icon: ChevronsUpDown, min: 10, max: 100, unit: '%' },
   { key: 'core', label: 'Contact Core', icon: CircleDot, min: 0, max: 100, unit: '%' },

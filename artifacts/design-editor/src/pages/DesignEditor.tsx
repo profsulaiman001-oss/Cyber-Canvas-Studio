@@ -62,6 +62,9 @@ import { useSpxProject } from '@/hooks/useSpxProject';
 import { usePageManager } from '@/hooks/usePageManager';
 import { PageManagerContext } from '@/components/pages/PageManagerContext';
 import PageStrip from '@/components/pages/PageStrip';
+import AnimationPanel from '@/components/editor/AnimationPanel';
+import { AnimationContext } from '@/components/animation/AnimationContext';
+import { useAnimationPlayer } from '@/hooks/useAnimationPlayer';
 import MobilePageBar from '@/components/pages/MobilePageBar';
 import type { DesignOpener } from '@/hooks/useIncomingFiles';
 import { spxFileAccept } from '@/utils/spxPlatform';
@@ -408,6 +411,15 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
     onStructureChanged: handleCanvasChanged,
   });
   scheduleThumbnailRef.current = pageManager.scheduleThumbnail;
+  // Live motion preview: temporary render-time offsets only, never saved layer data.
+  const animationApi = useAnimationPlayer({
+    getCanvas: rawController.getCanvas,
+    designSize: state.canvasSize,
+    pageDuration: pageManager.api.pageDuration,
+    setPageDuration: pageManager.api.setPageDuration,
+    activePageIndex: state.activePageIndex,
+    busy: pageManager.api.busy,
+  });
   const controller: typeof rawController = {
     ...rawController,
     getJSON: pageManager.getJSON,
@@ -1593,6 +1605,7 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
     <>
           <ShadowsPanel controller={controller} />
           <ThreeDPanel controller={controller} />
+          <AnimationPanel controller={controller} />
           <TypographyPanel controller={controller} />
           <AdjustPanel controller={controller} />
           <FiltersPanel controller={controller} />
@@ -1779,6 +1792,7 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
 
   return (
     <PageManagerContext.Provider value={pageManager.api}>
+    <AnimationContext.Provider value={animationApi}>
     <div
       className="flex flex-col w-full overflow-hidden select-none"
       style={{
@@ -2129,6 +2143,7 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
         </AlertDialogContent>
       </AlertDialog>
     </div>
+    </AnimationContext.Provider>
     </PageManagerContext.Provider>
   );
 }

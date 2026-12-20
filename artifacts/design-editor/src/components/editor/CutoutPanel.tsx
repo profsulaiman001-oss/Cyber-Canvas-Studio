@@ -2,7 +2,8 @@ import { createPortal } from 'react-dom';
 import { useEffect, useRef, useState } from 'react';
 import { FabricImage, util, Point, type FabricObject } from 'fabric';
 import {
-  ChevronDown, ChevronUp, Circle, Compass, Contrast, Eye, Feather, Layers, Move, MoveDiagonal, RotateCcw, Scissors, SlidersHorizontal,
+  ArrowLeftRight, ChevronDown, ChevronUp, Circle, Compass, Contrast, Eye, Feather, Hexagon, Layers, Move, MoveDiagonal, Pencil,
+  RotateCcw, Scissors, Slash, SlidersHorizontal,
   type LucideIcon,
 } from 'lucide-react';
 import { Slider } from '@/components/ui/slider';
@@ -31,6 +32,25 @@ const PRESETS: Record<string, () => Node[]> = {
   'Diagonal Curve': () => [n(0, 0), n(1, 0, 0, 0, -.1, .45), n(0, 1, .45, -.1)],
 };
 
+/* Drawn cutting tools. Their geometry lives in 0..1 object space like the presets, but as
+   plain point lists (no Bézier handles). They share the exact same feather / mask / split engine. */
+type Kind = 'bezier' | 'freehand' | 'knife' | 'polygon';
+const DRAW_TOOLS: Record<string, { kind: Exclude<Kind, 'bezier'>; icon: LucideIcon; title: string; hint: string }> = {
+  Freehand: {
+    kind: 'freehand', icon: Pencil, title: 'Freehand (lasso cut)',
+    hint: 'Drag on the canvas to draw a loop around the area. Draw again to replace it.',
+  },
+  Knife: {
+    kind: 'knife', icon: Slash, title: 'Knife (straight line cut)',
+    hint: 'Drag a straight line across the object. Drag either end point to adjust it.',
+  },
+  Polygon: {
+    kind: 'polygon', icon: Hexagon, title: 'Polygon (point-to-point cut)',
+    hint: 'Click or tap to place points. Click the first point or double-click to close the shape. Drag points to adjust.',
+  },
+};
+type Region = { kind: 'bezier'; nodes: Node[] } | { kind: 'poly'; pts: XY[] };
+
 /* Live slice parameters + the dropdown / slider metadata that drives the quick-strip. */
 type Vals = {
   feather: number; curve: number; angle: number; position: number; gap: number;
@@ -52,6 +72,13 @@ const PARAMS: Record<Param, { label: string; min: number; max: number; unit: str
   tolerance: { label: 'Tolerance', min: 1, max: 100, unit: '%', icon: SlidersHorizontal },
 };
 const SLICE_PARAMS: Param[] = ['feather', 'curve', 'angle', 'position', 'gap'];
+/* Curve Amount only reshapes Bézier handles; Slice Angle / Position only make sense for the knife line. */
+const KIND_PARAMS: Record<Kind, Param[]> = {
+  bezier: SLICE_PARAMS,
+  knife: ['feather', 'angle', 'position', 'gap'],
+  freehand: ['feather', 'gap'],
+  polygon: ['feather', 'gap'],
+};
 const ERASER_PARAMS: Param[] = ['size', 'hardness', 'tolerance', 'softness', 'opacity'];
 const MODES: { id: Mode; label: string }[] = [{ id: 'in', label: 'Mask In' }, { id: 'out', label: 'Mask Out' }, { id: 'split', label: 'Split' }];
 
@@ -91,14 +118,49 @@ function trace(c: CanvasRenderingContext2D, nodes: Node[], w: number, h: number)
   c.closePath();
 }
 
-/* keepInside=false removes the inside of the path. */
-function cut(src: HTMLCanvasElement, nodes: Node[], feather: number, keepInside: boolean) {
-  const mask = make(src.width, src.height), m = mask.getContext('2d')!;
-  m.filter = `blur(${feather}px)`;
-  trace(m, nodes, src.width, src.height);
-  m.fill();
+/* Sharp straight-edged closed path through `pts` (0..1 object space). */
+function tracePoly(c: CanvasRenderingContext2D, pts: XY[], w: number, h: number) {
+  c.beginPath();
+  c.moveTo(pts[0][0] * w, pts[0][1] * h);
+  for (let k = 1; k < pts.length; k++) c.lineTo(pts[k][0] * w, pts[k][1] * h);
+  c.closePath();
+}
+
+const traceRegion = (c: CanvasRenderingContext2D, r: Region, w: number, h: number) =>
+  r.kind === 'bezier' ? trace(c, r.nodes, w, h) : tracePoly(c, r.pts, w, h);
+
+/* Shoelace area in 0..1 object space; used to discard accidental taps / tiny scribbles. */
+function area(pts: XY[]) {
+  let s = 0;
+  for (let k = 0; k < pts.length; k++) {
+    const a = pts[k], b = pts[(k + 1) % pts.length];
+    s += a[0] * b[1] - b[0] * a[1];
+  }
+  return Math.abs(s) / 2;
+}
+
+/* A knife line splits the plane in two; the "first" side is a huge polygon on one side of it. */
+function halfPlane(a: XY, b: XY, W: number, H: number): XY[] | null {
+  const dx = (b[0] - a[0]) * W, dy = (b[1] - a[1]) * H, len = Math.hypot(dx, dy);
+  if (len < 4) return null;
+  const ux = dx / len, uy = dy / len, nx = -uy, ny = ux, L = (W + H) * 4;
+  const px = (x: number, y: number): XY => [x / W, y / H];
+  const ax = a[0] * W, ay = a[1] * H, bx = b[0] * W, by = b[1] * H;
+  return [
+    px(ax - ux * L, ay - uy * L), px(bx + ux * L, by + uy * L),
+    px(bx + ux * L + nx * L, by + uy * L + ny * L), px(ax - ux * L + nx * L, ay - uy * L + ny * L),
+  ];
+}
+
+/* keepInside=false removes the inside of the region. A missing region leaves the image untouched. */
+function cut(src: HTMLCanvasElement, region: Region | null, feather: number, keepInside: boolean) {
   const out = make(src.width, src.height), o = out.getContext('2d')!;
   o.drawImage(src, 0, 0);
+  if (!region) return out;
+  const mask = make(src.width, src.height), m = mask.getContext('2d')!;
+  m.filter = `blur(${feather}px)`;
+  traceRegion(m, region, src.width, src.height);
+  m.fill();
   o.globalCompositeOperation = keepInside ? 'destination-in' : 'destination-out';
   o.drawImage(mask, 0, 0);
   return out;
@@ -133,8 +195,10 @@ export function CutoutPanel({ controller }: { controller: ReturnType<typeof useF
   const [ready, setReady] = useState(false);
   const [round, setRound] = useState(0);
   const [erased, setErased] = useState(false);
-  const live = useRef({ mode, v, restore });
-  live.current = { mode, v, restore };
+  const [invert, setInvert] = useState(false);
+  const [hasShape, setHasShape] = useState(true); // false while a drawn cut tool has nothing valid to apply yet
+  const live = useRef({ mode, v, restore, invert });
+  live.current = { mode, v, restore, invert };
   // Desktop only: the eraser's quick controls render into the top properties
   // bar, so they share this component's state instead of duplicating it.
   const [topSlot, setTopSlot] = useState<HTMLElement | null>(null);
@@ -144,17 +208,19 @@ export function CutoutPanel({ controller }: { controller: ReturnType<typeof useF
   const api = useRef<{ preset(k: string): void; reset(): void; apply(): void; draw(): void } | null>(null);
   // Docked panels are permanent inspectors: the studio drawer is always open (same as 3D).
   const expanded = expandedLocal || desktop;
-  const params = tool === 'eraser' ? ERASER_PARAMS : SLICE_PARAMS;
+  const drawTool = DRAW_TOOLS[preset];
+  const shapeKind: Kind = drawTool?.kind ?? 'bezier';
+  const params = tool === 'eraser' ? ERASER_PARAMS : KIND_PARAMS[shapeKind];
   const activeParam: Param = params.includes(param) ? param : params[0];
 
   /* Fresh session every time the tool opens: collapsed strip, default values, Arch preset. */
   useEffect(() => {
     setExpanded(false);
-    if (tool === 'slice') { setV((cur) => ({ ...cur, ...SLICE_DEFAULTS })); setPreset('Arch'); setParam('feather'); }
+    if (tool === 'slice') { setV((cur) => ({ ...cur, ...SLICE_DEFAULTS })); setPreset('Arch'); setParam('feather'); setInvert(false); setHasShape(true); }
     if (tool === 'eraser') setParam('size');
   }, [tool]);
 
-  useEffect(() => api.current?.draw(), [mode, v]);
+  useEffect(() => api.current?.draw(), [mode, v, invert]);
   useEffect(() => { setErased(false); }, [tool, selected, round]);
 
   useEffect(() => {
@@ -183,7 +249,25 @@ export function CutoutPanel({ controller }: { controller: ReturnType<typeof useF
       const mask = make(W, H), mc = mask.getContext('2d')!;
       const work = make(W, H), wc = work.getContext('2d')!;
       let base = PRESETS.Arch(), dirty = false;
+      /* Active cutting tool + the shape drawn for it (all in 0..1 object space). */
+      let kind: Kind = 'bezier';
+      let lasso: { pts: XY[]; open: boolean } | null = null;
+      let knife: [XY, XY] | null = null;
+      let poly: { pts: XY[]; closed: boolean } = { pts: [], closed: false };
+      let hover: XY | null = null; // polygon rubber-band target, in object pixels
       const nodesNow = () => effective(base, xf(live.current.v, W, H));
+      /* Only the knife line follows Slice Angle / Position; drawn loops and polygons are placed directly. */
+      const tfNow = (): Xf => (kind === 'knife' ? xf(live.current.v, W, H) : { a: 0, s: 1, ox: 0, oy: 0, W, H });
+      const norm = (q: XY): XY => [q[0] / W, q[1] / H];
+      const regionNow = (): Region | null => {
+        if (kind === 'bezier') return { kind: 'bezier', nodes: nodesNow() };
+        if (kind === 'freehand') return lasso && !lasso.open && lasso.pts.length >= 3 ? { kind: 'poly', pts: lasso.pts } : null;
+        if (kind === 'polygon') return poly.closed && poly.pts.length >= 3 ? { kind: 'poly', pts: poly.pts } : null;
+        if (!knife) return null;
+        const t = tfNow(), pts = halfPlane(fwdP(knife[0], t), fwdP(knife[1], t), W, H);
+        return pts ? { kind: 'poly', pts } : null;
+      };
+      const syncShape = () => setHasShape(regionNow() !== null);
       const fill = () => { mc.clearRect(0, 0, W, H); mc.fillRect(0, 0, W, H); };
       fill();
 
@@ -198,8 +282,7 @@ export function CutoutPanel({ controller }: { controller: ReturnType<typeof useF
         if (!fc.getObjects().includes(target)) return; // e.g. undo reloaded the canvas
         if (el.width !== fc.getWidth()) el.width = fc.getWidth();
         if (el.height !== fc.getHeight()) el.height = fc.getHeight();
-        const c = el.getContext('2d')!, m = total(), { mode, v } = live.current;
-        const nodes = nodesNow();
+        const c = el.getContext('2d')!, m = total(), { mode, v, invert } = live.current;
         const unit = 1 / Math.hypot(m[0], m[1]);
         c.setTransform(1, 0, 0, 1, 0, 0);
         c.clearRect(0, 0, el.width, el.height);
@@ -212,21 +295,57 @@ export function CutoutPanel({ controller }: { controller: ReturnType<typeof useF
           c.drawImage(work, 0, 0);
           return;
         }
-        if (mode === 'split') {
-          const gap = v.gap * unit;
-          c.drawImage(cut(src, nodes, v.feather, false), -gap, -gap);
-          c.drawImage(cut(src, nodes, v.feather, true), gap, gap);
-        } else c.drawImage(cut(src, nodes, v.feather, mode === 'out'), 0, 0);
+        const region = regionNow();
+        if (mode === 'split' && region) {
+          // Invert swaps which half is pushed which way.
+          const gap = v.gap * unit * (invert ? -1 : 1);
+          c.drawImage(cut(src, region, v.feather, false), -gap, -gap);
+          c.drawImage(cut(src, region, v.feather, true), gap, gap);
+        } else c.drawImage(cut(src, region, v.feather, (mode === 'out') !== invert), 0, 0);
         c.globalAlpha = 1;
         c.strokeStyle = c.fillStyle = '#00F5FF';
         c.lineWidth = 2 * unit;
-        trace(c, nodes, W, H); c.stroke();
-        for (const a of nodes) {
-          c.beginPath(); c.moveTo(a.i[0] * W, a.i[1] * H); c.lineTo(a.p[0] * W, a.p[1] * H);
-          c.lineTo(a.o[0] * W, a.o[1] * H); c.stroke();
-          for (const [q, r] of [[a.p, 8], [a.i, 5], [a.o, 5]] as [XY, number][]) {
-            c.beginPath(); c.arc(q[0] * W, q[1] * H, r * unit, 0, 7); c.fill();
+        const dot = (q: XY, r = 8) => { c.beginPath(); c.arc(q[0] * W, q[1] * H, r * unit, 0, 7); c.fill(); };
+        const line = (pts: XY[], close: boolean) => {
+          c.beginPath();
+          pts.forEach((q, k) => (k ? c.lineTo(q[0] * W, q[1] * H) : c.moveTo(q[0] * W, q[1] * H)));
+          if (close) c.closePath();
+          c.stroke();
+        };
+        if (kind === 'bezier') {
+          const nodes = nodesNow();
+          trace(c, nodes, W, H); c.stroke();
+          for (const a of nodes) {
+            c.beginPath(); c.moveTo(a.i[0] * W, a.i[1] * H); c.lineTo(a.p[0] * W, a.p[1] * H);
+            c.lineTo(a.o[0] * W, a.o[1] * H); c.stroke();
+            for (const [q, r] of [[a.p, 8], [a.i, 5], [a.o, 5]] as [XY, number][]) dot(q, r);
           }
+        } else if (kind === 'knife' && knife) {
+          const t = tfNow(), a = fwdP(knife[0], t), b = fwdP(knife[1], t);
+          const dx = (b[0] - a[0]) * W, dy = (b[1] - a[1]) * H, len = Math.hypot(dx, dy);
+          if (len > 0.5) { // faint dashed guide showing where the cut continues past the end points
+            const ux = dx / len, uy = dy / len, L = (W + H) * 2;
+            c.save();
+            c.globalAlpha = 0.55; c.setLineDash([8 * unit, 6 * unit]);
+            c.beginPath(); c.moveTo(a[0] * W - ux * L, a[1] * H - uy * L); c.lineTo(b[0] * W + ux * L, b[1] * H + uy * L); c.stroke();
+            c.restore();
+          }
+          line([a, b], false);
+          dot(a); dot(b);
+        } else if (kind === 'freehand' && lasso) {
+          line(lasso.pts, !lasso.open);
+          dot(lasso.pts[0]);
+        } else if (kind === 'polygon' && poly.pts.length) {
+          line(poly.pts, poly.closed);
+          if (!poly.closed && hover) {
+            const last = poly.pts[poly.pts.length - 1];
+            c.save();
+            c.globalAlpha = 0.6; c.setLineDash([6 * unit, 5 * unit]);
+            c.beginPath(); c.moveTo(last[0] * W, last[1] * H); c.lineTo(hover[0], hover[1]); c.stroke();
+            c.restore();
+          }
+          // The first point grows into a larger "close here" target once the shape can be closed.
+          poly.pts.forEach((q, k) => dot(q, k === 0 && !poly.closed && poly.pts.length >= 3 ? 11 : 8));
         }
       };
 
@@ -238,6 +357,7 @@ export function CutoutPanel({ controller }: { controller: ReturnType<typeof useF
       };
 
       let drag: ((q: XY) => void) | null = null;
+      let finish: (() => void) | null = null; // runs once when the current gesture ends
       el.onpointerdown = (e) => {
         e.preventDefault();
         el.setPointerCapture(e.pointerId);
@@ -293,6 +413,74 @@ export function CutoutPanel({ controller }: { controller: ReturnType<typeof useF
           return;
         }
         const m = total(), reach = 22 / Math.hypot(m[0], m[1]);
+
+        if (kind !== 'bezier') {
+          /* Index of the point (given in displayed 0..1 space) within reach of the touch, or -1. */
+          const nearest = (pts: XY[]) => {
+            let best = reach, at = -1;
+            pts.forEach((p, k) => {
+              const d = Math.hypot(p[0] * W - start[0], p[1] * H - start[1]);
+              if (d <= best) { best = d; at = k; }
+            });
+            return at;
+          };
+
+          if (kind === 'knife') {
+            const t = tfNow(), prev = knife;
+            const at = knife ? nearest(knife.map((p) => fwdP(p, t))) : -1;
+            if (knife && at >= 0) {
+              const ends = knife;
+              drag = (q) => { ends[at] = invP(q, t); };
+            } else {
+              const s = invP(start, t), ends: [XY, XY] = [s, [s[0], s[1]]];
+              knife = ends;
+              drag = (q) => { ends[1] = invP(q, t); };
+              // A bare tap must not wipe a line that was already drawn.
+              finish = () => {
+                if (Math.hypot((ends[1][0] - ends[0][0]) * W, (ends[1][1] - ends[0][1]) * H) < 4) knife = prev;
+                syncShape();
+              };
+            }
+            finish = finish ?? syncShape;
+            draw();
+            return;
+          }
+
+          if (kind === 'freehand') {
+            const prev = lasso, stroke = { pts: [norm(start)], open: true };
+            const step = 3 / Math.hypot(m[0], m[1]); // sample roughly every 3 screen px
+            let last = start;
+            lasso = stroke;
+            setHasShape(false);
+            drag = (q) => {
+              if (Math.hypot(q[0] - last[0], q[1] - last[1]) < step) return;
+              stroke.pts.push(norm(q)); last = q;
+            };
+            finish = () => {
+              stroke.open = false;
+              if (stroke.pts.length < 3 || area(stroke.pts) < 0.001) lasso = prev; // stray tap / scribble: keep the old loop
+              syncShape();
+            };
+            draw();
+            return;
+          }
+
+          /* Polygon: sharp straight-edge vertices. */
+          const at = nearest(poly.pts);
+          if (poly.closed) {
+            if (at >= 0) { const pts = poly.pts; drag = (q) => { pts[at] = norm(q); }; }
+            else poly = { pts: [norm(start)], closed: false }; // click away from the shape starts a new one
+          } else if (at === 0 && poly.pts.length >= 3) {
+            poly.closed = true; hover = null; // click the first point to close
+          } else if (at >= 0) {
+            const pts = poly.pts; drag = (q) => { pts[at] = norm(q); };
+          } else poly.pts.push(norm(start));
+          finish = syncShape;
+          syncShape();
+          draw();
+          return;
+        }
+
         const shown = nodesNow();
         let best = reach, hitIdx = -1, hitKey: keyof Node = 'p';
         for (let idx = 0; idx < shown.length; idx++) for (const key of ['i', 'o', 'p'] as const) {
@@ -315,8 +503,21 @@ export function CutoutPanel({ controller }: { controller: ReturnType<typeof useF
           a[key] = [a.p[0] + dx / s / W, a.p[1] + dy / s / H];
         };
       };
-      el.onpointermove = (e) => { if (drag) { drag(local(e)); draw(); } };
-      el.onpointerup = el.onpointercancel = () => { drag = null; };
+      el.onpointermove = (e) => {
+        if (drag) { drag(local(e)); draw(); return; }
+        if (tool === 'slice' && kind === 'polygon' && !poly.closed && poly.pts.length) { hover = local(e); draw(); }
+      };
+      el.onpointerup = el.onpointercancel = () => {
+        drag = null;
+        if (finish) { const done = finish; finish = null; done(); draw(); }
+      };
+      el.onpointerleave = () => { if (hover) { hover = null; draw(); } };
+      el.ondblclick = (e) => {
+        if (tool !== 'slice' || kind !== 'polygon' || poly.closed || poly.pts.length < 3) return;
+        e.preventDefault();
+        poly.closed = true; hover = null;
+        syncShape(); draw();
+      };
 
       const add = (canvas: HTMLCanvasElement, index: number, dx = 0, dy = 0) => {
         const at = new Point(dx, dy).transform(matrix);
@@ -326,21 +527,22 @@ export function CutoutPanel({ controller }: { controller: ReturnType<typeof useF
         return img;
       };
       const apply = () => {
-        const { mode, v } = live.current;
+        const { mode, v, invert } = live.current;
         if (tool === 'eraser' && !dirty) return;
-        const nodes = nodesNow();
+        const region = tool === 'slice' ? regionNow() : null;
+        if (tool === 'slice' && !region) return; // a drawn cut tool with no valid shape yet
         const parts = tool === 'slice' && mode === 'split'
-          ? [trim(cut(src, nodes, v.feather, false)), trim(cut(src, nodes, v.feather, true))]
+          ? [trim(cut(src, region, v.feather, false)), trim(cut(src, region, v.feather, true))]
           : [];
         if (parts.length && parts.some((p) => !p)) { window.alert('Move the path so it crosses the object.'); return; }
         const index = fc.getObjects().indexOf(target);
         if (index < 0) return;
         draw();
-        const result = tool === 'eraser' ? work : cut(src, nodes, v.feather, mode === 'out');
+        const result = tool === 'eraser' ? work : cut(src, region, v.feather, (mode === 'out') !== invert);
         cleanup();
         fc.discardActiveObject();
         fc.remove(target);
-        const mm = total(), gap = v.gap / Math.hypot(mm[0], mm[1]); // same offset the preview shows
+        const mm = total(), gap = (v.gap / Math.hypot(mm[0], mm[1])) * (invert ? -1 : 1); // same offset the preview shows
         const made = parts.length
           ? parts.map((p, k) => add(p!.canvas, index + k, p!.dx + (k ? gap : -gap), p!.dy + (k ? gap : -gap)))
           : [add(result, index)];
@@ -361,11 +563,26 @@ export function CutoutPanel({ controller }: { controller: ReturnType<typeof useF
       };
       api.current = {
         draw, apply,
-        preset: (k) => { base = PRESETS[k](); draw(); },
-        reset: () => { base = PRESETS.Arch(); fill(); dirty = false; setErased(false); draw(); },
+        preset: (k) => {
+          const d = DRAW_TOOLS[k];
+          if (d) kind = d.kind; else { kind = 'bezier'; base = PRESETS[k](); }
+          hover = null;
+          el.style.cursor = kind === 'bezier' ? '' : 'crosshair';
+          syncShape();
+          draw();
+        },
+        reset: () => {
+          base = PRESETS.Arch(); kind = 'bezier';
+          lasso = null; knife = null; poly = { pts: [], closed: false }; hover = null;
+          el.style.cursor = '';
+          syncShape(); fill(); dirty = false; setErased(false); draw();
+        },
       };
       fc.on('after:render', draw);
       fc.requestRenderAll();
+      // Every (re)start of the engine begins on the Arch preset, so keep the panel controls in step with it.
+      if (tool === 'slice') { setPreset('Arch'); setInvert(false); }
+      setHasShape(true);
       setReady(true);
     })().catch(() => cleanup());
 
@@ -378,19 +595,25 @@ export function CutoutPanel({ controller }: { controller: ReturnType<typeof useF
   const setVal = (k: Param, n: number) => setV((cur) => ({ ...cur, [k]: n }));
   const gapOff = (k: Param) => k === 'gap' && mode !== 'split';
   const sliderOff = !ready || (tool === 'slice' && gapOff(activeParam));
-  const canApply = ready && (tool === 'slice' || erased);
+  const canApply = ready && (tool === 'slice' ? hasShape : erased);
   const canReset = ready && (tool === 'slice' || erased);
   const cancel = () => { setRound(round + 1); dispatch({ type: 'CLOSE_PANEL' }); };
   const reset = () => {
     api.current?.reset();
-    if (tool === 'slice') { setV((cur) => ({ ...cur, ...SLICE_DEFAULTS })); setPreset('Arch'); }
+    if (tool === 'slice') { setV((cur) => ({ ...cur, ...SLICE_DEFAULTS })); setPreset('Arch'); setInvert(false); }
   };
   const chip = (on = false) => `shrink-0 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition-colors ${on
     ? 'border-[#00F5FF] bg-[#00F5FF]/15 text-[#00F5FF]' : 'border-white/10 bg-white/[0.04] text-slate-300 hover:border-[#00F5FF]/40 hover:text-[#00F5FF]'} disabled:cursor-not-allowed disabled:opacity-40`;
 
   const modeButtons = tool === 'slice'
-    ? MODES.map((m) => (
-      <button key={m.id} className={chip(mode === m.id)} disabled={!ready} onClick={() => setMode(m.id)}>{m.label}</button>))
+    ? [
+      ...MODES.map((m) => (
+        <button key={m.id} className={chip(mode === m.id)} disabled={!ready} onClick={() => setMode(m.id)}>{m.label}</button>)),
+      <button key="invert" className={`${chip(invert)} inline-flex items-center gap-1`} disabled={!ready} aria-pressed={invert}
+        title="Flip the cut region" onClick={() => setInvert((on) => !on)} data-testid="slice-invert">
+        <ArrowLeftRight size={12} />Invert
+      </button>,
+    ]
     : [false, true].map((r) => (
       <button key={String(r)} className={chip(restore === r)} onClick={() => setRestore(r)}>{r ? 'Restore' : 'Erase'}</button>));
 
@@ -445,12 +668,25 @@ export function CutoutPanel({ controller }: { controller: ReturnType<typeof useF
 
           {tool === 'slice' && (
             <div className="space-y-2 border-t border-border pt-3">
-              <span className="text-[11px] text-muted-foreground">Curve shape</span>
+              <span className="text-[11px] text-muted-foreground">Curve shape / cut mode</span>
               <div className="grid grid-cols-2 gap-2">
                 {Object.keys(PRESETS).map((k) => (
                   <button key={k} className={chip(preset === k)} disabled={!ready}
                     onClick={() => { setPreset(k); api.current?.preset(k); }}>{k}</button>))}
               </div>
+              <div className="grid grid-cols-3 gap-2">
+                {Object.entries(DRAW_TOOLS).map(([k, d]) => {
+                  const Icon = d.icon;
+                  return (
+                    <button key={k} className={`${chip(preset === k)} inline-flex items-center justify-center gap-1`} disabled={!ready}
+                      title={d.title} aria-label={d.title} data-testid={`slice-tool-${d.kind}`}
+                      onClick={() => { setPreset(k); api.current?.preset(k); }}>
+                      <Icon size={12} />{k}
+                    </button>
+                  );
+                })}
+              </div>
+              {drawTool && <p className="text-[11px] leading-snug text-slate-400">{drawTool.hint}</p>}
             </div>
           )}
 

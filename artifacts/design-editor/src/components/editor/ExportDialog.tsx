@@ -569,7 +569,7 @@ export default function ExportDialog({ controller }: ExportDialogProps) {
                   )}
                   {noAnimation && (
                     <div className="text-[11px]" style={{ color: '#fbbf24' }} data-testid="text-no-animation">
-                      No layer on this page is animated. Add an In, Loop or Out animation first.
+                      No layer on this page is animated. Add an In, Loop or Out animation or a keyframe first.
                     </div>
                   )}
                 </section>

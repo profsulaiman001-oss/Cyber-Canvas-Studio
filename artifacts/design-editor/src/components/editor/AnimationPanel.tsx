@@ -18,6 +18,7 @@ import type { CanvasController } from '@/hooks/useFabricCanvas';
 import { useDock } from '@/components/layout/DockContext';
 import DockableTray from '@/components/layout/DockableTray';
 import { useAnimation } from '@/components/animation/AnimationContext';
+import MobileTimelineTab from '@/components/animation/MobileTimelineTab';
 import { isAnimatableLayer } from '@/lib/animationPlayer';
 import {
   ANIM_DELAY_MAX,
@@ -156,6 +157,8 @@ export default function AnimationPanel({ controller }: AnimationPanelProps) {
   const animation = useAnimation();
   const panelRef = useRef<HTMLDivElement>(null);
   const [tab, setTab] = useState<AnimationSection>('in');
+  // Mobile only: the Animation Studio sheet also holds the simplified keyframe Timeline.
+  const [mode, setMode] = useState<'presets' | 'timeline'>('presets');
   const [expandedLocal, setExpanded] = useState(false);
   const [stagger, setStagger] = useState(false);
   // Layer animation lives on the Fabric object, so edits bump this to re-read it.
@@ -240,6 +243,8 @@ export default function AnimationPanel({ controller }: AnimationPanelProps) {
     else animation.previewSelection();
   };
 
+  const showTimeline = !docked && expanded && mode === 'timeline';
+
   const tabHasMotion = (section: AnimationSection) => (layerAnimation[section]?.preset ?? 'none') !== 'none';
 
   const body = (
@@ -249,6 +254,29 @@ export default function AnimationPanel({ controller }: AnimationPanelProps) {
         <span className="text-xs font-semibold text-primary">Animation Studio</span>
       </div>
 
+      {!docked && (
+        <div role="tablist" aria-label="Animation Studio view" className="grid grid-cols-2 gap-1 rounded-lg border border-white/10 bg-white/[0.03] p-1">
+          {(['presets', 'timeline'] as const).map((view) => (
+            <button
+              key={view}
+              type="button"
+              role="tab"
+              aria-selected={mode === view}
+              onClick={() => setMode(view)}
+              data-testid={`animation-mode-${view}`}
+              className={`h-7 rounded-md text-[11px] font-medium transition-colors ${mode === view ? 'text-[#00F5FF]' : 'text-slate-400 hover:text-white'}`}
+              style={mode === view ? { background: 'rgba(0,245,255,0.12)', boxShadow: 'inset 0 0 0 1px rgba(0,245,255,0.35)' } : undefined}
+            >
+              {view === 'presets' ? 'Presets' : 'Timeline'}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {showTimeline && <MobileTimelineTab controller={controller} />}
+
+      {!showTimeline && (
+      <>
       <div role="tablist" aria-label="Animation type" className="grid grid-cols-3 gap-1 rounded-lg border border-white/10 bg-white/[0.03] p-1">
         {SECTIONS.map((section) => (
           <button
@@ -356,6 +384,9 @@ export default function AnimationPanel({ controller }: AnimationPanelProps) {
           <Label className="text-[11px] text-muted-foreground">Stagger +{STAGGER_STEP.toFixed(2)}s</Label>
           <Switch checked={stagger} onCheckedChange={setStagger} aria-label="Stagger Apply to all" data-testid="animation-stagger" />
         </div>
+      )}
+
+      </>
       )}
 
       <div className="border-t border-border pt-3">

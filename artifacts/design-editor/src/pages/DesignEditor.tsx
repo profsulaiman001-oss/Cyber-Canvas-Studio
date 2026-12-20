@@ -166,6 +166,8 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
   }, [mobileLandscape]);
   const [dockHost, setDockHost] = useState<HTMLElement | null>(null);
   const [dockOpen, setDockOpen] = useState(true);
+  // Window → Show Tool Rail: hides the whole left rail for extra canvas width (desktop only).
+  const [toolRailOpen, setToolRailOpen] = useState(true);
   const [currentProjectId, setCurrentProjectId] = useState<string | null>(null);
   const [sampledColor, setSampledColor] = useState<string | null>(null);
   const [sampledColorCommitted, setSampledColorCommitted] = useState<string | null>(null);
@@ -293,6 +295,7 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
   const handleResetWorkspace = useCallback(() => {
     resetWorkspaceLayout();
     setDockOpen(true);
+    setToolRailOpen(true);
   }, []);
 
   const handleSelectionChange = useCallback(
@@ -1830,6 +1833,8 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
             onGridSettingsOpenChange={handleGridSettingsOpenChange}
             dockOpen={dockOpen}
             onToggleDock={() => setDockOpen((open) => !open)}
+            toolRailOpen={toolRailOpen}
+            onToggleToolRail={() => setToolRailOpen((open) => !open)}
             onSelectPanel={openDockPanel}
           />
         }
@@ -1860,7 +1865,7 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
         desktopPageStrip={<PageStrip />}
         mobilePageBar={<MobilePageBar />}
         desktopToolPalette={
-          <DesktopToolPalette
+          toolRailOpen ? <DesktopToolPalette
             penActive={penActive}
             brushActive={brushActive}
             panActive={panActive}
@@ -1871,7 +1876,7 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
             hasSelection={hasSelection}
             selectedIsText={selectedIsText}
             onSelectPanel={openDockPanel}
-          />
+          /> : null
         }
         desktopRightDock={
           <DesktopRightDock

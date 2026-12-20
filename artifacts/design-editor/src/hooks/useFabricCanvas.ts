@@ -6328,6 +6328,8 @@ export function useFabricCanvas(
     // Undo/redo/export
     pushUndoNow, commitChange,
     undo, redo, exportCanvas, exportCanvasBlob, exportSVG, getJSON, loadFromJSON,
+    // Offline GIF / video export (Animation Phase 2): same artboard-locked frame as the static exports.
+    runExportSession: withExportFrame,
     // Per-document history transfer (document tabs)
     captureHistory, restoreHistory,
     // History timeline

@@ -16,7 +16,9 @@ import {
   Menubar,
   MenubarCheckboxItem,
   MenubarContent,
+  MenubarGroup,
   MenubarItem,
+  MenubarLabel,
   MenubarMenu,
   MenubarSeparator,
   MenubarShortcut,
@@ -55,12 +57,61 @@ interface DesktopMenuBarProps {
   onGridSettingsOpenChange: (open: boolean) => void;
   dockOpen: boolean;
   onToggleDock: () => void;
+  /** Left tool rail visibility (Window → Show Tool Rail). */
+  toolRailOpen: boolean;
+  onToggleToolRail: () => void;
   onSelectPanel: (panel: DockTabId) => void;
 }
 
 const MENU_CONTENT_CLASS = 'min-w-[230px] border-cyan-400/20 bg-[#11141A] text-foreground';
 const MENU_TRIGGER_CLASS = 'h-7 px-2.5 py-0 text-xs font-medium text-foreground/80 hover:text-foreground';
 const ZOOM_PRESETS = [25, 50, 75, 100, 150, 200, 300];
+
+/** Window menu rows are tighter than the other menus so all groups fit a laptop screen. */
+const WINDOW_ITEM_CLASS = 'gap-8 py-[3px] text-xs';
+const WINDOW_LABEL_CLASS = 'px-2 pb-0.5 pt-1 text-[10px] font-medium uppercase tracking-[0.08em] text-muted-foreground/70';
+const WINDOW_CONTENT_CLASS = `${MENU_CONTENT_CLASS} !overflow-y-auto max-h-[var(--radix-menubar-content-available-height)]`;
+
+/**
+ * Window menu grouping. Ids are the existing dock panel ids; labels and the
+ * needs-selection / needs-text rules come from DOCK_TABS. Panels that open in
+ * the dock without a rail tab of their own carry their label here.
+ */
+type WindowEntry = { id: DockTabId; label?: string };
+const WINDOW_GROUPS: { label: string; entries: WindowEntry[] }[] = [
+  {
+    label: 'Design',
+    entries: [
+      { id: 'layers' },
+      { id: 'add', label: 'Add Element' },
+      { id: 'properties' },
+      { id: 'colorStudio' },
+      { id: 'canvasBg' },
+      { id: 'text' },
+      { id: 'typography' },
+      { id: 'texture-tool' },
+    ],
+  },
+  {
+    label: 'Effects',
+    entries: [
+      { id: 'shadows' },
+      { id: 'threeD' },
+      { id: 'stroke' },
+      { id: 'adjust' },
+      { id: 'transform' },
+      { id: 'perspective' },
+      { id: 'alignment' },
+      { id: 'nudge' },
+      { id: 'shapeModifiers' },
+      { id: 'vectors' },
+      // Brush is an active tool rather than a dock panel, so it is not listed here.
+      { id: 'eraser', label: 'Eraser' },
+      { id: 'colorEraser', label: 'Color Eraser' },
+      { id: 'slice', label: 'Slice / Curved Mask' },
+    ],
+  },
+];
 
 function Entry({
   label,
@@ -86,14 +137,16 @@ function Toggle({
   checked,
   shortcut,
   onSelect,
+  className = 'gap-8 text-xs',
 }: {
   label: string;
   checked: boolean;
   shortcut?: string;
   onSelect: () => void;
+  className?: string;
 }) {
   return (
-    <MenubarCheckboxItem checked={checked} onCheckedChange={() => onSelect()} className="gap-8 text-xs">
+    <MenubarCheckboxItem checked={checked} onCheckedChange={() => onSelect()} className={className}>
       {label}
       {shortcut ? <MenubarShortcut>{shortcut}</MenubarShortcut> : null}
     </MenubarCheckboxItem>
@@ -134,6 +187,8 @@ export default function DesktopMenuBar({
   onGridSettingsOpenChange,
   dockOpen,
   onToggleDock,
+  toolRailOpen,
+  onToggleToolRail,
   onSelectPanel,
 }: DesktopMenuBarProps) {
   const { state, dispatch } = useEditor();
@@ -302,20 +357,37 @@ export default function DesktopMenuBar({
         {/* ── Window ── */}
         <MenubarMenu>
           <MenubarTrigger className={MENU_TRIGGER_CLASS}>Window</MenubarTrigger>
-          <MenubarContent className={MENU_CONTENT_CLASS}>
-            {DOCK_TABS.map((tab) => (
-              <Toggle
-                key={tab.id}
-                label={tab.label}
-                checked={state.activePanel === tab.id}
-                onSelect={() => {
-                  const disabled = (tab.needsSelection && !hasSelection) || (tab.needsText && !selectedIsText);
-                  if (!disabled) onSelectPanel(tab.id);
-                }}
-              />
+          <MenubarContent className={WINDOW_CONTENT_CLASS}>
+            {WINDOW_GROUPS.map((group) => (
+              <MenubarGroup key={group.label}>
+                <MenubarLabel className={WINDOW_LABEL_CLASS}>{group.label}</MenubarLabel>
+                {group.entries.map((entry) => {
+                  const tab = DOCK_TABS.find((t) => t.id === entry.id);
+                  const label = entry.label ?? tab?.label ?? entry.id;
+                  return (
+                    <Toggle
+                      key={entry.id}
+                      label={label}
+                      className={WINDOW_ITEM_CLASS}
+                      checked={state.activePanel === entry.id}
+                      onSelect={() => {
+                        const disabled = (tab?.needsSelection && !hasSelection) || (tab?.needsText && !selectedIsText);
+                        if (!disabled) onSelectPanel(entry.id);
+                      }}
+                    />
+                  );
+                })}
+                <MenubarSeparator className="my-0.5 bg-white/[0.07]" />
+              </MenubarGroup>
             ))}
-            <MenubarSeparator />
-            <Toggle label="Show Panels" checked={dockOpen} onSelect={onToggleDock} />
+            <MenubarGroup>
+              <MenubarLabel className={WINDOW_LABEL_CLASS}>Workspace</MenubarLabel>
+              <Toggle label="Show Panels" className={WINDOW_ITEM_CLASS} checked={dockOpen} onSelect={onToggleDock} />
+              <Toggle label="Show Tool Rail" className={WINDOW_ITEM_CLASS} checked={toolRailOpen} onSelect={onToggleToolRail} />
+              <MenubarItem onSelect={() => onResetWorkspace()} className={`${WINDOW_ITEM_CLASS} pl-8`}>
+                Reset Workspace
+              </MenubarItem>
+            </MenubarGroup>
           </MenubarContent>
         </MenubarMenu>
 

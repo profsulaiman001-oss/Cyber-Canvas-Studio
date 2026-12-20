@@ -6,6 +6,9 @@
  *                  older single-page files are wrapped into one page on read)
  *   preview.png    thumbnail
  *   assets/        every embedded image / mask / texture as a binary file
+ *   assets/audio/  the project's optional audio track (only when one is attached;
+ *                  its name / volume / startOffset / muted / duration are in the
+ *                  manifest's `audio` entry, absent for projects without audio)
  *   fonts/         custom (user-uploaded) fonts the design uses
  *
  * This module only packs and unpacks bytes. It never touches the editor,
@@ -32,7 +35,19 @@ import {
   stripStoredUnits,
   type CanvasUnit,
 } from '@/lib/units';
+import type JSZipInstance from 'jszip';
 import { normalizePageDuration } from '@/lib/animation';
+import {
+  AUDIO_MAX_BYTES,
+  attachStoredAudio,
+  audioExtensionForMime,
+  audioMimeFor,
+  clampOffset,
+  clampVolume,
+  readStoredAudio,
+  stripStoredAudio,
+  type StoredAudio,
+} from '@/lib/audioStored';
 
 export const SPX_APP = 'spiexel';
 /** Highest schema this build can read. Single-page projects are still written as 1. */
@@ -249,7 +264,10 @@ export async function buildSpx(input: SpxBuildInput): Promise<Uint8Array> {
 
   // Normalise to an ordered page list (a single canvas is one page).
   const stored = input.pages ? null : readStoredPages(input.canvasData);
-  const mainCanvas = stripStoredUnits(stripStoredPages(input.canvasData)) as Json;
+  // The audio track rides in the canvas JSON as `spxAudio`; it is packed as its own file below,
+  // never as an embedded image asset, so it is removed from every canvas that is written.
+  const storedAudio = readStoredAudio(input.canvasData);
+  const mainCanvas = stripStoredAudio(stripStoredUnits(stripStoredPages(input.canvasData))) as Json;
   const fromJson = readStoredUnits(input.canvasData);
   const unit: CanvasUnit = input.unit ?? fromJson?.unit ?? DEFAULT_UNIT;
   const dpi = normalizeDpi(input.dpi ?? fromJson?.dpi ?? DEFAULT_DPI);
@@ -288,7 +306,7 @@ export async function buildSpx(input: SpxBuildInput): Promise<Uint8Array> {
         name: page.name,
         background: page.background,
         thumbnailUrl: page.thumbnailUrl,
-        canvasData: stripStoredUnits(stripStoredPages(page.canvasData)),
+        canvasData: stripStoredAudio(stripStoredUnits(stripStoredPages(page.canvasData))),
         ...(page.duration !== undefined ? { duration: page.duration } : {}),
       })),
       extract,
@@ -307,6 +325,24 @@ export async function buildSpx(input: SpxBuildInput): Promise<Uint8Array> {
       zip.file(file, new Uint8Array(font.data));
       return { name: font.name, file, ext };
     });
+
+  // Optional audio track: stored as-is (already compressed), metadata in the manifest.
+  let audioEntry: Json | null = null;
+  const audioData = storedAudio ? DATA_URL.exec(storedAudio.data) : null;
+  if (storedAudio && audioData) {
+    const ext = audioExtensionForMime(storedAudio.mime, storedAudio.name);
+    const file = `assets/audio/track.${ext}`;
+    zip.file(file, storedAudio.data.slice(audioData[0].length), { base64: true, compression: 'STORE' });
+    audioEntry = {
+      file,
+      name: storedAudio.name,
+      mime: storedAudio.mime,
+      volume: storedAudio.volume,
+      startOffset: storedAudio.startOffset,
+      muted: storedAudio.muted,
+      duration: storedAudio.duration,
+    };
+  }
 
   const preview = DATA_URL.exec(input.previewDataUrl);
   if (preview) zip.file('preview.png', input.previewDataUrl.slice(preview[0].length), { base64: true });
@@ -331,10 +367,44 @@ export async function buildSpx(input: SpxBuildInput): Promise<Uint8Array> {
         : {}),
       assets,
       fonts,
+      ...(audioEntry ? { audio: audioEntry } : {}),
     }),
   );
 
   return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE', compressionOptions: { level: 6 } });
+}
+
+/**
+ * Reads the optional `audio` manifest entry. A project whose audio is missing or
+ * unreadable still opens: it simply has no audio, so older / hand-edited files never fail.
+ */
+async function readAudioEntry(zip: JSZipInstance, entry: unknown): Promise<StoredAudio | null> {
+  if (!isRecord(entry) || typeof entry.file !== 'string') return null;
+  if (!/^assets\/audio\/[\w.-]+$/.test(entry.file) || entry.file.includes('..')) return null;
+  const file = zip.file(entry.file);
+  if (!file) return null;
+  try {
+    const base64 = await file.async('base64');
+    // base64 is ~4/3 of the byte size
+    if (base64.length > Math.ceil((AUDIO_MAX_BYTES * 4) / 3) + 16) return null;
+    const name = typeof entry.name === 'string' && entry.name.trim() ? entry.name.trim().slice(0, 200) : 'Audio';
+    const mime = typeof entry.mime === 'string' && /^audio\/[\w.+-]+$/i.test(entry.mime)
+      ? entry.mime.toLowerCase()
+      : audioMimeFor(entry.file);
+    const num = (value: unknown, fallback: number) => (typeof value === 'number' && Number.isFinite(value) ? value : fallback);
+    return {
+      v: 1,
+      name,
+      mime,
+      volume: clampVolume(num(entry.volume, 1)),
+      startOffset: clampOffset(num(entry.startOffset, 0)),
+      muted: entry.muted === true,
+      duration: Math.max(0, num(entry.duration, 0)),
+      data: `data:${mime};base64,${base64}`,
+    };
+  } catch {
+    return null;
+  }
 }
 
 /** Validate and unpack a `.spx` file. Throws a user-readable Error; changes nothing. */
@@ -449,6 +519,8 @@ export async function readSpx(bytes: ArrayBuffer | Uint8Array): Promise<SpxConte
   const unit: CanvasUnit = isCanvasUnit(manifest.unit) ? manifest.unit : DEFAULT_UNIT;
   const dpi = normalizeDpi(manifest.dpi ?? DEFAULT_DPI);
 
+  const audio = await readAudioEntry(zip, manifest.audio);
+
   const preview = zip.file('preview.png');
   return {
     name: typeof manifest.name === 'string' && manifest.name.trim() ? manifest.name.trim().slice(0, 200) : 'Imported Design',
@@ -458,7 +530,8 @@ export async function readSpx(bytes: ArrayBuffer | Uint8Array): Promise<SpxConte
     dpi,
     background: restoredPages.length > 1 && active.background ? active.background : legacyBackground,
     // Carried inside the canvas JSON so every open/save path restores it (see lib/units.ts).
-    canvasData: attachStoredUnits(canvasData, { unit, dpi }),
+    // The audio track (if any) rides along the same way, so every open / save path restores it.
+    canvasData: attachStoredAudio(attachStoredUnits(canvasData, { unit, dpi }), audio),
     pages: restoredPages,
     activePageIndex,
     previewDataUrl: preview ? `data:image/png;base64,${await preview.async('base64')}` : '',

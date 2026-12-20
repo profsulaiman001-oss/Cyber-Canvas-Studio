@@ -1,5 +1,6 @@
 import { createContext, useContext, useReducer, ReactNode } from 'react';
 import type { BrushPreset } from '@/hooks/useFabricCanvas';
+import { getBrushTip, type BrushBlend, type BrushSymmetry, type BrushTip } from '@/lib/brushTips';
 import { DEFAULT_DPI, DEFAULT_UNIT, normalizeDpi, type CanvasUnit } from '@/lib/units';
 
 export type ActivePanel =
@@ -130,6 +131,17 @@ export interface EditorState {
   brushFlow: number;
   brushSpacing: number;
   brushSmoothing: number;
+  brushTip: BrushTip;
+  /** 0–360° */
+  brushAngle: number;
+  /** 10–100 % */
+  brushRoundness: number;
+  brushBlend: BrushBlend;
+  brushSizeJitter: number;
+  brushAngleJitter: number;
+  brushScatter: number;
+  brushFollowStroke: boolean;
+  brushSymmetry: BrushSymmetry;
 }
 
 type EditorAction =
@@ -181,7 +193,16 @@ type EditorAction =
   | { type: 'SET_BRUSH_FEATHER'; payload: number }
   | { type: 'SET_BRUSH_FLOW'; payload: number }
   | { type: 'SET_BRUSH_SPACING'; payload: number }
-  | { type: 'SET_BRUSH_SMOOTHING'; payload: number };
+  | { type: 'SET_BRUSH_SMOOTHING'; payload: number }
+  | { type: 'SET_BRUSH_TIP'; payload: BrushTip }
+  | { type: 'SET_BRUSH_ANGLE'; payload: number }
+  | { type: 'SET_BRUSH_ROUNDNESS'; payload: number }
+  | { type: 'SET_BRUSH_BLEND'; payload: BrushBlend }
+  | { type: 'SET_BRUSH_SIZE_JITTER'; payload: number }
+  | { type: 'SET_BRUSH_ANGLE_JITTER'; payload: number }
+  | { type: 'SET_BRUSH_SCATTER'; payload: number }
+  | { type: 'SET_BRUSH_FOLLOW_STROKE'; payload: boolean }
+  | { type: 'SET_BRUSH_SYMMETRY'; payload: BrushSymmetry };
 
 const defaultBg: CanvasBgConfig = {
   type: 'solid',
@@ -248,6 +269,15 @@ const initialState: EditorState = {
   brushFlow: 100,
   brushSpacing: 10,
   brushSmoothing: 20,
+  brushTip: 'hard-round',
+  brushAngle: 0,
+  brushRoundness: 100,
+  brushBlend: 'normal',
+  brushSizeJitter: 0,
+  brushAngleJitter: 0,
+  brushScatter: 0,
+  brushFollowStroke: false,
+  brushSymmetry: 'off',
 };
 
 function reducer(state: EditorState, action: EditorAction): EditorState {
@@ -380,6 +410,35 @@ function reducer(state: EditorState, action: EditorAction): EditorState {
       return { ...state, brushSpacing: Math.max(1, Math.min(100, Math.round(action.payload))) };
     case 'SET_BRUSH_SMOOTHING':
       return { ...state, brushSmoothing: Math.max(0, Math.min(100, Math.round(action.payload))) };
+    case 'SET_BRUSH_TIP': {
+      // A tip preset seeds feather, spacing, roundness and angle; each stays
+      // freely editable afterwards.
+      const { defaults } = getBrushTip(action.payload);
+      return {
+        ...state,
+        brushTip: action.payload,
+        brushFeather: defaults.feather,
+        brushSpacing: defaults.spacing,
+        brushRoundness: defaults.roundness,
+        brushAngle: defaults.angle,
+      };
+    }
+    case 'SET_BRUSH_ANGLE':
+      return { ...state, brushAngle: ((Math.round(action.payload) % 360) + 360) % 360 };
+    case 'SET_BRUSH_ROUNDNESS':
+      return { ...state, brushRoundness: Math.max(10, Math.min(100, Math.round(action.payload))) };
+    case 'SET_BRUSH_BLEND':
+      return { ...state, brushBlend: action.payload };
+    case 'SET_BRUSH_SIZE_JITTER':
+      return { ...state, brushSizeJitter: Math.max(0, Math.min(100, Math.round(action.payload))) };
+    case 'SET_BRUSH_ANGLE_JITTER':
+      return { ...state, brushAngleJitter: Math.max(0, Math.min(100, Math.round(action.payload))) };
+    case 'SET_BRUSH_SCATTER':
+      return { ...state, brushScatter: Math.max(0, Math.min(100, Math.round(action.payload))) };
+    case 'SET_BRUSH_FOLLOW_STROKE':
+      return { ...state, brushFollowStroke: action.payload };
+    case 'SET_BRUSH_SYMMETRY':
+      return { ...state, brushSymmetry: action.payload };
     case 'SET_NEON_INTENSITY':
       return { ...state, neonIntensity: Math.max(0, Math.min(100, Math.round(action.payload))) };
     default:

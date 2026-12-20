@@ -3,7 +3,7 @@ import {
   MousePointer2, Plus, Layers,
   PenTool, X, Paintbrush, Palette, Spline, Type, Layers2, SlidersVertical, Move,
   PenLine, Box, GitBranch, Hand, ZoomIn, Crop, ImagePlus, CaseSensitive,
-  Droplet, Sparkles, SquareRoundCorner, Maximize2, Grip, Eraser, Scissors,
+  Droplet, Sparkles, SquareRoundCorner, Maximize2, Grip, Eraser, Scissors, Clapperboard,
 } from 'lucide-react';
 import { useEditor, ActivePanel } from '@/store/editorStore';
 import { haptic } from '@/lib/haptics';
@@ -457,6 +457,13 @@ export default function BottomToolbar({
         dispatch({ type: 'SET_TOOL', payload: '3d' });
         dispatch({ type: 'TOGGLE_PANEL', payload: 'threeD' });
       },
+    },
+    {
+      id: 'animate',
+      icon: <Clapperboard size={22} />,
+      label: 'Animate',
+      accent: '#00F5FF',
+      action: () => dispatch({ type: 'TOGGLE_PANEL', payload: 'animate' }),
     },
     { id: 'layers', icon: <Layers size={22} />, label: 'Layers', action: () => dispatch({ type: 'TOGGLE_PANEL', payload: 'layers' }) },
   ];

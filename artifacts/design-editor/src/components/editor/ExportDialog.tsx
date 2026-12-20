@@ -4,6 +4,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { useEditor } from '@/store/editorStore';
 import { CanvasController } from '@/hooks/useFabricCanvas';
@@ -15,6 +16,7 @@ import { buildMultiPagePdf, dataUrlToBytes, rasterToPdf, rasterToPdfPage, type P
 import { renderPageToDataUrl } from '@/lib/renderProjectImage';
 import { usePageManagerApi } from '@/components/pages/PageManagerContext';
 import { useAnimation } from '@/components/animation/AnimationContext';
+import { useAudioTrack } from '@/components/animation/AudioTrackControls';
 import {
   ANIMATION_FPS_OPTIONS,
   DEFAULT_GIF_FPS,
@@ -174,6 +176,9 @@ export default function ExportDialog({ controller }: ExportDialogProps) {
     video: DEFAULT_VIDEO_FPS,
   });
   const [loopGif, setLoopGif] = useState(true);
+  // Optional project audio track (Animation Phase 4A): offered for Video only, on by default.
+  const audioTrack = useAudioTrack();
+  const [includeAudio, setIncludeAudio] = useState(true);
   const [animProgress, setAnimProgress] = useState<AnimationExportProgress | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   useEffect(() => () => abortRef.current?.abort(), []);
@@ -211,6 +216,9 @@ export default function ExportDialog({ controller }: ExportDialogProps) {
   );
   const noAnimation = isAnimFormat && animTiming !== null && !animTiming.hasAnimation;
   const videoBlocked = effectiveFormat === 'video' && !videoSupport.supported;
+  const audioAvailable = effectiveFormat === 'video' && Boolean(audioTrack?.buffer);
+  // A muted track is never muxed: the export then stays the unchanged video-only path.
+  const muxAudio = audioAvailable && includeAudio && !audioTrack?.muted;
   const fileExt = effectiveFormat === 'video' && videoSupport.supported ? videoSupport.support.ext : meta.ext;
   const isAnimExporting = isSaving && animProgress !== null;
 
@@ -294,6 +302,7 @@ export default function ExportDialog({ controller }: ExportDialogProps) {
           fps,
           scale: multiplier,
           loop: loopGif,
+          includeAudio: muxAudio,
           signal: animAbort.signal,
           onProgress: setAnimProgress,
         });
@@ -541,6 +550,29 @@ export default function ExportDialog({ controller }: ExportDialogProps) {
                     </div>
                   )}
 
+                  {audioAvailable && audioTrack && (
+                    <label
+                      className="flex min-h-8 cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-1 text-xs"
+                      style={{ background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.06)', color: MUTED }}
+                      data-testid="row-include-audio"
+                    >
+                      <span className="min-w-0">
+                        <span className="block">Include Audio</span>
+                        <span className="block truncate text-[10px]" style={{ color: audioTrack.muted ? '#fbbf24' : MUTED }}>
+                          {audioTrack.muted ? 'Audio track is muted, so it is not included' : audioTrack.name}
+                        </span>
+                      </span>
+                      <Checkbox
+                        checked={includeAudio}
+                        onCheckedChange={(checked) => setIncludeAudio(checked === true)}
+                        disabled={isSaving}
+                        aria-label="Include Audio"
+                        data-testid="checkbox-include-audio"
+                        className="border-[#00F5FF]/60 data-[state=checked]:bg-[#00F5FF] data-[state=checked]:text-[#0d1117]"
+                      />
+                    </label>
+                  )}
+
                   {animKind === 'video' && (
                     <div
                       className="flex min-h-8 items-center justify-between gap-2 rounded-lg px-2.5 py-1 text-xs"
@@ -697,7 +729,7 @@ export default function ExportDialog({ controller }: ExportDialogProps) {
                   </div>
                   {animKind === 'video' && (
                     <div className="text-[11px]" style={{ color: MUTED }}>
-                      Video is recorded in real time. Keep Spiexel open until it finishes.
+                      Video is recorded in real time{muxAudio ? ', with your audio track' : ''}. Keep Spiexel open until it finishes.
                     </div>
                   )}
                 </div>

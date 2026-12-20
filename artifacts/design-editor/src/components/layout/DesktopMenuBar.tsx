@@ -97,6 +97,7 @@ const WINDOW_GROUPS: { label: string; entries: WindowEntry[] }[] = [
     entries: [
       { id: 'shadows' },
       { id: 'threeD' },
+      { id: 'animate' },
       { id: 'stroke' },
       { id: 'adjust' },
       { id: 'transform' },

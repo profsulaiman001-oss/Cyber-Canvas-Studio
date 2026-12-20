@@ -9,9 +9,12 @@
  * single-page design is byte-for-byte what it always was (no `spxPages`).
  */
 import type { CanvasBgConfig } from '@/store/editorStore';
+import { DEFAULT_PAGE_DURATION, normalizePageDuration } from '@/lib/animation';
 
 export const PAGES_KEY = 'spxPages';
 export const MAX_PAGES = 30;
+/** Canvas-JSON key carrying the page duration of a single-page design (omitted at the 3.0s default). */
+export const PAGE_DURATION_KEY = 'spxDuration';
 
 type Json = Record<string, unknown>;
 
@@ -22,6 +25,8 @@ export interface DesignPage {
   background: CanvasBgConfig | null;
   canvasData: Json;
   thumbnailUrl?: string;
+  /** Playback length in seconds (optional; 3.0s when absent). */
+  duration?: number;
 }
 
 /** Page entry inside a project's canvas JSON. The active page's data is the JSON itself. */
@@ -31,6 +36,8 @@ export interface StoredPage {
   background: CanvasBgConfig | null;
   thumbnailUrl?: string;
   canvasData: Json | null;
+  /** Playback length in seconds (optional; 3.0s when absent). */
+  duration?: number;
 }
 
 export interface StoredPages {
@@ -81,6 +88,7 @@ export function readStoredPages(json: unknown): StoredPages | null {
       background: isBgConfig(entry.background) ? entry.background : null,
       thumbnailUrl: typeof entry.thumbnailUrl === 'string' && entry.thumbnailUrl ? entry.thumbnailUrl : undefined,
       canvasData: isRecord(entry.canvasData) ? entry.canvasData : null,
+      duration: typeof entry.duration === 'number' ? normalizePageDuration(entry.duration) : undefined,
     });
   });
   if (pages.length === 0) return null;
@@ -94,6 +102,26 @@ export function stripStoredPages<T>(json: T): T {
   const { [PAGES_KEY]: _omit, ...rest } = json as Json;
   void _omit;
   return rest as T;
+}
+
+/** Page duration of a single-page design, or null when the file has none. */
+export function readStoredDuration(json: unknown): number | null {
+  if (!isRecord(json)) return null;
+  const raw = json[PAGE_DURATION_KEY];
+  return typeof raw === 'number' ? normalizePageDuration(raw) : null;
+}
+
+export function stripStoredDuration<T>(json: T): T {
+  if (!isRecord(json) || !(PAGE_DURATION_KEY in json)) return json;
+  const { [PAGE_DURATION_KEY]: _omit, ...rest } = json as Json;
+  void _omit;
+  return rest as T;
+}
+
+/** Adds the duration only when it differs from the default, so untouched designs serialize as before. */
+export function attachStoredDuration<T extends Json>(json: T, duration: number | undefined): T {
+  if (duration === undefined || duration === DEFAULT_PAGE_DURATION) return stripStoredDuration(json);
+  return { ...json, [PAGE_DURATION_KEY]: normalizePageDuration(duration) };
 }
 
 export function attachStoredPages(json: Json, stored: StoredPages): Json {

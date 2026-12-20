@@ -55,6 +55,8 @@ import type { IText } from 'fabric';
 import type { CanvasTextProperties } from '@/types/canvas';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { formatSize } from '@/lib/units';
+import { BRUSH_BLENDS, BRUSH_SYMMETRIES, type BrushBlend } from '@/lib/brushTips';
+import { SymmetryIcon } from '@/components/editor/BrushTipWidgets';
 
 interface DesktopSecondaryToolbarProps {
   controller: CanvasController;
@@ -490,6 +492,40 @@ export default function DesktopSecondaryToolbar({ controller, onFocusPanel, onCr
         <RangeField label="Size" value={state.brushSize} min={1} max={100} unit="px" onChange={(payload) => dispatch({ type: 'SET_BRUSH_SIZE', payload })} testId="toolbar-brush-size" />
         <RangeField label="Opacity" value={state.brushOpacity} min={0} max={100} unit="%" onChange={(payload) => dispatch({ type: 'SET_BRUSH_OPACITY', payload })} testId="toolbar-brush-opacity" />
         <Swatch label="Color" value={state.brushColor} onChange={(payload) => dispatch({ type: 'SET_BRUSH_COLOR', payload })} testId="toolbar-brush-color" />
+        <label className="flex flex-shrink-0 items-center gap-1.5 text-[11px] text-[#8b95a5]">
+          Blend
+          <select
+            value={state.brushBlend}
+            onChange={(event) => dispatch({ type: 'SET_BRUSH_BLEND', payload: event.target.value as BrushBlend })}
+            data-testid="toolbar-brush-blend"
+            className="h-6 [color-scheme:dark] rounded-md border border-white/10 bg-[#11141A] px-1.5 text-[11px] text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#00f2fe]"
+          >
+            {BRUSH_BLENDS.map((blend) => (
+              <option key={blend.id} value={blend.id}>{blend.label}</option>
+            ))}
+          </select>
+        </label>
+        <div className="flex flex-shrink-0 items-center gap-0.5" role="group" aria-label="Brush symmetry" data-testid="toolbar-brush-symmetry">
+          <span className="mr-1 text-[11px] text-[#8b95a5]">Symmetry</span>
+          {BRUSH_SYMMETRIES.map(({ id, label }) => {
+            const pressed = state.brushSymmetry === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                title={label}
+                aria-label={`Symmetry: ${label}`}
+                aria-pressed={pressed}
+                data-testid={`toolbar-brush-symmetry-${id}`}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => dispatch({ type: 'SET_BRUSH_SYMMETRY', payload: id })}
+                className={`flex h-6 w-6 items-center justify-center rounded-md border transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#00f2fe] ${pressed ? 'border-[#00f2fe]/50 bg-[#00f2fe]/10 text-[#00f2fe]' : 'border-transparent text-[#c4ccd8] hover:bg-white/5'}`}
+              >
+                <SymmetryIcon mode={id} size={14} />
+              </button>
+            );
+          })}
+        </div>
         {button('Undo', <Undo2 size={15} />, () => controller.undo(), 'toolbar-brush-undo', { shortcut: 'Ctrl+Z', disabled: !state.canUndo })}
       </>
     );

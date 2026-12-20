@@ -809,12 +809,21 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
         flow: state.brushFlow,
         spacing: state.brushSpacing,
         smoothing: state.brushSmoothing,
+        tip: state.brushTip,
+        angle: state.brushAngle,
+        roundness: state.brushRoundness,
+        blend: state.brushBlend,
+        sizeJitter: state.brushSizeJitter,
+        angleJitter: state.brushAngleJitter,
+        scatter: state.brushScatter,
+        followStroke: state.brushFollowStroke,
+        symmetry: state.brushSymmetry,
       });
     } else if (controller.isBrushActive) {
       controller.deactivateBrush();
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.activeTool, state.brushPreset, state.brushColor, state.brushSize, state.brushOpacity, state.neonIntensity, state.brushFeather, state.brushFlow, state.brushSpacing, state.brushSmoothing]);
+  }, [state.activeTool, state.brushPreset, state.brushColor, state.brushSize, state.brushOpacity, state.neonIntensity, state.brushFeather, state.brushFlow, state.brushSpacing, state.brushSmoothing, state.brushTip, state.brushAngle, state.brushRoundness, state.brushBlend, state.brushSizeJitter, state.brushAngleJitter, state.brushScatter, state.brushFollowStroke, state.brushSymmetry]);
 
   useEffect(() => {
     controller.setPanMode(state.activeTool === 'pan');

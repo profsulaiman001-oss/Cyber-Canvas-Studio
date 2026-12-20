@@ -30,7 +30,7 @@ export interface AnimationPlayerOptions {
   getDesignSize: () => AnimationDesignSize;
 }
 
-interface RestState {
+export interface RestState {
   obj: FabricObject;
   left: number;
   top: number;
@@ -47,6 +47,76 @@ export function isAnimatableLayer(obj: FabricObject | null | undefined): obj is 
   if (!obj) return false;
   const o = obj as FabricObject & { _isPenAux?: boolean; _isAuxLayer?: boolean };
   return !o._isPenAux && !o._isAuxLayer;
+}
+
+/**
+ * The one place a motion frame is applied to layers. The live preview (below)
+ * and the offline GIF / video export (lib/animationExport.ts) both call it, so
+ * an exported frame is the same evaluation as the canvas preview at that time.
+ *
+ * Returns the resting state of every layer it moved. The caller MUST hand that
+ * list to `restoreRestStates` (in a `finally`) before anything else can read the
+ * layers, so resting coordinates are never left modified.
+ */
+export function applyAnimationAtTime(layers: FabricObject[], t: number, ctx: EvalContext): RestState[] {
+  const applied: RestState[] = [];
+  for (const obj of layers) {
+    if (obj.visible === false || obj.group) continue;
+    const anim = readLayerAnimation(obj);
+    if (!hasActiveAnimation(anim)) continue;
+    const offsets = evaluateAnimation(anim, t, ctx);
+    if (isNeutral(offsets)) continue;
+
+    applied.push({
+      obj,
+      left: obj.left,
+      top: obj.top,
+      angle: obj.angle,
+      scaleX: obj.scaleX,
+      scaleY: obj.scaleY,
+      opacity: obj.opacity,
+    });
+    const center = obj.getCenterPoint();
+    obj.scaleX *= offsets.scale;
+    obj.scaleY *= offsets.scale;
+    obj.angle += offsets.rotation;
+    obj.opacity *= offsets.opacity;
+    // Scale / rotate around the layer's own centre, then move by the offset.
+    obj.setPositionByOrigin(new Point(center.x + offsets.x, center.y + offsets.y), 'center', 'center');
+  }
+  return applied;
+}
+
+/** Puts every layer returned by `applyAnimationAtTime` back at its exact resting state. */
+export function restoreRestStates(states: RestState[]): void {
+  for (const rest of states) {
+    const { obj } = rest;
+    obj.left = rest.left;
+    obj.top = rest.top;
+    obj.angle = rest.angle;
+    obj.scaleX = rest.scaleX;
+    obj.scaleY = rest.scaleY;
+    obj.opacity = rest.opacity;
+  }
+}
+
+/** True when at least one of these layers has an In / Loop / Out preset. */
+export function hasAnimatedLayers(layers: FabricObject[]): boolean {
+  return layers.some((obj) => hasActiveAnimation(readLayerAnimation(obj)));
+}
+
+/**
+ * Playback length of a page in seconds: the page duration, extended when an
+ * entrance would otherwise be cut off, capped at `PAGE_DURATION_MAX`. Shared by
+ * the preview player and the GIF / video export so both run the same length.
+ */
+export function getAnimationLength(layers: FabricObject[], pageDuration: number): number {
+  let length = pageDuration;
+  for (const obj of layers) {
+    const anim = readLayerAnimation(obj);
+    if (anim.in && anim.in.preset !== 'none') length = Math.max(length, entranceEnd(anim));
+  }
+  return Math.min(PAGE_DURATION_MAX, length);
 }
 
 /** Fabric keeps this flag `protected`; the preview only toggles it for the length of a playback. */
@@ -124,30 +194,7 @@ export class AnimationPlayer {
     const ctx: EvalContext = { width: size.width, height: size.height, pageDuration: this.pageDuration };
     const t = Math.min(this.length, (performance.now() - this.startedAt) / 1000);
 
-    for (const obj of this.currentLayers(canvas)) {
-      if (obj.visible === false || obj.group) continue;
-      const anim = readLayerAnimation(obj);
-      if (!hasActiveAnimation(anim)) continue;
-      const offsets = evaluateAnimation(anim, t, ctx);
-      if (isNeutral(offsets)) continue;
-
-      this.applied.push({
-        obj,
-        left: obj.left,
-        top: obj.top,
-        angle: obj.angle,
-        scaleX: obj.scaleX,
-        scaleY: obj.scaleY,
-        opacity: obj.opacity,
-      });
-      const center = obj.getCenterPoint();
-      obj.scaleX *= offsets.scale;
-      obj.scaleY *= offsets.scale;
-      obj.angle += offsets.rotation;
-      obj.opacity *= offsets.opacity;
-      // Scale / rotate around the layer's own centre, then move by the offset.
-      obj.setPositionByOrigin(new Point(center.x + offsets.x, center.y + offsets.y), 'center', 'center');
-    }
+    this.applied.push(...applyAnimationAtTime(this.currentLayers(canvas), t, ctx));
   };
 
   private readonly onAfterRender = () => {
@@ -156,15 +203,7 @@ export class AnimationPlayer {
 
   private restoreApplied() {
     if (this.applied.length === 0) return;
-    for (const rest of this.applied) {
-      const { obj } = rest;
-      obj.left = rest.left;
-      obj.top = rest.top;
-      obj.angle = rest.angle;
-      obj.scaleX = rest.scaleX;
-      obj.scaleY = rest.scaleY;
-      obj.opacity = rest.opacity;
-    }
+    restoreRestStates(this.applied);
     this.applied = [];
   }
 
@@ -188,22 +227,16 @@ export class AnimationPlayer {
 
     const scope = layers ? layers.filter(isAnimatableLayer) : null;
     const candidates = (scope ?? canvas.getObjects().filter(isAnimatableLayer));
-    if (!candidates.some((obj) => hasActiveAnimation(readLayerAnimation(obj)))) return false;
+    if (!hasAnimatedLayers(candidates)) return false;
 
     // Layers inside a multi-selection use the selection's coordinate space; drop
     // the selection so each one animates in plain page space.
     const active = canvas.getActiveObject();
     if (active && active.type === 'activeselection') canvas.discardActiveObject();
 
-    let length = pageDuration;
-    for (const obj of candidates) {
-      const anim = readLayerAnimation(obj);
-      if (anim.in && anim.in.preset !== 'none') length = Math.max(length, entranceEnd(anim));
-    }
-
     this.scope = scope;
     this.pageDuration = pageDuration;
-    this.length = Math.min(PAGE_DURATION_MAX, length);
+    this.length = getAnimationLength(candidates, pageDuration);
     this.startedAt = performance.now();
     this.playing = true;
     // Selection handles belong to the resting geometry, so hide them while moving.

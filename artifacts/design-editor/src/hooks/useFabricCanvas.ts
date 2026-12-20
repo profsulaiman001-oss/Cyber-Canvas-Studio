@@ -33,7 +33,7 @@ import { loadAppSettings } from '@/lib/appSettings';
 import {
   MIN_ZOOM, MAX_ZOOM, getPanMargin, getCenteredScroll, normalizeWheelDelta, wheelZoomFactor,
 } from '@/lib/panGeometry';
-import { StampBrush, type StampBrushOptions } from '@/lib/stampBrush';
+import { StampBrush, resetBrushPreviewBlend, type StampBrushOptions } from '@/lib/stampBrush';
 import {
   appendCornerRadiusPath,
   buildCornerRadiusPathData,
@@ -2701,7 +2701,9 @@ export function useFabricCanvas(
       if (isHistoryProcessingRef.current) return;
       const path = e.path as FabricObject | undefined;
       if (!path) return;
-      if (brushPresetRef.current === 'glow') {
+      // Neon defaults to screen, but an explicit Blend Mode on the stroke wins.
+      const blended = path.globalCompositeOperation && path.globalCompositeOperation !== 'source-over';
+      if (brushPresetRef.current === 'glow' && !blended) {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         (path as any).globalCompositeOperation = 'screen';
         c.requestRenderAll();
@@ -4000,9 +4002,10 @@ export function useFabricCanvas(
     size: number,
     opacity = 100,
     neonIntensity = 60,
-    extras: Partial<Pick<StampBrushOptions, 'feather' | 'flow' | 'spacing' | 'smoothing'>> = {},
+    extras: Partial<Omit<StampBrushOptions, 'preset' | 'color' | 'size' | 'opacity' | 'neonIntensity' | 'getCenter'>> = {},
   ) => {
     const c = canvasRef.current; if (!c) return;
+    resetBrushPreviewBlend(c);
     brushActiveRef.current = true;
     setIsBrushActive(true);
     c.isDrawingMode = true;
@@ -4024,6 +4027,18 @@ export function useFabricCanvas(
       flow: extras.flow ?? 100,
       spacing: extras.spacing ?? 10,
       smoothing: extras.smoothing ?? 0,
+      tip: extras.tip,
+      angle: extras.angle,
+      roundness: extras.roundness,
+      blend: extras.blend,
+      sizeJitter: extras.sizeJitter,
+      angleJitter: extras.angleJitter,
+      scatter: extras.scatter,
+      followStroke: extras.followStroke,
+      symmetry: extras.symmetry,
+      // Symmetry mirrors across the artboard centerlines, read per stroke so a
+      // canvas resize is picked up without re-arming the brush.
+      getCenter: () => ({ x: designWidth.current / 2, y: designHeight.current / 2 }),
     });
     c.requestRenderAll();
   }, []);
@@ -4032,6 +4047,7 @@ export function useFabricCanvas(
     const c = canvasRef.current; if (!c) return;
     brushActiveRef.current = false;
     setIsBrushActive(false);
+    resetBrushPreviewBlend(c);
     c.isDrawingMode = false;
     c.selection = true;
     c.requestRenderAll();

@@ -32,6 +32,7 @@ import {
   stripStoredUnits,
   type CanvasUnit,
 } from '@/lib/units';
+import { normalizePageDuration } from '@/lib/animation';
 
 export const SPX_APP = 'spiexel';
 /** Highest schema this build can read. Single-page projects are still written as 1. */
@@ -268,6 +269,7 @@ export async function buildSpx(input: SpxBuildInput): Promise<Uint8Array> {
         background: index === activeIndex ? (isBgConfig(input.background) ? input.background : page.background) : page.background,
         canvasData: data,
         thumbnailUrl: page.thumbnailUrl,
+        duration: page.duration,
       };
     });
   } else {
@@ -287,6 +289,7 @@ export async function buildSpx(input: SpxBuildInput): Promise<Uint8Array> {
         background: page.background,
         thumbnailUrl: page.thumbnailUrl,
         canvasData: stripStoredUnits(stripStoredPages(page.canvasData)),
+        ...(page.duration !== undefined ? { duration: page.duration } : {}),
       })),
       extract,
     )) as unknown[];
@@ -416,6 +419,8 @@ export async function readSpx(bytes: ArrayBuffer | Uint8Array): Promise<SpxConte
       thumbnailUrl: typeof page.thumbnailUrl === 'string' && page.thumbnailUrl
         ? (await restore(page.thumbnailUrl, 'thumbnailUrl'))
         : undefined,
+      // Optional playback length (Animation Studio); files without it use the 3.0s default.
+      duration: typeof page.duration === 'number' ? normalizePageDuration(page.duration) : undefined,
     });
   }
   const activeRaw = typeof manifest.activePageIndex === 'number' ? Math.round(manifest.activePageIndex) : 0;
@@ -434,6 +439,7 @@ export async function readSpx(bytes: ArrayBuffer | Uint8Array): Promise<SpxConte
             background: page.background,
             thumbnailUrl: page.thumbnailUrl,
             canvasData: index === activePageIndex ? null : stripStoredPages(page.canvasData),
+            ...(page.duration !== undefined ? { duration: page.duration } : {}),
           })),
         },
       }

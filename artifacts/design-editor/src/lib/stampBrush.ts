@@ -1,10 +1,24 @@
 import { FabricImage, PencilBrush, type Canvas } from 'fabric';
+import {
+  buildTipSprite,
+  getBrushBlend,
+  getBrushTip,
+  mulberry32,
+  symmetryMirrors,
+  tipVariantCount,
+  type BrushBlend,
+  type BrushSymmetry,
+  type BrushTip,
+  type TipSprite,
+} from './brushTips';
 
 /**
  * Spiexel stamp brush.
  *
  * A dab-based freehand brush that supports six unified parameters:
- *   size, opacity, feather, flow, spacing and smoothing.
+ *   size, opacity, feather, flow, spacing and smoothing,
+ * plus Photoshop-style tip controls: tip preset, angle, roundness, blend mode,
+ * size / angle jitter, scatter, follow-stroke rotation and symmetry.
  *
  * While drawing, dabs are stamped incrementally into an off-screen buffer that
  * is blitted onto Fabric's top context. On pointer release the stroke is baked
@@ -32,9 +46,39 @@ export interface StampBrushOptions {
   smoothing: number;
   /** 0–100 % — neon bloom strength (Neon only) */
   neonIntensity: number;
+  /** Tip shape preset (defaults to a hard round tip). */
+  tip?: BrushTip;
+  /** 0–360° tip rotation */
+  angle?: number;
+  /** 10–100 % tip squash (100 = circle) */
+  roundness?: number;
+  /** Blend of the finished stroke with the layers below it. */
+  blend?: BrushBlend;
+  /** 0–100 % random size reduction per dab */
+  sizeJitter?: number;
+  /** 0–100 % random rotation per dab */
+  angleJitter?: number;
+  /** 0–100 % random offset per dab */
+  scatter?: number;
+  /** Rotate the tip along the drawing direction */
+  followStroke?: boolean;
+  symmetry?: BrushSymmetry;
+  /** Scene-space centre the symmetry axes pass through (the artboard centre). */
+  getCenter?: () => { x: number; y: number };
 }
 
-interface Dab { x: number; y: number }
+interface Dab {
+  x: number;
+  y: number;
+  /** Size multiplier from size jitter (0–1). */
+  s: number;
+  /** Tip rotation in radians, excluding the stroke direction. */
+  r: number;
+  /** Stroke direction in radians (used when following the stroke). */
+  d: number;
+  /** Texture variant index. */
+  v: number;
+}
 interface Pt { x: number; y: number }
 
 const MAX_BITMAP_SIDE = 4096;
@@ -72,43 +116,74 @@ function derive(o: StampBrushOptions) {
   return { radius, softness, interval, dabAlpha, bloom, opacity: clamp(o.opacity, 0, 100) / 100 };
 }
 
-/** Round dab sprite: crisp at softness 0, smooth radial falloff above. */
-function buildSprite(color: string, diameterPx: number, softness: number): HTMLCanvasElement {
-  const side = Math.max(2, Math.ceil(diameterPx) + 2);
-  const sprite = document.createElement('canvas');
-  sprite.width = side;
-  sprite.height = side;
-  const ctx = sprite.getContext('2d');
-  if (!ctx) return sprite;
-  const c = side / 2;
-  const r = Math.max(0.5, diameterPx / 2);
-
-  if (softness <= 0.001) {
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.arc(c, c, r, 0, Math.PI * 2);
-    ctx.fill();
-    return sprite;
-  }
-
-  const hardness = clamp(1 - softness, 0, 0.98);
-  const g = ctx.createRadialGradient(c, c, 0, c, c, r);
-  g.addColorStop(0, 'rgba(0,0,0,1)');
-  g.addColorStop(hardness, 'rgba(0,0,0,1)');
-  const steps = 6;
-  for (let i = 1; i < steps; i++) {
-    const t = i / steps;
-    const eased = 1 - t * t * (3 - 2 * t); // smoothstep falloff
-    g.addColorStop(hardness + (1 - hardness) * t, `rgba(0,0,0,${eased.toFixed(3)})`);
-  }
-  g.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, side, side);
-  ctx.globalCompositeOperation = 'source-in';
-  ctx.fillStyle = color;
-  ctx.fillRect(0, 0, side, side);
-  return sprite;
+/** Tip-related numbers, resolved with defaults. */
+function deriveTip(o: StampBrushOptions) {
+  const tip = getBrushTip(o.tip ?? 'hard-round');
+  return {
+    shape: tip.shape,
+    angle: (((o.angle ?? 0) % 360) + 360) % 360 * (Math.PI / 180),
+    roundness: clamp(o.roundness ?? 100, 10, 100) / 100,
+    sizeJitter: clamp(o.sizeJitter ?? 0, 0, 100) / 100,
+    angleJitter: clamp(o.angleJitter ?? 0, 0, 100) / 100,
+    scatter: clamp(o.scatter ?? 0, 0, 100) / 100,
+    follow: !!o.followStroke,
+    mirrors: symmetryMirrors(o.symmetry ?? 'off'),
+    blend: getBrushBlend(o.blend ?? 'normal'),
+  };
 }
+
+/** Clears the live-preview blend that a stroke sets on Fabric's top canvas. */
+export function resetBrushPreviewBlend(canvas: Canvas | null | undefined) {
+  const top = canvas?.upperCanvasEl as HTMLCanvasElement | undefined;
+  if (top) top.style.mixBlendMode = '';
+  const wrapper = canvas?.wrapperEl as HTMLElement | undefined;
+  if (wrapper) wrapper.style.isolation = '';
+}
+
+interface SpriteSet {
+  sprites: TipSprite[];
+  /** Scene units per sprite pixel. */
+  unit: number;
+}
+
+function buildSpriteSet(o: StampBrushOptions, radius: number, softness: number, pxPerUnit: number): SpriteSet {
+  const t = deriveTip(o);
+  const wanted = radius * 2 * pxPerUnit;
+  const sprites: TipSprite[] = [];
+  for (let v = 0; v < tipVariantCount(t.shape); v++) {
+    sprites.push(buildTipSprite({
+      shape: t.shape, color: o.color, diameter: wanted, softness, roundness: t.roundness, variant: v,
+    }));
+  }
+  // `diameter` may have been capped; dabs are scaled up from the capped bitmap.
+  return { sprites, unit: (radius * 2) / sprites[0].diameter };
+}
+
+/** Draws one dab (and, via `mirror`, its reflection) in scene units. */
+function drawDab(
+  ctx: CanvasRenderingContext2D,
+  set: SpriteSet,
+  dab: Dab,
+  mirror: readonly [0 | 1, 0 | 1],
+  center: Pt,
+  follow: boolean,
+  baseAngle: number,
+) {
+  const sprite = set.sprites[dab.v % set.sprites.length];
+  const half = (sprite.side * set.unit * dab.s) / 2;
+  ctx.save();
+  if (mirror[0]) { ctx.translate(2 * center.x, 0); ctx.scale(-1, 1); }
+  if (mirror[1]) { ctx.translate(0, 2 * center.y); ctx.scale(1, -1); }
+  ctx.translate(dab.x, dab.y);
+  ctx.rotate(baseAngle + dab.r + (follow ? dab.d : 0));
+  ctx.drawImage(sprite.canvas, -half, -half, half * 2, half * 2);
+  ctx.restore();
+}
+
+const lerpAngle = (a: number, b: number, t: number) => {
+  const diff = ((((b - a + Math.PI) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)) - Math.PI;
+  return a + diff * t;
+};
 
 export class StampBrush extends PencilBrush {
   private sbOpts: StampBrushOptions;
@@ -122,7 +197,12 @@ export class StampBrush extends PencilBrush {
   private sbDrawing = false;
   private sbBuffer: HTMLCanvasElement | null = null;
   private sbBufferCtx: CanvasRenderingContext2D | null = null;
-  private sbLiveSprite: HTMLCanvasElement | null = null;
+  private sbLive: SpriteSet | null = null;
+  private sbRand: () => number = Math.random;
+  private sbDir = 0;
+  private sbHasDir = false;
+  private sbFirstCount = 0;
+  private sbCenter: Pt = { x: 0, y: 0 };
 
   constructor(canvas: Canvas, options: StampBrushOptions) {
     super(canvas);
@@ -138,16 +218,25 @@ export class StampBrush extends PencilBrush {
     if (!canvas) return;
     this.sbReset();
     this.sbDrawing = true;
+    this.sbRand = mulberry32((Math.random() * 0xffffffff) >>> 0);
+    this.sbCenter = this.sbOpts.getCenter?.() ?? {
+      x: (canvas.getWidth() / (canvas.getZoom?.() ?? 1)) / 2,
+      y: (canvas.getHeight() / (canvas.getZoom?.() ?? 1)) / 2,
+    };
     this.sbPrepareBuffer();
+    this.sbApplyPreviewBlend();
     const p = { x: pointer.x, y: pointer.y };
     this.sbRaw = p;
     this.sbFiltered = p;
     this.sbLastPoint = p;
     this.sbLastMid = p;
     const { interval } = derive(this.sbOpts);
-    this.sbDabs.push({ x: p.x, y: p.y });
+    this.sbAddDab(p.x, p.y);
+    this.sbFirstCount = this.sbDabs.length;
     this.sbToNext = interval;
-    this.sbPaintNewDabs();
+    // A tip that follows the stroke has no direction yet: wait for the first
+    // segment so the opening dab is not painted at the wrong angle.
+    if (!deriveTip(this.sbOpts).follow) this.sbPaintNewDabs();
     this.sbRefresh();
   }
 
@@ -206,6 +295,37 @@ export class StampBrush extends PencilBrush {
     }
     ctx.drawImage(this.sbBuffer, 0, 0);
     ctx.restore();
+    this.sbDrawSymmetryGuides(ctx);
+  }
+
+  /** Dashed centerlines shown only while a symmetry stroke is being drawn. */
+  private sbDrawSymmetryGuides(ctx: CanvasRenderingContext2D) {
+    const canvas = this.canvas;
+    const mirrors = deriveTip(this.sbOpts).mirrors;
+    if (!canvas || mirrors.length < 2) return;
+    const vpt = canvas.viewportTransform ?? [1, 0, 0, 1, 0, 0];
+    const r = canvas.getRetinaScaling?.() ?? 1;
+    const flipX = mirrors.some((m) => m[0] === 1);
+    const flipY = mirrors.some((m) => m[1] === 1);
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = 'rgba(0,245,255,0.45)';
+    ctx.lineWidth = r;
+    ctx.setLineDash([6 * r, 6 * r]);
+    ctx.beginPath();
+    if (flipX) {
+      const x = (this.sbCenter.x * vpt[0] + vpt[4]) * r;
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, ctx.canvas.height);
+    }
+    if (flipY) {
+      const y = (this.sbCenter.y * vpt[3] + vpt[5]) * r;
+      ctx.moveTo(0, y);
+      ctx.lineTo(ctx.canvas.width, y);
+    }
+    ctx.stroke();
+    ctx.restore();
   }
 
   /* ───────── dab generation ───────── */
@@ -220,17 +340,59 @@ export class StampBrush extends PencilBrush {
     this.sbToNext = 0;
     this.sbBuffer = null;
     this.sbBufferCtx = null;
-    this.sbLiveSprite = null;
+    this.sbLive = null;
+    this.sbDir = 0;
+    this.sbHasDir = false;
+    this.sbFirstCount = 0;
+  }
+
+  /** Adds the dab(s) for one stamp position, applying scatter and jitter. */
+  private sbAddDab(x: number, y: number) {
+    const t = deriveTip(this.sbOpts);
+    const { radius } = derive(this.sbOpts);
+    const rnd = this.sbRand;
+    const variants = tipVariantCount(t.shape);
+    // Scatter lays a few dabs per step so the stroke keeps its density.
+    const count = t.scatter > 0 ? 1 + Math.round(t.scatter * 2) : 1;
+    for (let k = 0; k < count; k++) {
+      if (this.sbDabs.length >= MAX_DABS) return;
+      let px = x;
+      let py = y;
+      if (t.scatter > 0) {
+        const reach = t.scatter * radius * 2;
+        px += (rnd() * 2 - 1) * reach;
+        py += (rnd() * 2 - 1) * reach;
+      }
+      this.sbDabs.push({
+        x: px,
+        y: py,
+        s: t.sizeJitter > 0 ? clamp(1 - t.sizeJitter * rnd(), 0.05, 1) : 1,
+        r: t.angleJitter > 0 ? (rnd() * 2 - 1) * Math.PI * t.angleJitter : 0,
+        d: this.sbDir,
+        v: variants > 1 ? Math.floor(rnd() * variants) : 0,
+      });
+    }
   }
 
   private sbWalkLine(a: Pt, b: Pt) {
     const len = Math.hypot(b.x - a.x, b.y - a.y);
     if (len === 0) return;
     const { interval } = derive(this.sbOpts);
+
+    // Smoothed stroke direction for the follow-stroke tip.
+    const seg = Math.atan2(b.y - a.y, b.x - a.x);
+    if (!this.sbHasDir) {
+      this.sbDir = seg;
+      this.sbHasDir = true;
+      for (let i = 0; i < this.sbFirstCount && i < this.sbDabs.length; i++) this.sbDabs[i].d = seg;
+    } else {
+      this.sbDir = lerpAngle(this.sbDir, seg, 0.35);
+    }
+
     let t = this.sbToNext;
     while (t <= len && this.sbDabs.length < MAX_DABS) {
       const k = t / len;
-      this.sbDabs.push({ x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k });
+      this.sbAddDab(a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k);
       t += interval;
     }
     this.sbToNext = t - len;
@@ -266,24 +428,42 @@ export class StampBrush extends PencilBrush {
     const zoom = canvas.getZoom?.() ?? 1;
     const r = canvas.getRetinaScaling?.() ?? 1;
     const d = derive(this.sbOpts);
-    this.sbLiveSprite = buildSprite(this.sbOpts.color, d.radius * 2 * zoom * r, d.softness);
+    this.sbLive = buildSpriteSet(this.sbOpts, d.radius, d.softness, zoom * r);
+  }
+
+  /**
+   * The top canvas is a separate element, so the stroke is blended with the
+   * artwork underneath it using CSS while drawing. The baked layer then uses
+   * the matching canvas composite operation.
+   */
+  private sbApplyPreviewBlend() {
+    const canvas = this.canvas;
+    if (!canvas) return;
+    const blend = deriveTip(this.sbOpts).blend;
+    if (blend.composite === 'source-over') {
+      resetBrushPreviewBlend(canvas);
+      return;
+    }
+    (canvas.upperCanvasEl as HTMLCanvasElement).style.mixBlendMode = blend.css;
+    (canvas.wrapperEl as HTMLElement).style.isolation = 'isolate';
   }
 
   private sbPaintNewDabs() {
     const canvas = this.canvas;
     const ctx = this.sbBufferCtx;
-    const sprite = this.sbLiveSprite;
-    if (!canvas || !ctx || !sprite) return;
+    const set = this.sbLive;
+    if (!canvas || !ctx || !set) return;
     const vpt = canvas.viewportTransform ?? [1, 0, 0, 1, 0, 0];
     const r = canvas.getRetinaScaling?.() ?? 1;
     const d = derive(this.sbOpts);
+    const t = deriveTip(this.sbOpts);
     ctx.save();
     ctx.setTransform(vpt[0] * r, vpt[1] * r, vpt[2] * r, vpt[3] * r, vpt[4] * r, vpt[5] * r);
+    ctx.imageSmoothingQuality = 'high';
     ctx.globalAlpha = d.dabAlpha;
-    const half = d.radius + 1 / Math.max(0.0001, (vpt[0] * r));
     for (; this.sbPainted < this.sbDabs.length; this.sbPainted++) {
       const dab = this.sbDabs[this.sbPainted];
-      ctx.drawImage(sprite, dab.x - half, dab.y - half, half * 2, half * 2);
+      for (const mirror of t.mirrors) drawDab(ctx, set, dab, mirror, this.sbCenter, t.follow, t.angle);
     }
     ctx.restore();
   }
@@ -302,20 +482,28 @@ export class StampBrush extends PencilBrush {
     const dabs = this.sbDabs;
     const opts = this.sbOpts;
     const d = derive(opts);
+    const t = deriveTip(opts);
     this.sbBuffer = null;
     this.sbBufferCtx = null;
-    this.sbLiveSprite = null;
+    this.sbLive = null;
+    resetBrushPreviewBlend(canvas);
     if (!canvas || !dabs.length || d.opacity <= 0) {
       canvas?.requestRenderAll();
       return;
     }
 
+    // Bounds include every mirrored copy so a symmetric stroke is one bitmap.
+    const c = this.sbCenter;
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     for (const p of dabs) {
-      if (p.x < minX) minX = p.x;
-      if (p.y < minY) minY = p.y;
-      if (p.x > maxX) maxX = p.x;
-      if (p.y > maxY) maxY = p.y;
+      for (const [fx, fy] of t.mirrors) {
+        const x = fx ? 2 * c.x - p.x : p.x;
+        const y = fy ? 2 * c.y - p.y : p.y;
+        if (x < minX) minX = x;
+        if (y < minY) minY = y;
+        if (x > maxX) maxX = x;
+        if (y > maxY) maxY = y;
+      }
     }
     const pad = Math.ceil(d.radius + d.bloom * 1.6 + 2);
     const left = Math.floor(minX - pad);
@@ -331,11 +519,12 @@ export class StampBrush extends PencilBrush {
     const lctx = layer.getContext('2d');
     if (!lctx) return;
 
-    const sprite = buildSprite(opts.color, d.radius * 2 * q, d.softness);
+    const set = buildSpriteSet(opts, d.radius, d.softness, q);
+    lctx.setTransform(q, 0, 0, q, -left * q, -top * q);
+    lctx.imageSmoothingQuality = 'high';
     lctx.globalAlpha = d.dabAlpha;
-    const half = d.radius * q + 1;
     for (const dab of dabs) {
-      lctx.drawImage(sprite, (dab.x - left) * q - half, (dab.y - top) * q - half, half * 2, half * 2);
+      for (const mirror of t.mirrors) drawDab(lctx, set, dab, mirror, c, t.follow, t.angle);
     }
 
     // Opacity (and the neon bloom) are baked in once, over the whole stroke.
@@ -360,6 +549,8 @@ export class StampBrush extends PencilBrush {
       .then((img) => {
         if (!canvas.getElement()) return;
         img.set({ left, top, originX: 'left', originY: 'top', scaleX: 1 / q, scaleY: 1 / q });
+        // The blend is stored on the layer itself, so it survives save / reload.
+        if (t.blend.composite !== 'source-over') img.set({ globalCompositeOperation: t.blend.composite });
         canvas.add(img);
         img.setCoords();
         canvas.contextTopDirty = true;

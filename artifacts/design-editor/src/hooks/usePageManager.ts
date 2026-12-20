@@ -7,15 +7,19 @@ import { renderPageToDataUrl } from '@/lib/renderProjectImage';
 import {
   MAX_PAGES,
   PAGES_KEY,
+  attachStoredDuration,
   attachStoredPages,
   autoPageName,
   cloneJson,
   isAutoPageName,
   newPageId,
+  readStoredDuration,
   readStoredPages,
+  stripStoredDuration,
   stripStoredPages,
   type StoredPages,
 } from '@/lib/pages';
+import { DEFAULT_PAGE_DURATION, normalizePageDuration } from '@/lib/animation';
 import {
   DEFAULT_DPI,
   DEFAULT_UNIT,
@@ -40,6 +44,8 @@ interface PageRuntime {
   canvasBg: CanvasBgConfig;
   guides: { h: number[]; v: number[] };
   thumbnailUrl?: string;
+  /** Playback length in seconds; undefined = the 3.0s default. */
+  duration?: number;
 }
 
 interface Snapshot {
@@ -51,6 +57,7 @@ export interface PageExportItem {
   index: number;
   name: string;
   json: Json;
+  duration?: number;
 }
 
 export interface PageManagerApi {
@@ -64,6 +71,9 @@ export interface PageManagerApi {
   remove: (index?: number) => Promise<void>;
   move: (index: number, direction: -1 | 1) => void;
   rename: (index: number, name: string) => void;
+  /** Playback length of the open page in seconds. */
+  pageDuration: number;
+  setPageDuration: (seconds: number) => void;
   /** Canvas JSON of every page in order; the open page is read live. */
   getPagesForExport: () => Promise<PageExportItem[]>;
 }
@@ -126,6 +136,7 @@ export function usePageManager({ controller, resetTools, onStructureChanged }: U
       history: null,
       canvasBg: stateRef.current.canvasBg,
       guides: stateRef.current.guides,
+      duration: first?.duration,
     }];
     activeRef.current = 0;
   }, []);
@@ -141,7 +152,7 @@ export function usePageManager({ controller, resetTools, onStructureChanged }: U
     dispatch({
       type: 'SET_PAGES',
       payload: {
-        pages: pagesRef.current.map((p) => ({ id: p.id, name: p.name, thumbnailUrl: p.thumbnailUrl })),
+        pages: pagesRef.current.map((p) => ({ id: p.id, name: p.name, thumbnailUrl: p.thumbnailUrl, duration: p.duration })),
         activePageIndex: activeRef.current,
       },
     });
@@ -320,6 +331,7 @@ export function usePageManager({ controller, resetTools, onStructureChanged }: U
       canvasBg: cloneJson(source.canvasBg),
       guides: cloneJson(source.guides),
       thumbnailUrl: source.thumbnailUrl,
+      duration: source.duration,
     }));
   }), [captureActive, ensureInit, guardBusy, insertPage, transition]);
 
@@ -368,6 +380,19 @@ export function usePageManager({ controller, resetTools, onStructureChanged }: U
     changedRef.current();
   }, [ensureInit, publish]);
 
+  const setPageDuration = useCallback((seconds: number) => {
+    ensureInit();
+    const page = pagesRef.current[activeRef.current];
+    if (!page) return;
+    const value = Math.round(normalizePageDuration(seconds) * 10) / 10;
+    const next = value === DEFAULT_PAGE_DURATION ? undefined : value;
+    if (next === page.duration) return;
+    page.duration = next;
+    lastSerializedRef.current = null;
+    publish();
+    changedRef.current();
+  }, [ensureInit, publish]);
+
   /* ── persistence hooks (wrap the controller's getJSON / loadFromJSON) ── */
   const getJSON = useCallback((): object => {
     const ctrl = controllerRef.current;
@@ -378,8 +403,10 @@ export function usePageManager({ controller, resetTools, onStructureChanged }: U
     const live = attachStoredUnits(ctrl.getJSON() as Json, { unit: liveUnits.canvasUnit, dpi: liveUnits.canvasDpi });
     const pages = pagesRef.current;
     if (pages.length <= 1) {
-      lastSerializedRef.current = live;
-      return live;
+      // A single page keeps its duration beside the units; omitted at the default.
+      const single = attachStoredDuration(live, pages[0]?.duration);
+      lastSerializedRef.current = single;
+      return single;
     }
     const active = activeRef.current;
     const latest = stateRef.current;
@@ -392,6 +419,7 @@ export function usePageManager({ controller, resetTools, onStructureChanged }: U
         background: index === active ? latest.canvasBg : page.canvasBg,
         thumbnailUrl: page.thumbnailUrl,
         canvasData: index === active ? null : page.json,
+        ...(page.duration !== undefined ? { duration: page.duration } : {}),
       })),
     };
     const out = attachStoredPages(live, stored);
@@ -412,7 +440,8 @@ export function usePageManager({ controller, resetTools, onStructureChanged }: U
     // Restore the document's unit + DPI (a design saved without them is px).
     const units = readStoredUnits(json);
     dispatch({ type: 'SET_CANVAS_UNITS', payload: { unit: units?.unit ?? DEFAULT_UNIT, dpi: units?.dpi ?? DEFAULT_DPI } });
-    await ctrl.loadFromJSON(stripStoredUnits(stripStoredPages(json)));
+    const singleDuration = readStoredDuration(json);
+    await ctrl.loadFromJSON(stripStoredDuration(stripStoredUnits(stripStoredPages(json))));
 
     if (!stored || stored.pages.length <= 1) {
       pagesRef.current = [{
@@ -422,6 +451,7 @@ export function usePageManager({ controller, resetTools, onStructureChanged }: U
         history: null,
         canvasBg: stateRef.current.canvasBg,
         guides: { h: [], v: [] },
+        duration: stored?.pages[0]?.duration ?? singleDuration ?? undefined,
       }];
       activeRef.current = 0;
       lastSerializedRef.current = null;
@@ -455,6 +485,7 @@ export function usePageManager({ controller, resetTools, onStructureChanged }: U
         canvasBg: page.background ?? prior?.canvasBg ?? fallbackBg(page.canvasData),
         guides: prior?.guides ?? { h: [], v: [] },
         thumbnailUrl: page.thumbnailUrl ?? prior?.thumbnailUrl,
+        duration: page.duration,
       };
     });
     activeRef.current = active;
@@ -477,6 +508,7 @@ export function usePageManager({ controller, resetTools, onStructureChanged }: U
       index,
       name: page.name,
       json: index === activeRef.current ? live : (page.json ?? BLANK_PAGE_JSON()),
+      duration: page.duration,
     }));
   }, [ensureInit]);
 
@@ -485,6 +517,8 @@ export function usePageManager({ controller, resetTools, onStructureChanged }: U
     activePageIndex: state.activePageIndex,
     busy,
     maxPages: MAX_PAGES,
+    pageDuration: state.pages[state.activePageIndex]?.duration ?? DEFAULT_PAGE_DURATION,
+    setPageDuration,
     goTo,
     addBlank,
     duplicate,
@@ -492,7 +526,7 @@ export function usePageManager({ controller, resetTools, onStructureChanged }: U
     move,
     rename,
     getPagesForExport,
-  }), [state.pages, state.activePageIndex, busy, goTo, addBlank, duplicate, remove, move, rename, getPagesForExport]);
+  }), [state.pages, state.activePageIndex, busy, goTo, addBlank, duplicate, remove, move, rename, setPageDuration, getPagesForExport]);
 
   return { api, getJSON, loadFromJSON, scheduleThumbnail };
 }

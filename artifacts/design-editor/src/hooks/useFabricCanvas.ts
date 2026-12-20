@@ -631,6 +631,8 @@ const EXTRA_PROPS = [
   '_isAuxLayer',
   // Non-destructive Perspective (4 relative corner offsets), any layer type.
   '_perspective',
+  // Animation Studio: optional per-layer motion presets ({ in, loop, out }).
+  'animation',
   // Mockup frames: frame state on the group, role on every child part/image.
   '_mockup',
   '_mockupRole',
@@ -5389,6 +5391,7 @@ export function useFabricCanvas(
       '_textEffect',
       '_gradientConfig',
       '_perspective',
+      'animation',
       'cornerRadius',
       'innerShadow',
       'effect3D',

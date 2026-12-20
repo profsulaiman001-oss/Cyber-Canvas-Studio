@@ -5,6 +5,7 @@ import { Slider } from '@/components/ui/slider';
 import { EASINGS } from '@/lib/animation';
 import { formatTime, useTimelineEditing } from '@/components/animation/useTimelineEditing';
 import { LayerTypeIcon } from '@/components/animation/LayerTypeIcon';
+import { MobileAudioSection, useAudioTrack } from '@/components/animation/AudioTrackControls';
 
 const ACCENT = '#00F5FF';
 
@@ -31,6 +32,7 @@ export default function MobileTimelineTab({ controller }: { controller: CanvasCo
   const edit = useTimelineEditing(controller);
   const { animation, time, duration, layers, selectedLayer, selectedKeyframe } = edit;
   const playing = animation.playing;
+  const audioTrack = useAudioTrack();
 
   // The player allows scrubbing only while a timeline is on screen.
   useEffect(() => animation.acquireTimeline(), [animation.acquireTimeline]);
@@ -49,7 +51,7 @@ export default function MobileTimelineTab({ controller }: { controller: CanvasCo
         <button
           type="button"
           onClick={playing ? animation.stop : animation.playPage}
-          disabled={!edit.hasMotion && !playing}
+          disabled={!edit.hasMotion && !playing && !audioTrack?.buffer}
           aria-label={playing ? 'Pause' : 'Play'}
           data-testid="mobile-timeline-play"
           className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-primary transition-colors hover:bg-primary/10 disabled:opacity-40"
@@ -187,6 +189,8 @@ export default function MobileTimelineTab({ controller }: { controller: CanvasCo
           );
         })}
       </div>
+
+      <MobileAudioSection duration={duration} time={time} />
     </div>
   );
 }

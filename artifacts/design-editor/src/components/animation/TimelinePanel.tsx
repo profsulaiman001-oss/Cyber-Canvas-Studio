@@ -7,11 +7,13 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { useAnimation } from '@/components/animation/AnimationContext';
 import { formatTime, useTimelineEditing, type TimelineLayer } from '@/components/animation/useTimelineEditing';
 import { LayerTypeIcon } from '@/components/animation/LayerTypeIcon';
+import { AddAudioButton, AudioTimelineRow, useAudioTrack } from '@/components/animation/AudioTrackControls';
 
 const ACCENT = '#00F5FF';
 const NAME_COL = 148;
 const ROW_H = 26;
 const RULER_H = 20;
+const AUDIO_ROW_H = 46;
 
 interface TimelinePanelProps {
   controller: CanvasController;
@@ -90,6 +92,7 @@ export default function TimelinePanel({ controller }: TimelinePanelProps) {
 function TimelineBody({ controller }: TimelinePanelProps) {
   const edit = useTimelineEditing(controller);
   const { animation, time, duration, layers, selectedLayer, selectedKeyframe } = edit;
+  const audioTrack = useAudioTrack();
   const rulerRef = useRef<HTMLDivElement>(null);
   const [rulerWidth, setRulerWidth] = useState(640);
   const scrubbing = useRef(false);
@@ -179,7 +182,7 @@ function TimelineBody({ controller }: TimelinePanelProps) {
         <IconButton
           label={playing ? 'Pause' : 'Play'}
           onClick={playing ? animation.stop : animation.playPage}
-          disabled={!edit.hasMotion && !playing}
+          disabled={!edit.hasMotion && !playing && !audioTrack?.buffer}
           active={playing}
           testId="timeline-play"
         >
@@ -212,6 +215,8 @@ function TimelineBody({ controller }: TimelinePanelProps) {
           </TooltipTrigger>
           <TooltipContent side="top">{edit.addHint}</TooltipContent>
         </Tooltip>
+
+        <AddAudioButton track={audioTrack} size="compact" testId="timeline-add-audio" />
 
         {selectedKeyframe && selectedLayer && (
           <div className="ml-1 flex min-w-0 items-center gap-1.5 border-l border-white/10 pl-2" data-testid="timeline-keyframe-inspector">
@@ -350,6 +355,13 @@ function TimelineBody({ controller }: TimelinePanelProps) {
                 </div>
               );
             })
+          )}
+
+          {/* Audio track (Phase 4A): one optional row at the bottom */}
+          {audioTrack && (
+            <div className="sticky bottom-0 z-20" style={{ background: '#0d1117' }}>
+              <AudioTimelineRow track={audioTrack} duration={duration} nameCol={NAME_COL} rowHeight={AUDIO_ROW_H} />
+            </div>
           )}
 
           {/* Playhead */}

@@ -20,6 +20,8 @@ import {
   type StoredPages,
 } from '@/lib/pages';
 import { DEFAULT_PAGE_DURATION, normalizePageDuration } from '@/lib/animation';
+import { attachStoredAudio, readStoredAudio, stripStoredAudio } from '@/lib/audioStored';
+import { audioTrackStore } from '@/lib/audioTrack';
 import {
   DEFAULT_DPI,
   DEFAULT_UNIT,
@@ -237,6 +239,13 @@ export function usePageManager({ controller, resetTools, onStructureChanged }: U
     }
   }, [publish]);
 
+  // Audio track edits (add, volume, mute, offset, remove) count as document changes: mark the
+  // project dirty and let auto-save write the new `spxAudio` block.
+  useEffect(() => audioTrackStore.subscribeEdits(() => {
+    lastSerializedRef.current = null;
+    changedRef.current();
+  }), []);
+
   useEffect(() => () => {
     if (thumbTimerRef.current) clearTimeout(thumbTimerRef.current);
   }, []);
@@ -400,7 +409,11 @@ export function usePageManager({ controller, resetTools, onStructureChanged }: U
     if (busyRef.current && lastSerializedRef.current) return lastSerializedRef.current;
     // Unit + DPI ride along in the canvas JSON (only when not the px default).
     const liveUnits = stateRef.current;
-    const live = attachStoredUnits(ctrl.getJSON() as Json, { unit: liveUnits.canvasUnit, dpi: liveUnits.canvasDpi });
+    // The project's optional audio track (Animation Phase 4A) rides along too; no block when there is none.
+    const live = attachStoredAudio(
+      attachStoredUnits(ctrl.getJSON() as Json, { unit: liveUnits.canvasUnit, dpi: liveUnits.canvasDpi }),
+      audioTrackStore.serialize(),
+    );
     const pages = pagesRef.current;
     if (pages.length <= 1) {
       // A single page keeps its duration beside the units; omitted at the default.
@@ -441,7 +454,9 @@ export function usePageManager({ controller, resetTools, onStructureChanged }: U
     const units = readStoredUnits(json);
     dispatch({ type: 'SET_CANVAS_UNITS', payload: { unit: units?.unit ?? DEFAULT_UNIT, dpi: units?.dpi ?? DEFAULT_DPI } });
     const singleDuration = readStoredDuration(json);
-    await ctrl.loadFromJSON(stripStoredDuration(stripStoredUnits(stripStoredPages(json))));
+    // Every document load sets the project's audio track (or clears it when the document has none).
+    audioTrackStore.restore(readStoredAudio(json));
+    await ctrl.loadFromJSON(stripStoredAudio(stripStoredDuration(stripStoredUnits(stripStoredPages(json)))));
 
     if (!stored || stored.pages.length <= 1) {
       pagesRef.current = [{

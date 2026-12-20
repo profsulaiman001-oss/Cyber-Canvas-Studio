@@ -3,6 +3,8 @@ import type { Canvas } from 'fabric';
 import { AnimationPlayer, getAnimationLength, isAnimatableLayer } from '@/lib/animationPlayer';
 import type { AnimationApi } from '@/components/animation/AnimationContext';
 import { WORKSPACE_RESET_EVENT } from '@/lib/workspaceReset';
+import { AudioPreview } from '@/lib/audioEngine';
+import { audioTrackStore } from '@/lib/audioTrack';
 
 interface UseAnimationPlayerParams {
   getCanvas: () => Canvas | null;
@@ -37,14 +39,24 @@ export function useAnimationPlayer({
   durationRef.current = pageDuration;
 
   const playerRef = useRef<AnimationPlayer | null>(null);
+  const audioRef = useRef<AudioPreview | null>(null);
+  if (!audioRef.current) audioRef.current = new AudioPreview(() => playerRef.current?.getTime() ?? 0);
+  const audioPreview = audioRef.current;
   if (!playerRef.current) {
     playerRef.current = new AnimationPlayer({
       getCanvas: () => getCanvasRef.current(),
       getDesignSize: () => sizeRef.current,
       getPageDuration: () => durationRef.current,
+      // Optional project audio track (Phase 4A) follows the same transport as the keyframes.
+      audio: { hasAudio: audioPreview.hasAudio, start: audioPreview.start, stop: audioPreview.stop },
     });
   }
   const player = playerRef.current;
+
+  useEffect(() => {
+    audioPreview.attach();
+    return () => audioPreview.dispose();
+  }, [audioPreview]);
 
   const playing = useSyncExternalStore(player.subscribe, player.getPlaying, player.getPlaying);
   const [timelineOpen, setTimelineOpenState] = useState(false);
@@ -111,6 +123,8 @@ export function useAnimationPlayer({
   }, []);
   const noteDocumentEdit = useCallback(() => {
     if (performance.now() < ownCommitUntilRef.current) return;
+    // Changing the audio track (volume, offset, ...) is not a layer edit: keep the shown frame.
+    if (performance.now() - audioTrackStore.lastEditAt < 150) return;
     player.suspendPreview();
   }, [player]);
 

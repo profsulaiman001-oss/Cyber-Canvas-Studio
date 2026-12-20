@@ -4,6 +4,7 @@ import { useEditor } from '@/store/editorStore';
 import { WORKSPACE_RESET_EVENT } from '@/lib/workspaceReset';
 import { usePageManagerApi } from '@/components/pages/PageManagerContext';
 import PageThumb from '@/components/pages/PageThumb';
+import PagePlayback from '@/components/pages/PagePlayback';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
 const ACCENT = '#00F5FF';
@@ -73,6 +74,7 @@ export default function PageStrip() {
           Pages
           <span className="font-mono text-[10px] normal-case text-slate-400">{active + 1} / {pages.length}</span>
         </button>
+        <PagePlayback />
         <div className="ml-auto flex items-center gap-1">
           <ActionButton label="Add Blank Page" onClick={() => void api.addBlank()} disabled={busy || pages.length >= api.maxPages}>
             <Plus size={14} />

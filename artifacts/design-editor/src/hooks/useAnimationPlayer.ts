@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { Canvas } from 'fabric';
-import { AnimationPlayer, isAnimatableLayer } from '@/lib/animationPlayer';
+import { AnimationPlayer, getAnimationLength, isAnimatableLayer } from '@/lib/animationPlayer';
 import type { AnimationApi } from '@/components/animation/AnimationContext';
+import { WORKSPACE_RESET_EVENT } from '@/lib/workspaceReset';
 
 interface UseAnimationPlayerParams {
   getCanvas: () => Canvas | null;
@@ -12,6 +13,9 @@ interface UseAnimationPlayerParams {
   activePageIndex: number;
   busy: boolean;
 }
+
+/** Edits reported within this window of a keyframe edit are that edit's own history commit. */
+const OWN_COMMIT_WINDOW_MS = 1200;
 
 /**
  * Owns the single AnimationPlayer of the editor and exposes it as plain React
@@ -37,14 +41,45 @@ export function useAnimationPlayer({
     playerRef.current = new AnimationPlayer({
       getCanvas: () => getCanvasRef.current(),
       getDesignSize: () => sizeRef.current,
+      getPageDuration: () => durationRef.current,
     });
   }
   const player = playerRef.current;
 
   const playing = useSyncExternalStore(player.subscribe, player.getPlaying, player.getPlaying);
+  const [timelineOpen, setTimelineOpenState] = useState(false);
+
+  // The timeline is on screen when the desktop panel is open or the mobile tab holds a lease.
+  const leasesRef = useRef(0);
+  const refreshActive = useCallback((panelOpen: boolean) => {
+    player.setTimelineActive(panelOpen || leasesRef.current > 0);
+  }, [player]);
+  const timelineOpenRef = useRef(false);
+  timelineOpenRef.current = timelineOpen;
+
+  useEffect(() => { refreshActive(timelineOpen); }, [refreshActive, timelineOpen]);
+
+  const acquireTimeline = useCallback(() => {
+    leasesRef.current += 1;
+    refreshActive(timelineOpenRef.current);
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      leasesRef.current = Math.max(0, leasesRef.current - 1);
+      refreshActive(timelineOpenRef.current);
+    };
+  }, [refreshActive]);
+
+  // Reset Workspace collapses the timeline back to its default (closed) state.
+  useEffect(() => {
+    const reset = () => setTimelineOpenState(false);
+    window.addEventListener(WORKSPACE_RESET_EVENT, reset);
+    return () => window.removeEventListener(WORKSPACE_RESET_EVENT, reset);
+  }, []);
 
   useEffect(() => () => player.dispose(), [player]);
-  useEffect(() => { player.stop(); }, [player, activePageIndex, busy]);
+  useEffect(() => { player.reset(); }, [player, activePageIndex, busy]);
 
   const playPage = useCallback(() => {
     player.play(null, durationRef.current);
@@ -56,9 +91,58 @@ export function useAnimationPlayer({
   }, [player]);
 
   const stop = useCallback(() => player.stop(), [player]);
+  const seek = useCallback((seconds: number) => player.seek(seconds), [player]);
+  const stopToStart = useCallback(() => {
+    player.stop();
+    player.seek(0);
+  }, [player]);
+
+  const getLength = useCallback(() => {
+    const layers = getCanvasRef.current()?.getObjects().filter(isAnimatableLayer) ?? [];
+    return getAnimationLength(layers, durationRef.current);
+  }, []);
+
+  const isPreviewingTime = useCallback(() => player.isPreviewingTime(), [player]);
+  const suspendPreview = useCallback(() => player.suspendPreview(), [player]);
+
+  const ownCommitUntilRef = useRef(0);
+  const markOwnCommit = useCallback(() => {
+    ownCommitUntilRef.current = performance.now() + OWN_COMMIT_WINDOW_MS;
+  }, []);
+  const noteDocumentEdit = useCallback(() => {
+    if (performance.now() < ownCommitUntilRef.current) return;
+    player.suspendPreview();
+  }, [player]);
+
+  const setTimelineOpen = useCallback((open: boolean) => setTimelineOpenState(open), []);
+  const toggleTimeline = useCallback(() => setTimelineOpenState((open) => !open), []);
 
   return useMemo(
-    () => ({ playing, pageDuration, setPageDuration, playPage, previewSelection, stop }),
-    [playing, pageDuration, setPageDuration, playPage, previewSelection, stop],
+    () => ({
+      playing,
+      pageDuration,
+      setPageDuration,
+      playPage,
+      previewSelection,
+      stop,
+      timelineOpen,
+      setTimelineOpen,
+      toggleTimeline,
+      acquireTimeline,
+      getTime: player.getTime,
+      subscribeTime: player.subscribeTime,
+      seek,
+      stopToStart,
+      getLength,
+      isPreviewingTime,
+      suspendPreview,
+      noteDocumentEdit,
+      markOwnCommit,
+    }),
+    [
+      playing, pageDuration, setPageDuration, playPage, previewSelection, stop,
+      timelineOpen, setTimelineOpen, toggleTimeline, acquireTimeline, player, seek, stopToStart,
+      getLength, isPreviewingTime, suspendPreview, noteDocumentEdit, markOwnCommit,
+    ],
   );
 }

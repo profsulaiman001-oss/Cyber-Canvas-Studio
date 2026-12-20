@@ -14,6 +14,9 @@
  * - Video: the offscreen canvas is recorded with `captureStream` + `MediaRecorder`
  *          (MP4 when the device can record it, WebM otherwise). Recording runs in
  *          real time, so frames are picked by elapsed time to keep the speed right.
+ *          With an unmuted project audio track (Phase 4A) the track is routed through
+ *          a `MediaStreamAudioDestinationNode` and its audio track is recorded together
+ *          with the canvas video track. Without one, the recording is video-only as before.
  */
 import type { Canvas, FabricObject } from 'fabric';
 import {
@@ -24,6 +27,8 @@ import {
   restoreRestStates,
 } from '@/lib/animationPlayer';
 import type { EvalContext } from '@/lib/animation';
+import { audioTrackStore } from '@/lib/audioTrack';
+import { createExportAudio, type ExportAudio } from '@/lib/audioEngine';
 
 export type AnimationExportKind = 'gif' | 'video';
 export type AnimationFps = 15 | 24 | 30;
@@ -65,6 +70,8 @@ export interface AnimationExportOptions {
   scale: number;
   /** GIF only: loop forever (otherwise it plays once). */
   loop: boolean;
+  /** Video only: mix the project's audio track into the file (ignored when it is muted or missing). */
+  includeAudio?: boolean;
   signal: AbortSignal;
   onProgress: (progress: AnimationExportProgress) => void;
 }
@@ -74,6 +81,8 @@ export interface AnimationExportResult {
   ext: 'gif' | 'mp4' | 'webm';
   frames: number;
   duration: number;
+  /** Video only: the file carries the project's audio track. */
+  hasAudio?: boolean;
 }
 
 /* ── Timing ─────────────────────────────────────────────────────────── */
@@ -135,6 +144,40 @@ const VIDEO_CANDIDATES: ReadonlyArray<VideoSupport> = [
   { mime: 'video/webm;codecs=vp8', ext: 'webm', label: 'WebM · VP8' },
   { mime: 'video/webm', ext: 'webm', label: 'WebM' },
 ];
+
+/**
+ * Recorder types that name an audio codec too, tried (for the container that was
+ * already chosen) when audio is muxed. Falls back to the plain video type.
+ */
+const AUDIO_CANDIDATES: ReadonlyArray<{ mime: string; ext: 'mp4' | 'webm' }> = [
+  { mime: 'video/mp4;codecs=avc1,mp4a.40.2', ext: 'mp4' },
+  { mime: 'video/mp4;codecs=avc1.42E01E,mp4a.40.2', ext: 'mp4' },
+  { mime: 'video/mp4', ext: 'mp4' },
+  { mime: 'video/webm;codecs=vp9,opus', ext: 'webm' },
+  { mime: 'video/webm;codecs=vp8,opus', ext: 'webm' },
+  { mime: 'video/webm', ext: 'webm' },
+];
+
+function pickRecorderMime(support: VideoSupport, withAudio: boolean): string {
+  if (!withAudio) return support.mime;
+  for (const candidate of AUDIO_CANDIDATES) {
+    if (candidate.ext !== support.ext) continue;
+    try {
+      if (MediaRecorder.isTypeSupported(candidate.mime)) return candidate.mime;
+    } catch {
+      // Try the next candidate.
+    }
+  }
+  return support.mime;
+}
+
+/** The audio that goes into this export, or null for the unchanged video-only path. */
+function audioForExport(options: AnimationExportOptions): ExportAudio | null {
+  if (!options.includeAudio) return null;
+  const track = audioTrackStore.getSnapshot();
+  if (!track || !track.buffer || track.muted || track.volume <= 0) return null;
+  return createExportAudio(track);
+}
 
 export type VideoSupportResult =
   | { supported: true; support: VideoSupport }
@@ -369,6 +412,8 @@ async function exportVideo(
   let stream: MediaStream | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let hiddenError: Error | null = null;
+  let exportAudio: ExportAudio | null = null;
+  let recordStream: MediaStream | null = null;
 
   // Timers are throttled in a background tab, which would corrupt a real-time recording.
   const onVisibility = () => {
@@ -386,16 +431,35 @@ async function exportVideo(
       try { recorder.stop(); } catch { /* already stopped */ }
     }
     stream?.getTracks().forEach((track) => track.stop());
+    recordStream?.getTracks().forEach((track) => track.stop());
+    exportAudio?.dispose();
     releaseCanvas(flat.el);
   };
 
   try {
     stream = flat.el.captureStream(fps);
     const track = stream.getVideoTracks()[0] as (MediaStreamTrack & { requestFrame?: () => void }) | undefined;
-    recorder = new MediaRecorder(stream, {
-      mimeType: support.mime,
-      videoBitsPerSecond: pickBitrate(outSize.width, outSize.height, fps),
-    });
+    const videoBitsPerSecond = pickBitrate(outSize.width, outSize.height, fps);
+    exportAudio = audioForExport(options);
+    if (exportAudio) {
+      try {
+        recordStream = new MediaStream([...stream.getVideoTracks(), exportAudio.track]);
+        recorder = new MediaRecorder(recordStream, {
+          mimeType: pickRecorderMime(support, true),
+          videoBitsPerSecond,
+          audioBitsPerSecond: 128_000,
+        });
+      } catch {
+        // This device cannot record audio with the video: keep the video-only export.
+        exportAudio.dispose();
+        exportAudio = null;
+        recordStream = null;
+        recorder = null;
+      }
+    }
+    if (!recorder) {
+      recorder = new MediaRecorder(stream, { mimeType: support.mime, videoBitsPerSecond });
+    }
     recorder.ondataavailable = (event: BlobEvent) => {
       if (event.data && event.data.size > 0) chunks.push(event.data);
     };
@@ -428,7 +492,11 @@ async function exportVideo(
     onProgress({ phase: 'render', done: 0, total });
     if (!drawFrame(0)) throw new Error('The canvas is not ready');
     throwIfAborted(signal);
+    if (exportAudio) await exportAudio.prepare();
+    throwIfAborted(signal);
     recorder.start(250);
+    // The audio begins on the same tick the clock does, so both share timeline 0.
+    exportAudio?.start();
     const startedAt = performance.now();
     const endsAt = (total / fps) * 1000;
 
@@ -455,7 +523,7 @@ async function exportVideo(
 
     const blob = new Blob(chunks, { type: support.ext === 'mp4' ? 'video/mp4' : 'video/webm' });
     if (blob.size === 0) throw new Error('The video recorder produced an empty file');
-    return { blob, ext: support.ext, frames: total, duration: timing.duration };
+    return { blob, ext: support.ext, frames: total, duration: timing.duration, hasAudio: exportAudio !== null };
   } finally {
     cleanup();
   }

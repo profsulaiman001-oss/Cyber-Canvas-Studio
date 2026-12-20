@@ -32,6 +32,18 @@ export interface AnimationPlayerOptions {
   getDesignSize: () => AnimationDesignSize;
   /** Page duration used while scrubbing (playback captures it when it starts). */
   getPageDuration?: () => number;
+  /**
+   * Audio track hooks (Animation Phase 4A). The player only tells the audio when
+   * the transport moves; it never reads or changes the audio itself.
+   */
+  audio?: {
+    /** True when a decoded audio track exists (the page can then play without any motion). */
+    hasAudio: () => boolean;
+    /** Playback starts, or jumps while playing, at this timeline position (seconds). */
+    start: (timelineTime: number) => void;
+    /** Playback stops / pauses. Must be safe to call at any time. */
+    stop: () => void;
+  };
 }
 
 export interface RestState {
@@ -309,6 +321,8 @@ export class AnimationPlayer {
     if (this.playing) {
       this.startOffset = next;
       this.startedAt = performance.now();
+      // Scrubbing while playing re-syncs the audio; scrubbing while paused stays silent.
+      this.options.audio?.start(next);
     }
     this.updateControls();
     canvas.requestRenderAll();
@@ -354,7 +368,9 @@ export class AnimationPlayer {
 
     const scope = layers ? layers.filter(isAnimatableLayer) : null;
     const candidates = (scope ?? canvas.getObjects().filter(isAnimatableLayer));
-    if (!hasAnimatedLayers(candidates)) return false;
+    // A page with an audio track can play without any motion; a layer-only preview still needs motion.
+    const audioOnly = scope === null && Boolean(this.options.audio?.hasAudio());
+    if (!hasAnimatedLayers(candidates) && !audioOnly) return false;
 
     // Layers inside a multi-selection use the selection's coordinate space; drop
     // the selection so each one animates in plain page space.
@@ -374,6 +390,8 @@ export class AnimationPlayer {
     this.updateControls();
     document.addEventListener('visibilitychange', this.onVisibility);
     this.raf = requestAnimationFrame(this.tick);
+    // Audio starts in the same tick as the clock, from the same timeline position.
+    this.options.audio?.start(this.startOffset);
     this.notify();
     this.notifyTime();
     return true;
@@ -396,6 +414,8 @@ export class AnimationPlayer {
   stop() {
     const wasPlaying = this.playing;
     this.playing = false;
+    // Pause / Stop / end / page change / hidden window: the audio always goes with the clock.
+    this.options.audio?.stop();
     if (this.raf) cancelAnimationFrame(this.raf);
     this.raf = 0;
     document.removeEventListener('visibilitychange', this.onVisibility);

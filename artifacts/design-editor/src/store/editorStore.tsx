@@ -7,7 +7,7 @@ export type ActivePanel =
   | 'layers' | 'properties' | 'add' | 'export' | 'project'
   | 'canvasSize' | 'alignment' | 'canvasBg' | 'colorStudio'
   | 'text' | 'typography' | 'shapeModifiers' | 'adjust' | 'filterGallery' | 'duotone' | 'nudge'
-  | 'stroke' | 'shadows' | 'threeD' | 'grid'
+  | 'stroke' | 'shadows' | 'threeD' | 'animate' | 'grid'
   | 'transform' | 'perspective' | 'colorEraser' | 'eraser' | 'slice'
   | 'backgroundRemover' | 'blur'
   | 'vectors' | 'zoom'
@@ -72,6 +72,8 @@ export interface PageMeta {
   id: string;
   name: string;
   thumbnailUrl?: string;
+  /** Playback length in seconds; the 3.0s default when absent. */
+  duration?: number;
 }
 
 export interface EditorState {

@@ -62,6 +62,7 @@ import { useSpxProject } from '@/hooks/useSpxProject';
 import { usePageManager } from '@/hooks/usePageManager';
 import { PageManagerContext } from '@/components/pages/PageManagerContext';
 import PageStrip from '@/components/pages/PageStrip';
+import TimelinePanel from '@/components/animation/TimelinePanel';
 import AnimationPanel from '@/components/editor/AnimationPanel';
 import { AnimationContext } from '@/components/animation/AnimationContext';
 import { useAnimationPlayer } from '@/hooks/useAnimationPlayer';
@@ -306,8 +307,12 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
     [dispatch]
   );
 
+  // Animation timeline: any non-keyframe edit shows the layer's resting pose so the edit is visible.
+  const animationNoteEditRef = useRef<() => void>(() => {});
+
   const handleCanvasChanged = useCallback(() => {
     dispatch({ type: 'SET_DIRTY', payload: true });
+    animationNoteEditRef.current();
     scheduleThumbnailRef.current();
     // Settings → Auto-Save Interval. "Instant" is a short debounce (waits for a
     // pause); 30s / 2m write at most once per interval even during continuous
@@ -420,6 +425,7 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
     activePageIndex: state.activePageIndex,
     busy: pageManager.api.busy,
   });
+  animationNoteEditRef.current = animationApi.noteDocumentEdit;
   const controller: typeof rawController = {
     ...rawController,
     getJSON: pageManager.getJSON,
@@ -1876,7 +1882,12 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
             onNew={() => { void documentTabs.newTab(); }}
           />
         }
-        desktopPageStrip={<PageStrip />}
+        desktopPageStrip={(
+          <>
+            <TimelinePanel controller={controller} />
+            <PageStrip />
+          </>
+        )}
         mobilePageBar={<MobilePageBar />}
         desktopToolPalette={
           toolRailOpen ? <DesktopToolPalette

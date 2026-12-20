@@ -27,6 +27,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import GridSettingsSheet from '@/components/editor/GridSettingsSheet';
 import HistoryDropdown from './HistoryDropdown';
+import { useAnimation } from '@/components/animation/AnimationContext';
 import { DOCK_TABS, type DockTabId } from './DesktopRightDock';
 import { isDocumentFullscreen, subscribeFullscreen, toggleDocumentFullscreen } from '@/lib/fullscreen';
 
@@ -193,6 +194,7 @@ export default function DesktopMenuBar({
   onSelectPanel,
 }: DesktopMenuBarProps) {
   const { state, dispatch } = useEditor();
+  const { timelineOpen, toggleTimeline } = useAnimation();
   const [editingName, setEditingName] = useState(false);
   const [name, setName] = useState(state.projectName);
   const nameInputRef = useRef<HTMLInputElement>(null);
@@ -385,6 +387,7 @@ export default function DesktopMenuBar({
               <MenubarLabel className={WINDOW_LABEL_CLASS}>Workspace</MenubarLabel>
               <Toggle label="Show Panels" className={WINDOW_ITEM_CLASS} checked={dockOpen} onSelect={onToggleDock} />
               <Toggle label="Show Tool Rail" className={WINDOW_ITEM_CLASS} checked={toolRailOpen} onSelect={onToggleToolRail} />
+              <Toggle label="Show Timeline" className={WINDOW_ITEM_CLASS} checked={timelineOpen} onSelect={toggleTimeline} />
               <MenubarItem onSelect={() => onResetWorkspace()} className={`${WINDOW_ITEM_CLASS} pl-8`}>
                 Reset Workspace
               </MenubarItem>

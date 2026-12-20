@@ -1,7 +1,7 @@
 /**
- * Live preview engine for layer motion presets (Animation Phase 1).
+ * Live preview engine for layer motion: Phase 1 presets and Phase 3 keyframes.
  *
- * Playback is strictly non-destructive. A `requestAnimationFrame` loop only
+ * Playback and timeline scrubbing are strictly non-destructive. A `requestAnimationFrame` loop only
  * asks Fabric to repaint; the temporary position / scale / rotation / opacity
  * offsets are applied inside Fabric's `before:render` hook and put back in
  * `after:render`, within the same synchronous paint. Outside of that window
@@ -13,8 +13,10 @@ import { Point, type Canvas, type FabricObject } from 'fabric';
 import {
   entranceEnd,
   evaluateAnimation,
+  evaluateKeyframes,
   hasActiveAnimation,
   isNeutral,
+  keyframeEnd,
   PAGE_DURATION_MAX,
   readLayerAnimation,
   type EvalContext,
@@ -28,6 +30,8 @@ export interface AnimationDesignSize {
 export interface AnimationPlayerOptions {
   getCanvas: () => Canvas | null;
   getDesignSize: () => AnimationDesignSize;
+  /** Page duration used while scrubbing (playback captures it when it starts). */
+  getPageDuration?: () => number;
 }
 
 export interface RestState {
@@ -64,8 +68,11 @@ export function applyAnimationAtTime(layers: FabricObject[], t: number, ctx: Eva
     if (obj.visible === false || obj.group) continue;
     const anim = readLayerAnimation(obj);
     if (!hasActiveAnimation(anim)) continue;
+    // Phase 3 keyframes give the layer's base pose at `t` (absolute values); the
+    // Phase 1 In / Loop / Out presets then layer their offsets on top of it.
+    const keyed = evaluateKeyframes(anim.keyframes, t);
     const offsets = evaluateAnimation(anim, t, ctx);
-    if (isNeutral(offsets)) continue;
+    if (!keyed && isNeutral(offsets)) continue;
 
     applied.push({
       obj,
@@ -77,12 +84,14 @@ export function applyAnimationAtTime(layers: FabricObject[], t: number, ctx: Eva
       opacity: obj.opacity,
     });
     const center = obj.getCenterPoint();
-    obj.scaleX *= offsets.scale;
-    obj.scaleY *= offsets.scale;
-    obj.angle += offsets.rotation;
-    obj.opacity *= offsets.opacity;
+    const baseX = keyed?.x ?? center.x;
+    const baseY = keyed?.y ?? center.y;
+    obj.scaleX = (keyed?.scaleX ?? obj.scaleX) * offsets.scale;
+    obj.scaleY = (keyed?.scaleY ?? obj.scaleY) * offsets.scale;
+    obj.angle = (keyed?.angle ?? obj.angle) + offsets.rotation;
+    obj.opacity = (keyed?.opacity ?? obj.opacity) * offsets.opacity;
     // Scale / rotate around the layer's own centre, then move by the offset.
-    obj.setPositionByOrigin(new Point(center.x + offsets.x, center.y + offsets.y), 'center', 'center');
+    obj.setPositionByOrigin(new Point(baseX + offsets.x, baseY + offsets.y), 'center', 'center');
   }
   return applied;
 }
@@ -97,10 +106,12 @@ export function restoreRestStates(states: RestState[]): void {
     obj.scaleX = rest.scaleX;
     obj.scaleY = rest.scaleY;
     obj.opacity = rest.opacity;
+    // Hit-testing and selection handles read these cached corners, so they must match the resting pose.
+    obj.setCoords();
   }
 }
 
-/** True when at least one of these layers has an In / Loop / Out preset. */
+/** True when at least one of these layers has an In / Loop / Out preset or a keyframe. */
 export function hasAnimatedLayers(layers: FabricObject[]): boolean {
   return layers.some((obj) => hasActiveAnimation(readLayerAnimation(obj)));
 }
@@ -115,11 +126,12 @@ export function getAnimationLength(layers: FabricObject[], pageDuration: number)
   for (const obj of layers) {
     const anim = readLayerAnimation(obj);
     if (anim.in && anim.in.preset !== 'none') length = Math.max(length, entranceEnd(anim));
+    length = Math.max(length, keyframeEnd(anim));
   }
   return Math.min(PAGE_DURATION_MAX, length);
 }
 
-/** Fabric keeps this flag `protected`; the preview only toggles it for the length of a playback. */
+/** Fabric keeps this flag `protected`; the preview only toggles it while a preview is on screen. */
 interface ControlsFlag { skipControlsDrawing: boolean }
 const controlsFlag = (canvas: Canvas) => canvas as unknown as ControlsFlag;
 
@@ -129,19 +141,32 @@ export class AnimationPlayer {
   private playing = false;
   private raf = 0;
   private startedAt = 0;
+  /** Timeline position (seconds) the running playback started from. */
+  private startOffset = 0;
   private length = 0;
   private pageDuration = 3;
   /** `null` = every layer on the page; otherwise only these layers animate. */
   private scope: FabricObject[] | null = null;
   private applied: RestState[] = [];
   private savedSkipControls = false;
+  private controlsHidden = false;
   private readonly listeners = new Set<Listener>();
+
+  /* Timeline (Phase 3): while the timeline is open the canvas can show any moment. */
+  private timelineActive = false;
+  /** Moment the canvas currently shows; `null` shows every layer at rest. */
+  private previewTime: number | null = null;
+  /** The person is editing a layer: show its resting pose until the next scrub or play. */
+  private suspended = false;
+  /** Playhead position in seconds (kept even while the canvas shows the resting pose). */
+  private time = 0;
+  private readonly timeListeners = new Set<Listener>();
 
   constructor(options: AnimationPlayerOptions) {
     this.options = options;
   }
 
-  /* ── external store (useSyncExternalStore) ── */
+  /* ── external stores (useSyncExternalStore) ── */
   subscribe = (listener: Listener): (() => void) => {
     this.listeners.add(listener);
     return () => { this.listeners.delete(listener); };
@@ -149,8 +174,19 @@ export class AnimationPlayer {
 
   getPlaying = (): boolean => this.playing;
 
+  subscribeTime = (listener: Listener): (() => void) => {
+    this.timeListeners.add(listener);
+    return () => { this.timeListeners.delete(listener); };
+  };
+
+  getTime = (): number => this.time;
+
   private notify() {
     this.listeners.forEach((listener) => listener());
+  }
+
+  private notifyTime() {
+    this.timeListeners.forEach((listener) => listener());
   }
 
   /* ── canvas hooks ── */
@@ -170,14 +206,38 @@ export class AnimationPlayer {
     const canvas = this.canvas;
     if (!canvas) return;
     this.restoreApplied();
+    if (this.controlsHidden) {
+      controlsFlag(canvas).skipControlsDrawing = this.savedSkipControls;
+      this.controlsHidden = false;
+    }
     canvas.off('before:render', this.onBeforeRender);
     canvas.off('after:render', this.onAfterRender);
     canvas.off('mouse:down', this.onPointerInteraction);
     this.canvas = null;
   }
 
+  /** Selection handles belong to the resting geometry, so they are hidden while a moving frame is on screen. */
+  private get previewShowing(): boolean {
+    return this.playing || (this.timelineActive && this.previewTime !== null && !this.suspended);
+  }
+
+  private updateControls() {
+    const canvas = this.canvas;
+    if (!canvas) return;
+    const want = this.previewShowing;
+    if (want && !this.controlsHidden) {
+      this.savedSkipControls = controlsFlag(canvas).skipControlsDrawing;
+      controlsFlag(canvas).skipControlsDrawing = true;
+      this.controlsHidden = true;
+    } else if (!want && this.controlsHidden) {
+      controlsFlag(canvas).skipControlsDrawing = this.savedSkipControls;
+      this.controlsHidden = false;
+    }
+  }
+
   private readonly onPointerInteraction = () => {
     if (this.playing) this.stop();
+    this.suspendPreview();
   };
 
   private readonly onVisibility = () => {
@@ -188,12 +248,21 @@ export class AnimationPlayer {
     // Leftovers from a render that threw before `after:render` are put back first.
     this.restoreApplied();
     const canvas = this.canvas;
-    if (!this.playing || !canvas || event.ctx !== canvas.getContext()) return;
+    if (!canvas || event.ctx !== canvas.getContext()) return;
+
+    let t: number | null = null;
+    let pageDuration = this.pageDuration;
+    if (this.playing) {
+      t = Math.min(this.length, this.startOffset + (performance.now() - this.startedAt) / 1000);
+      this.time = t;
+    } else if (this.timelineActive && this.previewTime !== null && !this.suspended) {
+      t = this.previewTime;
+      pageDuration = this.options.getPageDuration?.() ?? this.pageDuration;
+    }
+    if (t === null) return;
 
     const size = this.options.getDesignSize();
-    const ctx: EvalContext = { width: size.width, height: size.height, pageDuration: this.pageDuration };
-    const t = Math.min(this.length, (performance.now() - this.startedAt) / 1000);
-
+    const ctx: EvalContext = { width: size.width, height: size.height, pageDuration };
     this.applied.push(...applyAnimationAtTime(this.currentLayers(canvas), t, ctx));
   };
 
@@ -214,11 +283,69 @@ export class AnimationPlayer {
     return all.filter((obj) => wanted.has(obj));
   }
 
+  /* ── timeline ── */
+  /** The bottom / mobile timeline is open: scrubbing is allowed and a paused frame stays on screen. */
+  setTimelineActive(active: boolean) {
+    if (this.timelineActive === active) return;
+    this.timelineActive = active;
+    if (!active) {
+      if (this.playing) this.stop();
+      this.previewTime = null;
+      this.suspended = false;
+    }
+    this.updateControls();
+    this.canvas?.requestRenderAll();
+    this.notifyTime();
+  }
+
+  /** Shows the canvas at timeline position `t` (seconds). Layers keep their resting coordinates. */
+  seek(t: number) {
+    const canvas = this.ensureAttached();
+    if (!canvas) return;
+    const next = Math.min(PAGE_DURATION_MAX, Math.max(0, t));
+    this.time = next;
+    this.suspended = false;
+    if (this.timelineActive) this.previewTime = next;
+    if (this.playing) {
+      this.startOffset = next;
+      this.startedAt = performance.now();
+    }
+    this.updateControls();
+    canvas.requestRenderAll();
+    this.notifyTime();
+  }
+
+  /** Back to showing the resting pose (the person is editing a layer), until the next scrub or play. */
+  suspendPreview() {
+    if (this.playing || this.previewTime === null || this.suspended) return;
+    this.suspended = true;
+    this.updateControls();
+    this.canvas?.requestRenderAll();
+  }
+
+  /** True while the canvas shows a timeline moment instead of the resting pose. */
+  isPreviewingTime(): boolean {
+    return this.timelineActive && this.previewTime !== null && !this.suspended && !this.playing;
+  }
+
+  /** Drops any shown moment and returns the playhead to 0 (page change, project reload). */
+  reset() {
+    this.stop();
+    this.previewTime = null;
+    this.suspended = false;
+    this.time = 0;
+    this.updateControls();
+    this.canvas?.requestRenderAll();
+    this.notifyTime();
+  }
+
   /* ── transport ── */
   /**
    * Play the open page. Pass `layers` to preview only those layers (everything
-   * else stays at rest). Runs for the page duration, longer if an entrance
-   * would otherwise be cut off, then restores every layer and stops.
+   * else stays at rest). With the timeline open, playback continues from the
+   * playhead (from 0 when it is at the end). Runs for the page duration, longer
+   * if an entrance or keyframe would otherwise be cut off, then restores every
+   * layer and stops.
    */
   play(layers: FabricObject[] | null, pageDuration: number): boolean {
     const canvas = this.ensureAttached();
@@ -237,20 +364,27 @@ export class AnimationPlayer {
     this.scope = scope;
     this.pageDuration = pageDuration;
     this.length = getAnimationLength(candidates, pageDuration);
+    const resume = this.timelineActive && this.previewTime !== null && this.previewTime < this.length - 0.01;
+    this.startOffset = resume ? (this.previewTime as number) : 0;
+    this.time = this.startOffset;
     this.startedAt = performance.now();
     this.playing = true;
-    // Selection handles belong to the resting geometry, so hide them while moving.
-    this.savedSkipControls = controlsFlag(canvas).skipControlsDrawing;
-    controlsFlag(canvas).skipControlsDrawing = true;
+    this.suspended = false;
+    if (this.timelineActive) this.previewTime = this.startOffset;
+    this.updateControls();
     document.addEventListener('visibilitychange', this.onVisibility);
     this.raf = requestAnimationFrame(this.tick);
     this.notify();
+    this.notifyTime();
     return true;
   }
 
   private readonly tick = () => {
     if (!this.playing) return;
-    if ((performance.now() - this.startedAt) / 1000 >= this.length) {
+    const t = Math.min(this.length, this.startOffset + (performance.now() - this.startedAt) / 1000);
+    this.time = t;
+    this.notifyTime();
+    if (t >= this.length) {
       this.stop();
       return;
     }
@@ -258,6 +392,7 @@ export class AnimationPlayer {
     this.raf = requestAnimationFrame(this.tick);
   };
 
+  /** Pauses. With the timeline open the paused frame stays on screen; otherwise every layer returns to rest. */
   stop() {
     const wasPlaying = this.playing;
     this.playing = false;
@@ -265,13 +400,17 @@ export class AnimationPlayer {
     this.raf = 0;
     document.removeEventListener('visibilitychange', this.onVisibility);
     this.restoreApplied();
-    const canvas = this.canvas;
-    if (canvas) {
-      if (wasPlaying) controlsFlag(canvas).skipControlsDrawing = this.savedSkipControls;
-      canvas.requestRenderAll();
+    if (wasPlaying) {
+      if (this.timelineActive) this.previewTime = this.time;
+      else { this.previewTime = null; this.time = 0; }
     }
+    this.updateControls();
+    this.canvas?.requestRenderAll();
     this.scope = null;
-    if (wasPlaying) this.notify();
+    if (wasPlaying) {
+      this.notify();
+      this.notifyTime();
+    }
   }
 
   dispose() {

@@ -2,7 +2,8 @@
  * Offline GIF & video export (Animation Phase 2).
  *
  * Frames are produced by the very same evaluation the live preview uses
- * (`applyAnimationAtTime` in animationPlayer.ts). Each frame is rendered
+ * (`applyAnimationAtTime` in animationPlayer.ts), which covers the Phase 1
+ * presets and the Phase 3 keyframes alike, at t = frameIndex / fps. Each frame is rendered
  * synchronously: the offsets are applied, the artboard is drawn to an offscreen
  * canvas, and the layers are put straight back in a `finally`. A layer's resting
  * left / top / angle / scale / opacity is therefore never changed outside that
@@ -261,7 +262,7 @@ export async function exportAnimation(options: AnimationExportOptions): Promise<
   throwIfAborted(options.signal);
 
   const timing = getAnimationTiming(canvas, options.pageDuration, options.fps);
-  if (!timing.hasAnimation) throw new Error('Add an In, Loop or Out animation to a layer first');
+  if (!timing.hasAnimation) throw new Error('Add an In, Loop or Out animation or a keyframe to a layer first');
 
   const outSize = getOutputSize(options.designSize, options.scale, options.kind);
   if (isOutputTooLarge(outSize)) throw new Error('This size is too large for animated export. Lower the resolution.');

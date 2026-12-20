@@ -40,10 +40,36 @@ export interface OutAnimation {
   intensity: number;
 }
 
+/**
+ * One custom keyframe (Animation Phase 3). Values are ABSOLUTE design-space
+ * values, captured from the layer when the keyframe was added: `x` / `y` are
+ * the layer's centre point in design px, `scaleX` / `scaleY` its Fabric scale,
+ * `angle` degrees and `opacity` 0 - 1. Every value is optional, so each property
+ * forms its own track: it only interpolates between the keyframes that define it.
+ * `easing` shapes the segment that STARTS at this keyframe.
+ */
+export interface Keyframe {
+  id: string;
+  /** Seconds from the start of the page. */
+  time: number;
+  x?: number;
+  y?: number;
+  scaleX?: number;
+  scaleY?: number;
+  angle?: number;
+  opacity?: number;
+  easing?: AnimationEasing;
+}
+
+export type KeyframeProp = 'x' | 'y' | 'scaleX' | 'scaleY' | 'angle' | 'opacity';
+export const KEYFRAME_PROPS: readonly KeyframeProp[] = ['x', 'y', 'scaleX', 'scaleY', 'angle', 'opacity'];
+
 export interface LayerAnimation {
   in?: InAnimation;
   loop?: LoopAnimation;
   out?: OutAnimation;
+  /** Optional custom keyframes, sorted by time. Absent on every pre-Phase-3 layer. */
+  keyframes?: Keyframe[];
 }
 
 export type SectionConfig<S extends AnimationSection> =
@@ -60,6 +86,11 @@ export const ANIM_DELAY_MAX = 4;
 export const ANIM_INTENSITY_MIN = 10;
 export const ANIM_INTENSITY_MAX = 100;
 export const STAGGER_STEP = 0.15;
+export const KEYFRAME_MAX_COUNT = 64;
+export const KEYFRAME_TIME_STEP = 0.01;
+/** Keyframes closer than this are treated as the same moment. */
+export const KEYFRAME_MERGE_EPSILON = 0.02;
+export const DEFAULT_KEYFRAME_EASING: AnimationEasing = 'easeInOut';
 
 export const SECTION_LABELS: Record<AnimationSection, string> = { in: 'In', loop: 'Loop', out: 'Out' };
 
@@ -171,6 +202,38 @@ function readOut(raw: unknown): OutAnimation | undefined {
   };
 }
 
+function optNum(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+/** Defensive read of `animation.keyframes`: drops damaged entries, sorts by time, keeps ids unique. */
+function readKeyframes(raw: unknown): Keyframe[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const seen = new Set<string>();
+  const list: Keyframe[] = [];
+  raw.slice(0, KEYFRAME_MAX_COUNT).forEach((item, index) => {
+    if (!isRecord(item)) return;
+    const time = optNum(item.time);
+    if (time === undefined) return;
+    const frame: Keyframe = { id: '', time: num(time, 0, 0, PAGE_DURATION_MAX) };
+    let id = typeof item.id === 'string' && item.id ? item.id : `kf_${index}`;
+    while (seen.has(id)) id = `${id}_`;
+    seen.add(id);
+    frame.id = id;
+    for (const prop of KEYFRAME_PROPS) {
+      const v = optNum(item[prop]);
+      if (v !== undefined) frame[prop] = prop === 'opacity' ? clamp01(v) : v;
+    }
+    if (typeof item.easing === 'string' && (EASING_IDS as readonly string[]).includes(item.easing)) {
+      frame.easing = item.easing as AnimationEasing;
+    }
+    list.push(frame);
+  });
+  if (list.length === 0) return undefined;
+  list.sort((a, b) => a.time - b.time);
+  return list;
+}
+
 /** Defensive read: a layer without (or with a damaged) `animation` yields `{}`. */
 export function normalizeAnimation(raw: unknown): LayerAnimation {
   if (!isRecord(raw)) return {};
@@ -178,9 +241,11 @@ export function normalizeAnimation(raw: unknown): LayerAnimation {
   const inCfg = readIn(raw.in);
   const loopCfg = readLoop(raw.loop);
   const outCfg = readOut(raw.out);
+  const keyframes = readKeyframes(raw.keyframes);
   if (inCfg) out.in = inCfg;
   if (loopCfg) out.loop = loopCfg;
   if (outCfg) out.out = outCfg;
+  if (keyframes) out.keyframes = keyframes;
   return out;
 }
 
@@ -188,16 +253,21 @@ export function readLayerAnimation(obj: unknown): LayerAnimation {
   return normalizeAnimation(isRecord(obj) ? obj.animation : undefined);
 }
 
+export function hasKeyframes(anim: LayerAnimation): boolean {
+  return (anim.keyframes?.length ?? 0) > 0;
+}
+
 export function hasActiveAnimation(anim: LayerAnimation): boolean {
   return (anim.in?.preset ?? 'none') !== 'none'
     || (anim.loop?.preset ?? 'none') !== 'none'
-    || (anim.out?.preset ?? 'none') !== 'none';
+    || (anim.out?.preset ?? 'none') !== 'none'
+    || hasKeyframes(anim);
 }
 
 /**
  * Store (or clear) a layer's animation. Sections set to `none` are dropped and
- * a layer with nothing left loses the property, so untouched layers keep
- * serializing exactly as before.
+ * a layer with nothing left (no presets and no keyframes) loses the property, so
+ * untouched layers keep serializing exactly as before.
  */
 export function writeLayerAnimation(obj: object, anim: LayerAnimation): void {
   const target = obj as AnyRecord;
@@ -205,7 +275,8 @@ export function writeLayerAnimation(obj: object, anim: LayerAnimation): void {
   if (anim.in && anim.in.preset !== 'none') next.in = anim.in;
   if (anim.loop && anim.loop.preset !== 'none') next.loop = anim.loop;
   if (anim.out && anim.out.preset !== 'none') next.out = anim.out;
-  if (next.in || next.loop || next.out) target.animation = next;
+  if (anim.keyframes && anim.keyframes.length > 0) next.keyframes = anim.keyframes;
+  if (next.in || next.loop || next.out || next.keyframes) target.animation = next;
   else delete target.animation;
 }
 
@@ -405,4 +476,99 @@ export function evaluateAnimation(anim: LayerAnimation, t: number, ctx: EvalCont
 
 export function isNeutral(o: LayerOffsets): boolean {
   return o.x === 0 && o.y === 0 && o.scale === 1 && o.rotation === 0 && o.opacity === 1;
+}
+
+/* ── Keyframes (Animation Phase 3) ──────────────────────────────────── */
+/** Absolute values a layer's keyframes want at one moment; only defined tracks are present. */
+export type KeyframeValues = Partial<Record<KeyframeProp, number>>;
+
+/** Moment (seconds) of the last keyframe; 0 when the layer has none. */
+export function keyframeEnd(anim: LayerAnimation): number {
+  const list = anim.keyframes;
+  return list && list.length > 0 ? list[list.length - 1].time : 0;
+}
+
+/**
+ * Interpolates every keyframe track at time `t`. Each property uses only the
+ * keyframes that define it, holds its first value before them and its last
+ * value after them, and eases each segment with the easing of the keyframe that
+ * starts it. Returns `null` when there is nothing to apply.
+ */
+export function evaluateKeyframes(frames: readonly Keyframe[] | undefined, t: number): KeyframeValues | null {
+  if (!frames || frames.length === 0) return null;
+  let result: KeyframeValues | null = null;
+  for (const prop of KEYFRAME_PROPS) {
+    let before: Keyframe | null = null;
+    let value: number | undefined;
+    let first = true;
+    for (const frame of frames) {
+      const v = frame[prop];
+      if (v === undefined) continue;
+      if (first) {
+        first = false;
+        value = v;
+        if (t <= frame.time) break;
+        before = frame;
+        continue;
+      }
+      // `before` is the last defined keyframe at or before t; `frame` is the next one.
+      if (t < frame.time) {
+        const a = before as Keyframe;
+        const span = Math.max(1e-6, frame.time - a.time);
+        const e = applyEasing(a.easing ?? DEFAULT_KEYFRAME_EASING, (t - a.time) / span);
+        const from = a[prop] as number;
+        value = from + (v - from) * e;
+        before = null;
+        break;
+      }
+      before = frame;
+      value = v;
+    }
+    if (value === undefined) continue;
+    if (!result) result = {};
+    result[prop] = prop === 'opacity' ? clamp01(value) : value;
+  }
+  return result;
+}
+
+export function newKeyframeId(): string {
+  return `kf_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+}
+
+export const snapKeyframeTime = (t: number, max = PAGE_DURATION_MAX): number =>
+  Math.min(max, Math.max(0, Math.round(t / KEYFRAME_TIME_STEP) * KEYFRAME_TIME_STEP));
+
+/** Adds a keyframe, or refreshes the one already at that moment. Returns the new list and the frame's id. */
+export function upsertKeyframe(
+  frames: readonly Keyframe[] | undefined,
+  frame: Omit<Keyframe, 'id'>,
+): { frames: Keyframe[]; id: string } {
+  const list = [...(frames ?? [])];
+  const existing = list.findIndex((k) => Math.abs(k.time - frame.time) < KEYFRAME_MERGE_EPSILON);
+  if (existing >= 0) {
+    const merged: Keyframe = { ...list[existing], ...frame, id: list[existing].id, time: list[existing].time };
+    list[existing] = merged;
+    return { frames: list, id: merged.id };
+  }
+  if (list.length >= KEYFRAME_MAX_COUNT) return { frames: list, id: list[list.length - 1]?.id ?? '' };
+  const created: Keyframe = { ...frame, id: newKeyframeId() };
+  list.push(created);
+  list.sort((a, b) => a.time - b.time);
+  return { frames: list, id: created.id };
+}
+
+export function patchKeyframe(frames: readonly Keyframe[], id: string, patch: Partial<Omit<Keyframe, 'id'>>): Keyframe[] {
+  const list = frames.map((k) => (k.id === id ? { ...k, ...patch } : k));
+  list.sort((a, b) => a.time - b.time);
+  return list;
+}
+
+export function removeKeyframe(frames: readonly Keyframe[], id: string): Keyframe[] {
+  return frames.filter((k) => k.id !== id);
+}
+
+/** Replaces a layer's keyframes, leaving In / Loop / Out untouched. An empty list clears them. */
+export function writeLayerKeyframes(obj: object, frames: readonly Keyframe[]): void {
+  const existing = readLayerAnimation(obj);
+  writeLayerAnimation(obj, { ...existing, keyframes: frames.length > 0 ? [...frames] : undefined });
 }

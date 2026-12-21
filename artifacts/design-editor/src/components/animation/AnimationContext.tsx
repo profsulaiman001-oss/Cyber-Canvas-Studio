@@ -1,5 +1,11 @@
 import { createContext, useContext } from 'react';
-import { DEFAULT_PAGE_DURATION } from '@/lib/animation';
+import {
+  DEFAULT_PAGE_DURATION,
+  type AnimationSection,
+  type InAnimation,
+  type LoopAnimation,
+  type OutAnimation,
+} from '@/lib/animation';
 
 /** Live preview transport + the open page's playback length. */
 export interface AnimationApi {
@@ -41,6 +47,15 @@ export interface AnimationApi {
   noteDocumentEdit: () => void;
   /** Call right before committing a keyframe edit so it is not mistaken for another edit. */
   markOwnCommit: () => void;
+
+  /* ── Instant preset mini-preview (Animation Phase 5A) ── */
+  /**
+   * Plays a quick look at one preset on the selected layer. The settings are
+   * only played, never stored: no layer, saved coordinate or undo entry changes.
+   */
+  previewPreset: (section: AnimationSection, config: InAnimation | LoopAnimation | OutAnimation) => void;
+  /** Ends a preset mini-preview right away; the layer is back at rest. */
+  stopPresetPreview: () => void;
 }
 
 const noopSubscribe = () => () => {};
@@ -65,6 +80,8 @@ const IDLE: AnimationApi = {
   suspendPreview: () => {},
   noteDocumentEdit: () => {},
   markOwnCommit: () => {},
+  previewPreset: () => {},
+  stopPresetPreview: () => {},
 };
 
 export const AnimationContext = createContext<AnimationApi>(IDLE);

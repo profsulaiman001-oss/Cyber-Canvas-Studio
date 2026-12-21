@@ -1,3 +1,4 @@
+import type { PageTransition } from '@/lib/transitions';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CanvasController, CanvasHistoryState } from '@/hooks/useFabricCanvas';
 import { useEditor, type CanvasBgConfig, type PageMeta } from '@/store/editorStore';
@@ -48,6 +49,7 @@ interface PageRuntime {
   thumbnailUrl?: string;
   /** Playback length in seconds; undefined = the 3.0s default. */
   duration?: number;
+  transition?: PageTransition;
 }
 
 interface Snapshot {
@@ -60,6 +62,7 @@ export interface PageExportItem {
   name: string;
   json: Json;
   duration?: number;
+  transition?: PageTransition;
 }
 
 export interface PageManagerApi {
@@ -76,6 +79,7 @@ export interface PageManagerApi {
   /** Playback length of the open page in seconds. */
   pageDuration: number;
   setPageDuration: (seconds: number) => void;
+  setTransition: (index: number, transition: PageTransition | undefined) => void;
   /** Canvas JSON of every page in order; the open page is read live. */
   getPagesForExport: () => Promise<PageExportItem[]>;
 }
@@ -139,6 +143,7 @@ export function usePageManager({ controller, resetTools, onStructureChanged }: U
       canvasBg: stateRef.current.canvasBg,
       guides: stateRef.current.guides,
       duration: first?.duration,
+      transition: first?.transition,
     }];
     activeRef.current = 0;
   }, []);
@@ -154,7 +159,7 @@ export function usePageManager({ controller, resetTools, onStructureChanged }: U
     dispatch({
       type: 'SET_PAGES',
       payload: {
-        pages: pagesRef.current.map((p) => ({ id: p.id, name: p.name, thumbnailUrl: p.thumbnailUrl, duration: p.duration })),
+        pages: pagesRef.current.map((p) => ({ id: p.id, name: p.name, thumbnailUrl: p.thumbnailUrl, duration: p.duration, transition: p.transition })),
         activePageIndex: activeRef.current,
       },
     });
@@ -341,6 +346,7 @@ export function usePageManager({ controller, resetTools, onStructureChanged }: U
       guides: cloneJson(source.guides),
       thumbnailUrl: source.thumbnailUrl,
       duration: source.duration,
+      transition: source.transition,
     }));
   }), [captureActive, ensureInit, guardBusy, insertPage, transition]);
 
@@ -402,6 +408,16 @@ export function usePageManager({ controller, resetTools, onStructureChanged }: U
     changedRef.current();
   }, [ensureInit, publish]);
 
+  const setTransition = useCallback((index: number, transition: PageTransition | undefined) => {
+    ensureInit();
+    const page = pagesRef.current[index];
+    if (!page) return;
+    page.transition = transition;
+    lastSerializedRef.current = null;
+    publish();
+    changedRef.current();
+  }, [ensureInit, publish]);
+
   /* ── persistence hooks (wrap the controller's getJSON / loadFromJSON) ── */
   const getJSON = useCallback((): object => {
     const ctrl = controllerRef.current;
@@ -433,6 +449,7 @@ export function usePageManager({ controller, resetTools, onStructureChanged }: U
         thumbnailUrl: page.thumbnailUrl,
         canvasData: index === active ? null : page.json,
         ...(page.duration !== undefined ? { duration: page.duration } : {}),
+        ...(page.transition ? { transition: page.transition } : {}),
       })),
     };
     const out = attachStoredPages(live, stored);
@@ -467,6 +484,7 @@ export function usePageManager({ controller, resetTools, onStructureChanged }: U
         canvasBg: stateRef.current.canvasBg,
         guides: { h: [], v: [] },
         duration: stored?.pages[0]?.duration ?? singleDuration ?? undefined,
+        transition: stored?.pages[0]?.transition,
       }];
       activeRef.current = 0;
       lastSerializedRef.current = null;
@@ -501,6 +519,7 @@ export function usePageManager({ controller, resetTools, onStructureChanged }: U
         guides: prior?.guides ?? { h: [], v: [] },
         thumbnailUrl: page.thumbnailUrl ?? prior?.thumbnailUrl,
         duration: page.duration,
+        transition: page.transition,
       };
     });
     activeRef.current = active;
@@ -524,6 +543,7 @@ export function usePageManager({ controller, resetTools, onStructureChanged }: U
       name: page.name,
       json: index === activeRef.current ? live : (page.json ?? BLANK_PAGE_JSON()),
       duration: page.duration,
+      transition: page.transition,
     }));
   }, [ensureInit]);
 
@@ -534,6 +554,7 @@ export function usePageManager({ controller, resetTools, onStructureChanged }: U
     maxPages: MAX_PAGES,
     pageDuration: state.pages[state.activePageIndex]?.duration ?? DEFAULT_PAGE_DURATION,
     setPageDuration,
+    setTransition,
     goTo,
     addBlank,
     duplicate,

@@ -9,6 +9,20 @@ import { recordExport } from '@/lib/activity';
 
 export const SPX_FOLDER = 'Spiexel';
 
+export interface HandoffSession {
+  id: string;
+  port: number;
+  token: string;
+  /** LAN IPv4 addresses, best guess first. */
+  addresses: string[];
+  expiresAt: number;
+}
+
+export interface HandoffStatus {
+  id: string;
+  state: 'waiting' | 'sending' | 'sent' | 'stopped' | 'expired';
+}
+
 export interface SpiexelDesktopBridge {
   saveProject: (fileName: string, bytes: Uint8Array) => Promise<{ path: string; fileName: string }>;
   /** Optional: absent in desktop builds made before the native Save dialog. */
@@ -20,6 +34,10 @@ export interface SpiexelDesktopBridge {
   /** Optional: absent in desktop builds made before OS file opening. */
   takePendingFiles?: () => Promise<{ fileName: string; data?: Uint8Array; error?: string }[]>;
   onPendingFiles?: (callback: () => void) => () => void;
+  /** Optional: absent in desktop builds made before "Send to Phone". */
+  startHandoff?: (fileName: string, bytes: Uint8Array) => Promise<HandoffSession>;
+  stopHandoff?: () => Promise<void>;
+  onHandoffStatus?: (callback: (status: HandoffStatus) => void) => () => void;
 }
 
 declare global {

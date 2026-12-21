@@ -8,7 +8,8 @@ import { sanitizeSpxName } from '@/utils/spxProject';
 import type { HandoffSession, HandoffStatus } from '@/utils/spxPlatform';
 
 interface Props {
-  serialize: () => Promise<{ bytes: Uint8Array; name: string }>;
+  /** Omitted: receive a project from the phone instead of sending one. */
+  serialize?: () => Promise<{ bytes: Uint8Array; name: string }>;
   onClose: () => void;
 }
 
@@ -34,6 +35,8 @@ export default function SendToPhoneDialog({ serialize, onClose }: Props) {
   const [now, setNow] = useState(Date.now());
   const runRef = useRef(0);
   const idRef = useRef('');
+  const receiving = !serialize;
+  const action = receiving ? 'upload' : 'download';
   const serializeRef = useRef(serialize);
   serializeRef.current = serialize;
 
@@ -44,9 +47,11 @@ export default function SendToPhoneDialog({ serialize, onClose }: Props) {
     setState('preparing');
     setSession(null);
     try {
-      const { bytes, name } = await serializeRef.current();
+      const project = await serializeRef.current?.();
       if (run !== runRef.current) return;
-      const next = await desktop.startHandoff(`${sanitizeSpxName(name)}.spx`, bytes);
+      const next = project
+        ? await desktop.startHandoff(`${sanitizeSpxName(project.name)}.spx`, project.bytes)
+        : await desktop.startHandoffReceive!();
       // Closed while starting: don't leave a server behind.
       if (run !== runRef.current) { void desktop.stopHandoff?.(); return; }
       idRef.current = next.id;
@@ -77,9 +82,9 @@ export default function SendToPhoneDialog({ serialize, onClose }: Props) {
     return () => clearInterval(timer);
   }, []);
 
-  const live = !!session && (state === 'waiting' || state === 'sending' || state === 'sent');
+  const live = !!session && (state === 'waiting' || state === 'sending' || (state === 'sent' && !receiving));
   const target = session ? { host: address, port: session.port, token: session.token } : null;
-  const payload = target ? handoffQrPayload(target) : '';
+  const payload = target ? handoffQrPayload(target, action) : '';
 
   const qrPath = useMemo(() => {
     if (!payload) return { d: '', size: 0 };
@@ -99,7 +104,7 @@ export default function SendToPhoneDialog({ serialize, onClose }: Props) {
   const copy = async () => {
     if (!target) return;
     try {
-      await navigator.clipboard.writeText(handoffHttpUrl(target));
+      await navigator.clipboard.writeText(handoffHttpUrl(target, action));
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     } catch { /* the address stays selectable */ }
@@ -111,9 +116,9 @@ export default function SendToPhoneDialog({ serialize, onClose }: Props) {
         className="max-w-[380px] gap-3 border-cyan-400/20 bg-[#11141A]/95 backdrop-blur-xl"
         data-testid="send-to-phone-dialog"
       >
-        <DialogTitle className="text-base">Send to Phone</DialogTitle>
+        <DialogTitle className="text-base">{receiving ? 'Receive from Phone' : 'Send to Phone'}</DialogTitle>
         <DialogDescription className="text-xs">
-          Put both devices on the same Wi-Fi or hotspot, then open “Receive from PC” in Spiexel on your phone.
+          Put both devices on the same Wi-Fi or hotspot, then open “{receiving ? 'Send to PC' : 'Receive from PC'}” in Spiexel on your phone.
         </DialogDescription>
 
         {live && target ? (
@@ -128,7 +133,7 @@ export default function SendToPhoneDialog({ serialize, onClose }: Props) {
               <path d={qrPath.d} fill="#0d1117" />
             </svg>
             <div className="flex items-center gap-2 rounded-lg border border-white/10 bg-black/30 px-2.5 py-2">
-              <code className="min-w-0 flex-1 select-text break-all text-[11px]">{handoffHttpUrl(target)}</code>
+              <code className="min-w-0 flex-1 select-text break-all text-[11px]">{handoffHttpUrl(target, action)}</code>
               <Button size="icon" variant="ghost" className="h-7 w-7" onClick={copy} aria-label="Copy address">
                 {copied ? <Check size={14} /> : <Copy size={14} />}
               </Button>
@@ -152,19 +157,19 @@ export default function SendToPhoneDialog({ serialize, onClose }: Props) {
           </>
         ) : (
           <div className="flex h-40 items-center justify-center text-center text-xs text-muted-foreground">
-            {state === 'preparing' ? <Loader2 className="animate-spin text-[#00F5FF]" /> : error}
+            {state === 'preparing' ? <Loader2 className="animate-spin text-[#00F5FF]" /> : state === 'sent' ? 'Project received and opening.' : error}
           </div>
         )}
 
         <div className="flex items-center justify-between gap-3">
           <p className="text-xs font-medium text-[#00F5FF]" role="status">
-            {LABELS[state]}
+            {receiving && state === 'sent' ? 'Received!' : receiving && state === 'sending' ? 'Receiving…' : receiving && state === 'preparing' ? 'Starting…' : receiving && state === 'stopped' ? 'Stopped' : LABELS[state]}
             {live && <span className="ml-2 tabular-nums text-muted-foreground">{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</span>}
           </p>
           {live ? (
-            <Button size="sm" variant="outline" onClick={onClose}>Stop Sharing</Button>
+            <Button size="sm" variant="outline" onClick={onClose}>{receiving ? 'Stop' : 'Stop Sharing'}</Button>
           ) : state !== 'preparing' ? (
-            <Button size="sm" onClick={() => { setError(''); void start(); }}>Share again</Button>
+            <Button size="sm" onClick={() => { setError(''); void start(); }}>{receiving ? 'Receive again' : 'Share again'}</Button>
           ) : null}
         </div>
       </DialogContent>

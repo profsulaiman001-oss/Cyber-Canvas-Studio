@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronUp, Clapperboard, Pause, Play } from 'lucide-react';
+import { ChevronDown, ChevronUp, Clapperboard, Eraser, Pause, Play } from 'lucide-react';
 import type { FabricObject } from 'fabric';
 import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
@@ -52,6 +52,14 @@ import {
   type LoopAnimation,
   type OutAnimation,
 } from '@/lib/animation';
+import {
+  ANIMATION_THEMES,
+  applyThemeToLayers,
+  clearAnimationFromLayers,
+  collectThemeLayers,
+  pageHasAnimation,
+  type ThemeId,
+} from '@/lib/animationThemes';
 import { usePanelOutsideDismissal } from './usePanelOutsideDismissal';
 
 interface AnimationPanelProps {
@@ -98,13 +106,14 @@ function SliderRow({
 }
 
 function Pill({
-  active, disabled, onClick, children, testId, onPreviewStart, onPreviewEnd,
+  active, disabled, onClick, children, testId, onPreviewStart, onPreviewEnd, title,
 }: {
   active: boolean;
   disabled?: boolean;
   onClick: () => void;
   children: string;
   testId?: string;
+  title?: string;
   /** Hover (mouse) or tap (touch / pen) on a preset: play a quick look at it. */
   onPreviewStart?: () => void;
   onPreviewEnd?: () => void;
@@ -122,6 +131,7 @@ function Pill({
       disabled={disabled}
       aria-pressed={active}
       data-testid={testId}
+      title={title}
       className={`h-7 min-w-0 truncate rounded-full border px-2 text-[11px] transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
         active
           ? 'border-[#00F5FF] bg-[#00F5FF]/10 text-[#00F5FF]'
@@ -171,6 +181,9 @@ export default function AnimationPanel({ controller }: AnimationPanelProps) {
   const [stagger, setStagger] = useState(false);
   // Layer animation lives on the Fabric object, so edits bump this to re-read it.
   const [, setVersion] = useState(0);
+  // Phase 5B: the last theme / clear action, shown briefly as a caption (and a flash on its pill).
+  const [themeNote, setThemeNote] = useState<{ id: ThemeId | null; text: string } | null>(null);
+  const themeTimers = useRef<{ note?: number; preview?: number }>({});
   const expanded = expandedLocal || docked;
 
   usePanelOutsideDismissal({
@@ -183,6 +196,13 @@ export default function AnimationPanel({ controller }: AnimationPanelProps) {
   const stopPreviewRef = useRef(animation.stopPresetPreview);
   stopPreviewRef.current = animation.stopPresetPreview;
   useEffect(() => () => stopPreviewRef.current(), []);
+  useEffect(() => {
+    const timers = themeTimers.current;
+    return () => {
+      window.clearTimeout(timers.note);
+      window.clearTimeout(timers.preview);
+    };
+  }, []);
   useEffect(() => {
     if (state.activePanel !== 'animate') stopPreviewRef.current();
   }, [state.activePanel]);
@@ -198,6 +218,9 @@ export default function AnimationPanel({ controller }: AnimationPanelProps) {
   const delayValue = 'delay' in cfg ? cfg.delay : 0;
   const easingValue: AnimationEasing = 'easing' in cfg ? cfg.easing : 'easeOut';
   const inactive = !hasTargets || cfg.preset === 'none';
+  const canvasObjects = canvas?.getObjects() ?? [];
+  const hasThemeLayers = collectThemeLayers(canvasObjects).length > 0;
+  const hasAnyAnimation = pageHasAnimation(canvasObjects);
   // The Text preset group is offered when every selected layer is a text layer.
   const textSelected = hasTargets && targets.every(isTextLayer);
   const unitChoices = tab === 'in' ? textUnitsFor(cfg.preset) : null;
@@ -208,6 +231,52 @@ export default function AnimationPanel({ controller }: AnimationPanelProps) {
     canvas?.requestRenderAll();
     controller.commitChange();
     setVersion((v) => v + 1);
+  };
+
+  const flashThemeNote = (id: ThemeId | null, text: string) => {
+    setThemeNote({ id, text });
+    window.clearTimeout(themeTimers.current.note);
+    themeTimers.current.note = window.setTimeout(() => setThemeNote(null), 3200);
+  };
+
+  /**
+   * Phase 5B: writes a theme onto every visible, unlocked layer of the page. All the layers are
+   * edited first and committed once, so Undo / Redo treats the whole theme as a single step.
+   */
+  const applyTheme = (id: ThemeId) => {
+    if (!canvas) return;
+    animation.stop();
+    animation.stopPresetPreview();
+    const { width, height } = state.canvasSize;
+    const result = applyThemeToLayers(id, canvas.getObjects(), width, height);
+    if (result.count === 0) {
+      flashThemeNote(null, 'No visible, unlocked layers to animate');
+      return;
+    }
+    // The preview below is this edit's own commit, so the history save must not interrupt it.
+    animation.markOwnCommit();
+    commit();
+    // Never shorten a page (an Out animation or keyframes may rely on it); only grow it so no entrance is cut off.
+    if (result.neededDuration > animation.pageDuration + 1e-6) animation.setPageDuration(result.neededDuration);
+    const label = ANIMATION_THEMES.find((theme) => theme.id === id)?.label ?? 'Theme';
+    flashThemeNote(id, `${label} applied to ${result.count} ${result.count === 1 ? 'layer' : 'layers'}`);
+    // Quick look at the whole cascade (the page duration needs a moment to reach the player).
+    animation.seek(0);
+    window.clearTimeout(themeTimers.current.preview);
+    themeTimers.current.preview = window.setTimeout(() => animation.playPage(), 90);
+  };
+
+  /** Phase 5B: removes every layer's animation on this page as one history step. */
+  const clearAllAnimation = () => {
+    if (!canvas) return;
+    animation.stop();
+    animation.stopPresetPreview();
+    window.clearTimeout(themeTimers.current.preview);
+    const cleared = clearAnimationFromLayers(canvas.getObjects());
+    if (cleared === 0) return;
+    commit();
+    animation.suspendPreview();
+    flashThemeNote(null, `Cleared animation on ${cleared} ${cleared === 1 ? 'layer' : 'layers'}`);
   };
 
   const update = (patch: SectionPatch, section: AnimationSection = tab) => {
@@ -275,6 +344,40 @@ export default function AnimationPanel({ controller }: AnimationPanelProps) {
       <div className="flex items-center gap-2">
         <Clapperboard size={14} className="text-primary" />
         <span className="text-xs font-semibold text-primary">Animation Studio</span>
+      </div>
+
+      <div className="space-y-1.5" data-testid="animation-themes">
+        <div className="flex items-center justify-between">
+          <Label className="text-[11px] text-muted-foreground">Themes</Label>
+          <button
+            type="button"
+            onClick={clearAllAnimation}
+            disabled={!hasAnyAnimation}
+            data-testid="animation-themes-clear"
+            title="Remove every layer's animation on this page"
+            className="flex h-6 items-center gap-1 rounded-full border border-white/10 bg-white/[0.03] px-2 text-[11px] text-slate-300 transition-colors hover:border-[#00F5FF]/40 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <Eraser size={11} />
+            Clear all
+          </button>
+        </div>
+        <div className="grid grid-cols-3 gap-1.5">
+          {ANIMATION_THEMES.map((theme) => (
+            <Pill
+              key={theme.id}
+              active={themeNote?.id === theme.id}
+              disabled={!hasThemeLayers}
+              onClick={() => applyTheme(theme.id)}
+              testId={`animation-theme-${theme.id}`}
+              title={theme.hint}
+            >
+              {theme.label}
+            </Pill>
+          ))}
+        </div>
+        <p className="min-h-[14px] text-[10px] text-slate-400" role="status" aria-live="polite" data-testid="animation-themes-note">
+          {themeNote?.text ?? ''}
+        </p>
       </div>
 
       {!docked && (

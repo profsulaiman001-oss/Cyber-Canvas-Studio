@@ -28,6 +28,7 @@ import type { SelectionMode } from '@/store/editorStore';
 import '@/lib/fabricWordSpacing';
 import { installPerspectiveHook, getPerspectiveDisplayQuad } from '@/lib/perspectiveLayer';
 import { installCurvedTextHook } from '@/lib/curvedText';
+import { installTextFxRenderHook } from '@/lib/textFxRender';
 import { installGroundShadowHook } from '@/lib/groundShadow';
 import { loadAppSettings } from '@/lib/appSettings';
 import {
@@ -1439,6 +1440,8 @@ export function install3DRenderHooks(objects: FabricObject[]) {
     installCurvedTextHook(obj);
     // Last: the warp wraps the composite result of every other hook.
     installPerspectiveHook(obj);
+    // Outermost of all: Phase 5A text entrances slice the finished picture of a text layer.
+    installTextFxRenderHook(obj);
     const children = (obj as FabricObject & { getObjects?: () => FabricObject[] }).getObjects?.();
     if (children) install3DRenderHooks(children);
   });

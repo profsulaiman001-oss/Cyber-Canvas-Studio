@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { Canvas } from 'fabric';
+import { buildMiniPreview, isTextLayer, isTextPreset, type AnimationSection, type InAnimation, type LoopAnimation, type OutAnimation } from '@/lib/animation';
 import { AnimationPlayer, getAnimationLength, isAnimatableLayer } from '@/lib/animationPlayer';
 import type { AnimationApi } from '@/components/animation/AnimationContext';
 import { WORKSPACE_RESET_EVENT } from '@/lib/workspaceReset';
@@ -128,6 +129,23 @@ export function useAnimationPlayer({
     player.suspendPreview();
   }, [player]);
 
+  const previewPreset = useCallback((section: AnimationSection, config: InAnimation | LoopAnimation | OutAnimation) => {
+    const mini = buildMiniPreview(section, config);
+    if (!mini) {
+      player.stopMini();
+      return;
+    }
+    const selected = getCanvasRef.current()?.getActiveObjects().filter(isAnimatableLayer) ?? [];
+    // Text presets only ever play on text layers.
+    const layers = isTextPreset(config.preset) ? selected.filter(isTextLayer) : selected;
+    if (layers.length === 0) {
+      player.stopMini();
+      return;
+    }
+    player.playMini(layers, mini.animation, mini.length, mini.pageDuration);
+  }, [player]);
+  const stopPresetPreview = useCallback(() => player.stopMini(), [player]);
+
   const setTimelineOpen = useCallback((open: boolean) => setTimelineOpenState(open), []);
   const toggleTimeline = useCallback(() => setTimelineOpenState((open) => !open), []);
 
@@ -152,11 +170,13 @@ export function useAnimationPlayer({
       suspendPreview,
       noteDocumentEdit,
       markOwnCommit,
+      previewPreset,
+      stopPresetPreview,
     }),
     [
       playing, pageDuration, setPageDuration, playPage, previewSelection, stop,
       timelineOpen, setTimelineOpen, toggleTimeline, acquireTimeline, player, seek, stopToStart,
-      getLength, isPreviewingTime, suspendPreview, noteDocumentEdit, markOwnCommit,
+      getLength, isPreviewingTime, suspendPreview, noteDocumentEdit, markOwnCommit, previewPreset, stopPresetPreview,
     ],
   );
 }

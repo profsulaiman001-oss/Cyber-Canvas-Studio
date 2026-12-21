@@ -26,6 +26,8 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import { QrCode } from 'lucide-react';
+import { canReceiveFromPc, openReceiveFromPc } from '@/lib/handoff';
 import { useToast } from '@/hooks/use-toast';
 import ProjectExportDialog from './ProjectExportDialog';
 import { captureArtboardThumbnail } from '@/lib/thumbnails';
@@ -383,6 +385,17 @@ export default function ProjectManager({
             >
               <Download size={13} /> Export Project (.spx)
             </Button>
+            {canReceiveFromPc() && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="w-full justify-start gap-2 h-9 text-xs border-cyan-400/30 text-[#00F5FF]"
+                onClick={() => { dispatch({ type: 'CLOSE_PANEL' }); openReceiveFromPc(); }}
+                data-testid="button-receive-from-pc"
+              >
+                <QrCode size={13} /> Receive from PC
+              </Button>
+            )}
           </div>
         )}
 

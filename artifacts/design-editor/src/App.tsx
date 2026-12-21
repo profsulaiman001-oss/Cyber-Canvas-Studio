@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useIncomingFiles } from '@/hooks/useIncomingFiles';
+import ReceiveFromPcSheet from '@/components/handoff/ReceiveFromPcSheet';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { Toaster } from '@/components/ui/toaster';
 import DesignEditor from '@/pages/DesignEditor';
@@ -89,6 +90,7 @@ function AppShell() {
       ) : (
         <DesignEditor onExitToHome={exitToHome} onOpenerChange={onOpenerChange} />
       )}
+      <ReceiveFromPcSheet />
       <Toaster />
     </>
   );

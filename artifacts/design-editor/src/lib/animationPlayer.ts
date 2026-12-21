@@ -14,13 +14,17 @@ import {
   entranceEnd,
   evaluateAnimation,
   evaluateKeyframes,
+  evaluateTextFx,
   hasActiveAnimation,
   isNeutral,
+  isTextLayer,
   keyframeEnd,
   PAGE_DURATION_MAX,
   readLayerAnimation,
   type EvalContext,
+  type LayerAnimation,
 } from '@/lib/animation';
+import { clearTextFxState, setTextFxState } from '@/lib/textFxRender';
 
 export interface AnimationDesignSize {
   width: number;
@@ -54,9 +58,20 @@ export interface RestState {
   scaleX: number;
   scaleY: number;
   opacity: number;
+  /** A text effect (Phase 5A) was attached for this frame and must be detached again. */
+  textFx?: boolean;
 }
 
 type Listener = () => void;
+
+/** A running hover / tap mini-preview (Phase 5A): a throw-away animation shown on the chosen layers. */
+interface MiniRun {
+  layers: FabricObject[];
+  animation: LayerAnimation;
+  startedAt: number;
+  length: number;
+  pageDuration: number;
+}
 
 /** Layers that are editor helpers, never part of the design. */
 export function isAnimatableLayer(obj: FabricObject | null | undefined): obj is FabricObject {
@@ -74,17 +89,25 @@ export function isAnimatableLayer(obj: FabricObject | null | undefined): obj is 
  * list to `restoreRestStates` (in a `finally`) before anything else can read the
  * layers, so resting coordinates are never left modified.
  */
-export function applyAnimationAtTime(layers: FabricObject[], t: number, ctx: EvalContext): RestState[] {
+export function applyAnimationAtTime(
+  layers: FabricObject[],
+  t: number,
+  ctx: EvalContext,
+  /** Where a layer's animation comes from; the hover / tap mini-preview substitutes a throw-away one. */
+  getAnimation: (obj: FabricObject) => LayerAnimation | null = readLayerAnimation,
+): RestState[] {
   const applied: RestState[] = [];
   for (const obj of layers) {
     if (obj.visible === false || obj.group) continue;
-    const anim = readLayerAnimation(obj);
-    if (!hasActiveAnimation(anim)) continue;
+    const anim = getAnimation(obj);
+    if (!anim || !hasActiveAnimation(anim)) continue;
     // Phase 3 keyframes give the layer's base pose at `t` (absolute values); the
     // Phase 1 In / Loop / Out presets then layer their offsets on top of it.
     const keyed = evaluateKeyframes(anim.keyframes, t);
     const offsets = evaluateAnimation(anim, t, ctx);
-    if (!keyed && isNeutral(offsets)) continue;
+    // Phase 5A text entrances are drawn by the text renderer, not by offsets.
+    const textFx = isTextLayer(obj) ? evaluateTextFx(anim, t) : null;
+    if (!keyed && isNeutral(offsets) && !textFx) continue;
 
     applied.push({
       obj,
@@ -94,7 +117,9 @@ export function applyAnimationAtTime(layers: FabricObject[], t: number, ctx: Eva
       scaleX: obj.scaleX,
       scaleY: obj.scaleY,
       opacity: obj.opacity,
+      textFx: Boolean(textFx),
     });
+    if (textFx) setTextFxState(obj, textFx);
     const center = obj.getCenterPoint();
     const baseX = keyed?.x ?? center.x;
     const baseY = keyed?.y ?? center.y;
@@ -118,6 +143,7 @@ export function restoreRestStates(states: RestState[]): void {
     obj.scaleX = rest.scaleX;
     obj.scaleY = rest.scaleY;
     obj.opacity = rest.opacity;
+    if (rest.textFx) clearTextFxState(obj);
     // Hit-testing and selection handles read these cached corners, so they must match the resting pose.
     obj.setCoords();
   }
@@ -163,6 +189,10 @@ export class AnimationPlayer {
   private savedSkipControls = false;
   private controlsHidden = false;
   private readonly listeners = new Set<Listener>();
+
+  /* Mini-preview (Phase 5A): a quick look at one preset; nothing is stored on any layer. */
+  private mini: MiniRun | null = null;
+  private miniRaf = 0;
 
   /* Timeline (Phase 3): while the timeline is open the canvas can show any moment. */
   private timelineActive = false;
@@ -210,6 +240,9 @@ export class AnimationPlayer {
     canvas.on('before:render', this.onBeforeRender);
     canvas.on('after:render', this.onAfterRender);
     canvas.on('mouse:down', this.onPointerInteraction);
+    canvas.on('selection:created', this.onSelectionChange);
+    canvas.on('selection:updated', this.onSelectionChange);
+    canvas.on('selection:cleared', this.onSelectionChange);
     this.canvas = canvas;
     return canvas;
   }
@@ -217,6 +250,7 @@ export class AnimationPlayer {
   private detach() {
     const canvas = this.canvas;
     if (!canvas) return;
+    this.stopMini(false);
     this.restoreApplied();
     if (this.controlsHidden) {
       controlsFlag(canvas).skipControlsDrawing = this.savedSkipControls;
@@ -225,12 +259,15 @@ export class AnimationPlayer {
     canvas.off('before:render', this.onBeforeRender);
     canvas.off('after:render', this.onAfterRender);
     canvas.off('mouse:down', this.onPointerInteraction);
+    canvas.off('selection:created', this.onSelectionChange);
+    canvas.off('selection:updated', this.onSelectionChange);
+    canvas.off('selection:cleared', this.onSelectionChange);
     this.canvas = null;
   }
 
   /** Selection handles belong to the resting geometry, so they are hidden while a moving frame is on screen. */
   private get previewShowing(): boolean {
-    return this.playing || (this.timelineActive && this.previewTime !== null && !this.suspended);
+    return this.playing || this.mini !== null || (this.timelineActive && this.previewTime !== null && !this.suspended);
   }
 
   private updateControls() {
@@ -247,7 +284,13 @@ export class AnimationPlayer {
     }
   }
 
+  /** A different layer (or none) is selected: a mini-preview of the old selection ends and the layer rests. */
+  private readonly onSelectionChange = () => {
+    this.stopMini();
+  };
+
   private readonly onPointerInteraction = () => {
+    this.stopMini();
     if (this.playing) this.stop();
     this.suspendPreview();
   };
@@ -261,6 +304,15 @@ export class AnimationPlayer {
     this.restoreApplied();
     const canvas = this.canvas;
     if (!canvas || event.ctx !== canvas.getContext()) return;
+
+    const mini = this.mini;
+    if (mini) {
+      const size = this.options.getDesignSize();
+      const miniCtx: EvalContext = { width: size.width, height: size.height, pageDuration: mini.pageDuration };
+      const elapsed = Math.min(mini.length, (performance.now() - mini.startedAt) / 1000);
+      this.applied.push(...applyAnimationAtTime(mini.layers, elapsed, miniCtx, () => mini.animation));
+      return;
+    }
 
     let t: number | null = null;
     let pageDuration = this.pageDuration;
@@ -295,6 +347,48 @@ export class AnimationPlayer {
     return all.filter((obj) => wanted.has(obj));
   }
 
+  /* ── mini-preview (Phase 5A) ── */
+  /**
+   * Plays `animation` (a throw-away, never stored on a layer) on `layers` for
+   * `length` seconds, then every layer is back at rest. Ignored while the page
+   * is playing. Starting another preview replaces the running one.
+   */
+  playMini(layers: FabricObject[], animation: LayerAnimation, length: number, pageDuration: number): boolean {
+    const canvas = this.ensureAttached();
+    if (!canvas || this.playing) return false;
+    const eligible = layers.filter((obj) => isAnimatableLayer(obj) && !obj.group && obj.visible !== false
+      && !(obj as FabricObject & { isEditing?: boolean }).isEditing);
+    if (eligible.length === 0) return false;
+    this.stopMini(false);
+    this.mini = { layers: eligible, animation, startedAt: performance.now(), length, pageDuration };
+    this.updateControls();
+    this.miniRaf = requestAnimationFrame(this.miniTick);
+    canvas.requestRenderAll();
+    return true;
+  }
+
+  private readonly miniTick = () => {
+    const mini = this.mini;
+    if (!mini) return;
+    if ((performance.now() - mini.startedAt) / 1000 >= mini.length) {
+      this.stopMini();
+      return;
+    }
+    this.canvas?.requestRenderAll();
+    this.miniRaf = requestAnimationFrame(this.miniTick);
+  };
+
+  /** Ends a mini-preview; the layers go back to their exact resting state. Safe to call at any time. */
+  stopMini(render = true) {
+    if (!this.mini) return;
+    this.mini = null;
+    if (this.miniRaf) cancelAnimationFrame(this.miniRaf);
+    this.miniRaf = 0;
+    this.restoreApplied();
+    this.updateControls();
+    if (render) this.canvas?.requestRenderAll();
+  }
+
   /* ── timeline ── */
   /** The bottom / mobile timeline is open: scrubbing is allowed and a paused frame stays on screen. */
   setTimelineActive(active: boolean) {
@@ -314,6 +408,7 @@ export class AnimationPlayer {
   seek(t: number) {
     const canvas = this.ensureAttached();
     if (!canvas) return;
+    this.stopMini(false);
     const next = Math.min(PAGE_DURATION_MAX, Math.max(0, t));
     this.time = next;
     this.suspended = false;
@@ -344,6 +439,7 @@ export class AnimationPlayer {
 
   /** Drops any shown moment and returns the playhead to 0 (page change, project reload). */
   reset() {
+    this.stopMini(false);
     this.stop();
     this.previewTime = null;
     this.suspended = false;
@@ -364,6 +460,7 @@ export class AnimationPlayer {
   play(layers: FabricObject[] | null, pageDuration: number): boolean {
     const canvas = this.ensureAttached();
     if (!canvas) return false;
+    this.stopMini(false);
     if (this.playing) this.stop();
 
     const scope = layers ? layers.filter(isAnimatableLayer) : null;
@@ -434,6 +531,7 @@ export class AnimationPlayer {
   }
 
   dispose() {
+    this.stopMini(false);
     this.stop();
     this.detach();
   }

@@ -9,8 +9,18 @@
  */
 
 export type AnimationEasing = 'easeOut' | 'easeInOut' | 'linear' | 'spring';
-export type InPreset =
+export type CoreInPreset =
   | 'none' | 'fadeIn' | 'pop' | 'slideUp' | 'slideDown' | 'slideLeft' | 'slideRight' | 'zoomIn' | 'rotateIn';
+/**
+ * Rich text entrances (Animation Phase 5A). They are only offered for text layers
+ * and are evaluated as a temporary render-time effect (see lib/textFx.ts and
+ * lib/textFxRender.ts): the layer's text, coordinates and fonts are never touched.
+ */
+export type TextInPreset =
+  | 'typewriter' | 'wordFade' | 'wordPop' | 'wordSlideUp' | 'charCascade' | 'blurReveal' | 'splitReveal' | 'glitchIn';
+export type InPreset = CoreInPreset | TextInPreset;
+/** What a text effect steps through: single characters, words or lines. */
+export type TextUnit = 'char' | 'word' | 'line';
 export type LoopPreset = 'none' | 'pulse' | 'float' | 'spin' | 'wiggle' | 'bounce';
 export type OutPreset = 'none' | 'fadeOut' | 'slideOut' | 'zoomOut';
 export type AnimationSection = 'in' | 'loop' | 'out';
@@ -22,6 +32,10 @@ export interface InAnimation {
   easing: AnimationEasing;
   /** 10 - 100 (percent). */
   intensity: number;
+  /** Text presets only (Phase 5A): the unit the effect steps through. Absent = the preset's default. */
+  by?: TextUnit;
+  /** Typewriter only (Phase 5A): show the blinking cursor. Absent = on. */
+  cursor?: boolean;
 }
 
 export interface LoopAnimation {
@@ -94,7 +108,7 @@ export const DEFAULT_KEYFRAME_EASING: AnimationEasing = 'easeInOut';
 
 export const SECTION_LABELS: Record<AnimationSection, string> = { in: 'In', loop: 'Loop', out: 'Out' };
 
-export const IN_PRESETS: { id: InPreset; label: string }[] = [
+export const IN_PRESETS: { id: CoreInPreset; label: string }[] = [
   { id: 'none', label: 'None' },
   { id: 'fadeIn', label: 'Fade in' },
   { id: 'pop', label: 'Pop' },
@@ -105,6 +119,57 @@ export const IN_PRESETS: { id: InPreset; label: string }[] = [
   { id: 'zoomIn', label: 'Zoom in' },
   { id: 'rotateIn', label: 'Rotate in' },
 ];
+
+/** Text layer entrances (Phase 5A), shown as their own `Text` group in the Animation Studio. */
+export const TEXT_IN_PRESETS: { id: TextInPreset; label: string }[] = [
+  { id: 'typewriter', label: 'Typewriter' },
+  { id: 'wordFade', label: 'Word fade' },
+  { id: 'wordPop', label: 'Word pop' },
+  { id: 'wordSlideUp', label: 'Word slide up' },
+  { id: 'charCascade', label: 'Char cascade' },
+  { id: 'blurReveal', label: 'Blur reveal' },
+  { id: 'splitReveal', label: 'Split reveal' },
+  { id: 'glitchIn', label: 'Glitch in' },
+];
+
+/** Every entrance id that can be stored, regular and text. */
+export const ALL_IN_PRESETS: { id: InPreset; label: string }[] = [...IN_PRESETS, ...TEXT_IN_PRESETS];
+
+export const TEXT_UNITS: { id: TextUnit; label: string }[] = [
+  { id: 'char', label: 'Char' },
+  { id: 'word', label: 'Word' },
+  { id: 'line', label: 'Line' },
+];
+
+/** Text presets that step through units, with the units they offer and the default one. */
+export const TEXT_PRESET_UNITS: Partial<Record<TextInPreset, { units: readonly TextUnit[]; default: TextUnit }>> = {
+  typewriter: { units: ['char', 'word', 'line'], default: 'char' },
+  wordFade: { units: ['char', 'word', 'line'], default: 'word' },
+  wordPop: { units: ['char', 'word', 'line'], default: 'word' },
+  wordSlideUp: { units: ['char', 'word', 'line'], default: 'word' },
+  charCascade: { units: ['char', 'word', 'line'], default: 'char' },
+};
+
+const TEXT_PRESET_IDS: readonly string[] = TEXT_IN_PRESETS.map((p) => p.id);
+
+export function isTextPreset(preset: unknown): preset is TextInPreset {
+  return typeof preset === 'string' && TEXT_PRESET_IDS.includes(preset);
+}
+
+/** The `By` choices of a preset, or null when it has none (whole-layer effects). */
+export function textUnitsFor(preset: string): readonly TextUnit[] | null {
+  return isTextPreset(preset) ? TEXT_PRESET_UNITS[preset]?.units ?? null : null;
+}
+
+export function defaultTextUnit(preset: string): TextUnit | null {
+  return isTextPreset(preset) ? TEXT_PRESET_UNITS[preset]?.default ?? null : null;
+}
+
+/** True for the layers the Text preset group is offered for. */
+export function isTextLayer(obj: { type?: string } | null | undefined): boolean {
+  const type = String(obj?.type ?? '').toLowerCase().replace(/[-_\s]/g, '');
+  return type === 'itext' || type === 'text' || type === 'textbox';
+}
 
 export const LOOP_PRESETS: { id: LoopPreset; label: string }[] = [
   { id: 'none', label: 'None' },
@@ -136,12 +201,15 @@ export const PRESETS_BY_SECTION: Record<AnimationSection, { id: string; label: s
 };
 
 export function presetLabel(section: AnimationSection, preset: string): string {
-  return PRESETS_BY_SECTION[section].find((p) => p.id === preset)?.label ?? 'None';
+  const list = section === 'in' ? ALL_IN_PRESETS : PRESETS_BY_SECTION[section];
+  return list.find((p) => p.id === preset)?.label ?? 'None';
 }
 
-/** Picking Pop switches to the springy curve it is designed for. */
+/** Pop and Word pop use the springy curve they are designed for; Typewriter steps at an even pace. */
 export function defaultEasingFor(preset: string): AnimationEasing {
-  return preset === 'pop' ? 'spring' : 'easeOut';
+  if (preset === 'pop' || preset === 'wordPop') return 'spring';
+  if (preset === 'typewriter') return 'linear';
+  return 'easeOut';
 }
 
 export function defaultSection<S extends AnimationSection>(section: S): SectionConfig<S> {
@@ -171,13 +239,18 @@ const EASING_IDS = EASINGS.map((e) => e.id);
 function readIn(raw: unknown): InAnimation | undefined {
   if (!isRecord(raw)) return undefined;
   const d = defaultSection('in');
-  return {
-    preset: oneOf(raw.preset, IN_PRESETS.map((p) => p.id), 'none'),
+  const out: InAnimation = {
+    preset: oneOf(raw.preset, ALL_IN_PRESETS.map((p) => p.id), 'none'),
     duration: num(raw.duration, d.duration, ANIM_DURATION_MIN, ANIM_DURATION_MAX),
     delay: num(raw.delay, d.delay, ANIM_DELAY_MIN, ANIM_DELAY_MAX),
     easing: oneOf(raw.easing, EASING_IDS, d.easing),
     intensity: num(raw.intensity, d.intensity, ANIM_INTENSITY_MIN, ANIM_INTENSITY_MAX),
   };
+  // Phase 5A fields are optional and only kept where they mean something, so every older file reads exactly as before.
+  const units = textUnitsFor(out.preset);
+  if (units && typeof raw.by === 'string' && (units as readonly string[]).includes(raw.by)) out.by = raw.by as TextUnit;
+  if (out.preset === 'typewriter' && typeof raw.cursor === 'boolean') out.cursor = raw.cursor;
+  return out;
 }
 
 function readLoop(raw: unknown): LoopAnimation | undefined {
@@ -476,6 +549,128 @@ export function evaluateAnimation(anim: LayerAnimation, t: number, ctx: EvalCont
 
 export function isNeutral(o: LayerOffsets): boolean {
   return o.x === 0 && o.y === 0 && o.scale === 1 && o.rotation === 0 && o.opacity === 1;
+}
+
+/* ── Text effects (Animation Phase 5A) ──────────────────────────────── */
+/**
+ * What the text renderer needs to draw one frame of a text entrance. It is a
+ * temporary description attached to a layer only while a frame is painted
+ * (lib/animationPlayer.ts sets and clears it); the layer's text string,
+ * coordinates and font properties are never read back or changed by it.
+ */
+export interface TextFxState {
+  preset: TextInPreset;
+  /** The unit the effect steps through; null for whole-layer effects. */
+  by: TextUnit | null;
+  /** Linear progress of the whole entrance, 0 - 1. */
+  progress: number;
+  /** `progress` after the entrance's easing. */
+  eased: number;
+  easing: AnimationEasing;
+  /** 0.1 - 1. */
+  intensity: number;
+  /** Seconds since the entrance started (never negative); drives the cursor blink and glitch frames. */
+  time: number;
+  cursor: boolean;
+}
+
+/** The text effect of a layer at timeline position `t`, or null when none is on screen (not a text preset, or finished). */
+export function evaluateTextFx(anim: LayerAnimation, t: number): TextFxState | null {
+  const cfg = anim.in;
+  if (!cfg || !isTextPreset(cfg.preset)) return null;
+  const raw = (t - cfg.delay) / Math.max(0.01, cfg.duration);
+  if (raw >= 1) return null;
+  const progress = clamp01(raw);
+  const units = textUnitsFor(cfg.preset);
+  const by = units ? (cfg.by && units.includes(cfg.by) ? cfg.by : defaultTextUnit(cfg.preset)) : null;
+  return {
+    preset: cfg.preset,
+    by,
+    progress,
+    eased: applyEasing(cfg.easing, progress),
+    easing: cfg.easing,
+    intensity: cfg.intensity / 100,
+    time: Math.max(0, t - cfg.delay),
+    cursor: cfg.preset === 'typewriter' ? cfg.cursor !== false : false,
+  };
+}
+
+/* ── Choosing presets & the instant mini-preview (Phase 5A) ─────────── */
+export interface SectionPatch {
+  preset?: string;
+  duration?: number;
+  delay?: number;
+  easing?: AnimationEasing;
+  intensity?: number;
+  by?: TextUnit | undefined;
+  cursor?: boolean | undefined;
+}
+
+/**
+ * The fields that change when `preset` is picked for a section whose current
+ * settings are `current`. The Animation Studio writes it on a click and the
+ * hover / tap mini-preview plays it, so a preview is exactly what a pick gives.
+ * Keys set to `undefined` are removed by `applyPatch`.
+ */
+export function presetPatch(
+  section: AnimationSection,
+  current: InAnimation | LoopAnimation | OutAnimation | undefined,
+  preset: string,
+): SectionPatch {
+  const patch: SectionPatch = { preset };
+  if (section !== 'loop') {
+    const easing = current && 'easing' in current ? current.easing : 'easeOut';
+    const next = defaultEasingFor(preset);
+    if (next !== 'easeOut') patch.easing = next;
+    else if (current && defaultEasingFor(current.preset) !== 'easeOut' && easing === defaultEasingFor(current.preset)) patch.easing = next;
+  }
+  if (section === 'in') {
+    patch.by = defaultTextUnit(preset) ?? undefined;
+    patch.cursor = undefined;
+    // Keep a unit the person already chose when the new preset offers it too.
+    const kept = current && 'by' in current ? current.by : undefined;
+    const units = textUnitsFor(preset);
+    if (kept && units && units.includes(kept)) patch.by = kept;
+  }
+  return patch;
+}
+
+/** Merges a patch into a section config; `undefined` values delete the key. */
+export function applyPatch<T extends object>(base: T, patch: SectionPatch): T {
+  const merged = { ...base, ...patch } as Record<string, unknown>;
+  for (const key of Object.keys(merged)) if (merged[key] === undefined) delete merged[key];
+  return merged as T;
+}
+
+/** The longest a hover / tap preview of one preset runs; longer animations are shortened, not cut. */
+export const MINI_PREVIEW_MAX_DURATION = 1.6;
+
+export interface MiniPreview {
+  /** A throw-away animation holding only the previewed section. It is never stored on a layer. */
+  animation: LayerAnimation;
+  /** Seconds the preview runs. */
+  length: number;
+  /** Page length to evaluate it against (an exit is anchored to the end of this). */
+  pageDuration: number;
+}
+
+/** Builds the short preview of one section config, or null for `none`. */
+export function buildMiniPreview(section: AnimationSection, cfg: InAnimation | LoopAnimation | OutAnimation): MiniPreview | null {
+  if (cfg.preset === 'none') return null;
+  if (section === 'in') {
+    const duration = Math.min(cfg.duration, MINI_PREVIEW_MAX_DURATION);
+    const length = duration + 0.2;
+    return { animation: { in: { ...(cfg as InAnimation), duration, delay: 0 } }, length, pageDuration: length };
+  }
+  if (section === 'out') {
+    const duration = Math.min(cfg.duration, MINI_PREVIEW_MAX_DURATION);
+    const lead = 0.4;
+    const length = lead + duration + 0.1;
+    return { animation: { out: { ...(cfg as OutAnimation), duration, delay: 0.1 } }, length, pageDuration: length };
+  }
+  const duration = Math.min(cfg.duration, 1.2);
+  const length = Math.min(2.4, duration * 1.75);
+  return { animation: { loop: { ...(cfg as LoopAnimation), duration } }, length, pageDuration: length };
 }
 
 /* ── Keyframes (Animation Phase 3) ──────────────────────────────────── */

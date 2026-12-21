@@ -11,10 +11,13 @@ import {
   removeKeyframe,
   snapKeyframeTime,
   upsertKeyframe,
+  writeLayerAnimation,
   writeLayerKeyframes,
   type AnimationEasing,
   type Keyframe,
+  type LayerAnimation,
 } from '@/lib/animation';
+import { STAGGER_GAP, computeStaggerDelays, type DraggableSection } from '@/lib/clipBars';
 
 export interface TimelineLayer {
   obj: FabricObject;
@@ -22,6 +25,8 @@ export interface TimelineLayer {
   name: string;
   type: string;
   keyframes: Keyframe[];
+  /** The layer's In / Loop / Out / keyframes, read once per refresh (source for the clip bars). */
+  anim: LayerAnimation;
 }
 
 export interface KeyframeSelection {
@@ -155,6 +160,52 @@ export function useTimelineEditing(controller: CanvasController) {
     return next;
   }, [controller, duration]);
 
+  /**
+   * Live retime of an In / Out clip bar while it is dragged. Writes the SAME
+   * `delay` / `duration` the Animation Studio panel edits; no history entry yet
+   * (`commit` records one clean undo step on release).
+   */
+  const setSectionTiming = useCallback((
+    layer: TimelineLayer,
+    section: DraggableSection,
+    timing: { delay: number; duration: number },
+  ) => {
+    const existing = readLayerAnimation(layer.obj);
+    const current = existing[section];
+    if (!current || current.preset === 'none') return;
+    writeLayerAnimation(layer.obj, { ...existing, [section]: { ...current, ...timing } } as LayerAnimation);
+    controller.getCanvas()?.requestRenderAll();
+    setVersion((v) => v + 1);
+  }, [controller]);
+
+  /**
+   * One-click cascade: every layer with an `In` animation plays one after another
+   * (a small gap between each). Keeps the order the layers currently play in, so
+   * running it again after hand-arranging bars never reshuffles them.
+   * Returns how many layers were sequenced.
+   */
+  const staggerAll = useCallback((): number => {
+    const c = controller.getCanvas();
+    if (!c) return 0;
+    if (animation.playing) animation.stop();
+    const entries = c.getObjects().filter(isAnimatableLayer)
+      .map((obj, index) => ({ obj, index, anim: readLayerAnimation(obj) }))
+      .filter((e) => e.anim.in && e.anim.in.preset !== 'none');
+    if (entries.length < 2) return 0;
+    // Current start time first, then stacking order (bottom to top) as the tie-break.
+    entries.sort((a, b) => (a.anim.in!.delay - b.anim.in!.delay) || (a.index - b.index));
+    const delays = computeStaggerDelays(entries.map((e) => e.anim.in!.duration), STAGGER_GAP);
+    entries.forEach((e, i) => {
+      writeLayerAnimation(e.obj, { ...e.anim, in: { ...e.anim.in!, delay: delays[i] } });
+    });
+    commit();
+    animation.seek(0);
+    return entries.length;
+  }, [animation, commit, controller]);
+
+  /** How many layers `Stagger` would arrange (needs at least two animated entrances). */
+  const staggerCount = layers.filter((l) => l.anim.in && l.anim.in.preset !== 'none').length;
+
   const setEasing = useCallback((easing: AnimationEasing) => {
     if (!selectedLayer || !selectedKeyframe) return;
     const current = readLayerAnimation(selectedLayer.obj).keyframes ?? [];
@@ -192,6 +243,10 @@ export function useTimelineEditing(controller: CanvasController) {
     selectKeyframe,
     addKeyframe,
     moveKeyframe,
+    setSectionTiming,
+    staggerAll,
+    staggerCount,
+    pageDuration: animation.pageDuration,
     setEasing,
     deleteKeyframe,
     commit,

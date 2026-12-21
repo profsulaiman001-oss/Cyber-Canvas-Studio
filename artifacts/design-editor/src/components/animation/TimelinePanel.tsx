@@ -1,8 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
-import { ChevronDown, Pause, Play, Plus, SkipBack, Trash2 } from 'lucide-react';
+import { AlignHorizontalDistributeCenter, ChevronDown, Pause, Play, Plus, SkipBack, Trash2 } from 'lucide-react';
 import type { CanvasController } from '@/hooks/useFabricCanvas';
-import { EASINGS, snapKeyframeTime } from '@/lib/animation';
+import { EASINGS, snapKeyframeTime, type AnimationSection } from '@/lib/animation';
+import {
+  CLIP_GRID, getClipBars, rangeToTiming, resolveClipDrag,
+  type ClipBar, type ClipDragMode, type DraggableSection,
+} from '@/lib/clipBars';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useAnimation } from '@/components/animation/AnimationContext';
 import { formatTime, useTimelineEditing, type TimelineLayer } from '@/components/animation/useTimelineEditing';
@@ -11,7 +15,8 @@ import { AddAudioButton, AudioTimelineRow, useAudioTrack } from '@/components/an
 
 const ACCENT = '#00F5FF';
 const NAME_COL = 148;
-const ROW_H = 26;
+const ROW_H = 30;
+const SNAP_PX = 7;
 const RULER_H = 20;
 const AUDIO_ROW_H = 46;
 
@@ -62,6 +67,36 @@ function pickTickStep(duration: number, widthPx: number): number {
   return steps.find((s) => s >= wanted) ?? 5;
 }
 
+/** Dark-glass clip-bar looks: cyan In, violet Loop, amber Out. */
+const CLIP_STYLE: Record<AnimationSection, { bg: string; border: string; text: string; glow: string }> = {
+  in: {
+    bg: 'linear-gradient(180deg, rgba(0,245,255,0.30), rgba(0,190,205,0.15))',
+    border: 'rgba(0,245,255,0.5)', text: '#c4fbff', glow: 'rgba(0,245,255,0.45)',
+  },
+  loop: {
+    bg: 'linear-gradient(180deg, rgba(139,124,255,0.20), rgba(110,100,230,0.10))',
+    border: 'rgba(139,124,255,0.38)', text: '#d4cfff', glow: 'rgba(139,124,255,0.4)',
+  },
+  out: {
+    bg: 'linear-gradient(180deg, rgba(255,176,64,0.30), rgba(255,120,80,0.15))',
+    border: 'rgba(255,176,64,0.5)', text: '#ffe3b8', glow: 'rgba(255,176,64,0.45)',
+  },
+};
+
+interface ClipDragState {
+  layer: TimelineLayer;
+  section: DraggableSection;
+  mode: ClipDragMode;
+  start: number;
+  end: number;
+  startX: number;
+  width: number;
+  lockedDuration: number;
+  targets: number[];
+  moved: boolean;
+  pointerId: number;
+}
+
 function Diamond({ selected }: { selected: boolean }) {
   return (
     <span
@@ -91,11 +126,18 @@ export default function TimelinePanel({ controller }: TimelinePanelProps) {
 
 function TimelineBody({ controller }: TimelinePanelProps) {
   const edit = useTimelineEditing(controller);
-  const { animation, time, duration, layers, selectedLayer, selectedKeyframe } = edit;
+  const { animation, time, duration: liveDuration, layers, selectedLayer, selectedKeyframe, pageDuration } = edit;
   const audioTrack = useAudioTrack();
   const rulerRef = useRef<HTMLDivElement>(null);
   const [rulerWidth, setRulerWidth] = useState(640);
   const scrubbing = useRef(false);
+  // While a clip bar is dragged the ruler scale stays put, so the bar tracks the pointer 1:1.
+  const [lockedDuration, setLockedDuration] = useState<number | null>(null);
+  const duration = lockedDuration ?? liveDuration;
+  const [selectedBar, setSelectedBar] = useState<{ uid: string; section: AnimationSection } | null>(null);
+  const [readout, setReadout] = useState<{ x: number; y: number; text: string } | null>(null);
+  const [snapGuide, setSnapGuide] = useState<number | null>(null);
+  const clipDrag = useRef<ClipDragState | null>(null);
   const drag = useRef<{
     layer: TimelineLayer; id: string; startX: number; startTime: number; width: number; moved: boolean; pointerId: number;
   } | null>(null);
@@ -169,6 +211,90 @@ function TimelineBody({ controller }: TimelinePanelProps) {
     if (d?.moved) edit.commit();
   };
 
+  /* ── Clip bars: drag to move (delay), drag an edge to resize (duration) ── */
+  const barRange = (section: DraggableSection, delay: number, dur: number) => {
+    const start = section === 'in' ? delay : pageDuration - delay - dur;
+    return { start, end: start + dur };
+  };
+
+  const onBarDown = (event: ReactPointerEvent<HTMLDivElement>, layer: TimelineLayer, bar: ClipBar) => {
+    event.stopPropagation();
+    edit.selectLayer(layer);
+    setSelectedBar({ uid: layer.uid, section: bar.section });
+    if (bar.section === 'loop') return;
+    if (animation.playing) animation.stop();
+    const handle = (event.target as HTMLElement).dataset.handle;
+    const mode: ClipDragMode = handle === 'start' ? 'resize-start' : handle === 'end' ? 'resize-end' : 'move';
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const width = rulerRef.current?.getBoundingClientRect().width ?? rulerWidth;
+    // Snap to the edges of every other bar, the page start and the page end.
+    const targets = [0, pageDuration];
+    for (const other of layers) {
+      for (const b of getClipBars(other.anim, pageDuration)) {
+        if (b.section === 'loop') continue;
+        if (other.uid === layer.uid && b.section === bar.section) continue;
+        targets.push(b.start, b.end);
+      }
+    }
+    clipDrag.current = {
+      layer, section: bar.section, mode, start: bar.start, end: bar.end,
+      startX: event.clientX, width: Math.max(1, width), lockedDuration: duration,
+      targets, moved: false, pointerId: event.pointerId,
+    };
+  };
+
+  const onBarMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const d = clipDrag.current;
+    if (!d || d.pointerId !== event.pointerId) return;
+    const dx = event.clientX - d.startX;
+    if (!d.moved && Math.abs(dx) < 3) return;
+    if (!d.moved) { d.moved = true; setLockedDuration(d.lockedDuration); }
+    const perPx = d.lockedDuration / d.width;
+    const result = resolveClipDrag({
+      section: d.section, mode: d.mode, start: d.start, end: d.end,
+      deltaSec: dx * perPx, pageDuration, snapTargets: d.targets, snapThreshold: SNAP_PX * perPx,
+    });
+    const timing = rangeToTiming(d.section, result.start, result.end, pageDuration);
+    edit.setSectionTiming(d.layer, d.section, timing);
+    const range = barRange(d.section, timing.delay, timing.duration);
+    setReadout({ x: event.clientX, y: event.clientY, text: `${range.start.toFixed(2)}s – ${range.end.toFixed(2)}s` });
+    setSnapGuide(result.snapped);
+    // Show the middle of the animation so the move or resize is visible on the canvas.
+    animation.seek(Math.max(0, Math.min(d.lockedDuration, (range.start + range.end) / 2)));
+  };
+
+  const onBarUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const d = clipDrag.current;
+    if (!d || d.pointerId !== event.pointerId) return;
+    clipDrag.current = null;
+    if (event.currentTarget.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+    setReadout(null);
+    setSnapGuide(null);
+    setLockedDuration(null);
+    // One clean undo step per drag.
+    if (d.moved) edit.commit();
+  };
+
+  const onBarKey = (event: React.KeyboardEvent<HTMLDivElement>, layer: TimelineLayer, bar: ClipBar) => {
+    if (bar.section === 'loop') return;
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    event.stopPropagation();
+    const result = resolveClipDrag({
+      section: bar.section, mode: 'move', start: bar.start, end: bar.end,
+      deltaSec: event.key === 'ArrowRight' ? CLIP_GRID : -CLIP_GRID,
+      pageDuration, snapTargets: [], snapThreshold: 0,
+    });
+    edit.setSectionTiming(layer, bar.section, rangeToTiming(bar.section, result.start, result.end, pageDuration));
+    edit.commit();
+  };
+
+  const barBox = (start: number, end: number) => {
+    const from = Math.min(duration, Math.max(0, start));
+    const to = Math.min(duration, Math.max(from, end));
+    return { left: `${(from / duration) * 100}%`, width: `${((to - from) / duration) * 100}%` };
+  };
+
   const playing = animation.playing;
 
   return (
@@ -214,6 +340,29 @@ function TimelineBody({ controller }: TimelinePanelProps) {
             </span>
           </TooltipTrigger>
           <TooltipContent side="top">{edit.addHint}</TooltipContent>
+        </Tooltip>
+
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <span>
+              <button
+                type="button"
+                onClick={() => edit.staggerAll()}
+                disabled={edit.staggerCount < 2}
+                data-testid="timeline-stagger"
+                className="flex h-6 items-center gap-1 rounded-md border px-2 text-[11px] font-medium transition-colors hover:bg-white/[0.08] disabled:pointer-events-none disabled:opacity-40"
+                style={{ color: '#cbd5e1', borderColor: 'rgba(255,255,255,0.14)', background: 'rgba(255,255,255,0.04)' }}
+              >
+                <AlignHorizontalDistributeCenter size={11} />
+                Stagger
+              </button>
+            </span>
+          </TooltipTrigger>
+          <TooltipContent side="top">
+            {edit.staggerCount < 2
+              ? 'Add an In animation to two or more layers to stagger them'
+              : 'Play every animated layer one after another'}
+          </TooltipContent>
         </Tooltip>
 
         <AddAudioButton track={audioTrack} size="compact" testId="timeline-add-audio" />
@@ -323,6 +472,48 @@ function TimelineBody({ controller }: TimelinePanelProps) {
                     onPointerUp={endScrub}
                     onPointerCancel={endScrub}
                   >
+                    {getClipBars(layer.anim, pageDuration).map((bar) => {
+                      const palette = CLIP_STYLE[bar.section];
+                      const draggable = bar.section !== 'loop';
+                      const selected = isActive && selectedBar?.uid === layer.uid && selectedBar.section === bar.section;
+                      return (
+                        <div
+                          key={bar.section}
+                          role="button"
+                          tabIndex={0}
+                          aria-label={`${bar.label} ${bar.section} clip, ${bar.start.toFixed(2)}s to ${bar.end.toFixed(2)}s`}
+                          aria-pressed={selected}
+                          data-testid={`timeline-clip-${bar.section}`}
+                          data-selected={selected}
+                          onPointerDown={(event) => onBarDown(event, layer, bar)}
+                          onPointerMove={onBarMove}
+                          onPointerUp={onBarUp}
+                          onPointerCancel={onBarUp}
+                          onKeyDown={(event) => onBarKey(event, layer, bar)}
+                          className="absolute top-1/2 flex h-[18px] -translate-y-1/2 items-center overflow-hidden rounded-[5px] outline-none backdrop-blur-[2px] focus-visible:ring-1 focus-visible:ring-white/60"
+                          style={{
+                            ...barBox(bar.start, bar.end),
+                            background: palette.bg,
+                            border: `1px solid ${selected ? palette.text : palette.border}`,
+                            boxShadow: selected ? `0 0 0 1px ${palette.glow}, 0 0 10px ${palette.glow}` : 'inset 0 1px 0 rgba(255,255,255,0.08)',
+                            color: palette.text,
+                            cursor: draggable ? 'grab' : 'pointer',
+                            touchAction: 'none',
+                            zIndex: selected ? 4 : bar.section === 'loop' ? 0 : 1,
+                          }}
+                        >
+                          {draggable && (
+                            <span data-handle="start" className="absolute inset-y-0 left-0 w-[6px] cursor-ew-resize bg-white/20 transition-colors hover:bg-white/55" />
+                          )}
+                          <span className="pointer-events-none min-w-0 flex-1 truncate px-2 text-[10px] font-medium leading-none">
+                            {bar.label}
+                          </span>
+                          {draggable && (
+                            <span data-handle="end" className="absolute inset-y-0 right-0 w-[6px] cursor-ew-resize bg-white/20 transition-colors hover:bg-white/55" />
+                          )}
+                        </div>
+                      );
+                    })}
                     {layer.keyframes.map((frame) => {
                       const selected = selectedKeyframe?.id === frame.id && selectedLayer?.uid === layer.uid;
                       return (
@@ -364,6 +555,18 @@ function TimelineBody({ controller }: TimelinePanelProps) {
             </div>
           )}
 
+          {/* Snap guide while a bar latches onto a neighbour's edge */}
+          {snapGuide !== null && (
+            <div
+              className="pointer-events-none absolute bottom-0 top-0 z-[25] w-px"
+              style={{
+                left: `calc(${NAME_COL}px + (100% - ${NAME_COL}px) * ${Math.min(1, Math.max(0, snapGuide / duration))})`,
+                background: 'rgba(255,255,255,0.55)',
+              }}
+              data-testid="timeline-snap-guide"
+            />
+          )}
+
           {/* Playhead */}
           <div
             className="pointer-events-none absolute bottom-0 top-0 z-30"
@@ -375,6 +578,16 @@ function TimelineBody({ controller }: TimelinePanelProps) {
           </div>
         </div>
       </div>
+
+      {readout && (
+        <div
+          className="pointer-events-none fixed z-50 -translate-x-1/2 rounded-md border border-white/15 bg-[#0d1117]/90 px-2 py-1 font-mono text-[10px] text-slate-100 shadow-lg backdrop-blur"
+          style={{ left: readout.x, top: Math.max(8, readout.y - 34) }}
+          data-testid="timeline-clip-readout"
+        >
+          {readout.text}
+        </div>
+      )}
     </div>
   );
 }

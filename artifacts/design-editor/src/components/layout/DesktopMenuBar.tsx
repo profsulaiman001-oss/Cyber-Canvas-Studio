@@ -46,6 +46,9 @@ interface DesktopMenuBarProps {
   onExportSpx: () => void;
   /** Electron only: offline QR handoff. Hidden when omitted. */
   onSendToPhone?: () => void;
+  onReceiveFromPhone?: () => void;
+  /** Android tablets in the desktop layout. */
+  onSendToPc?: () => void;
   /** Android tablets in the desktop layout. Hidden when omitted. */
   onReceiveFromPc?: () => void;
   onQuickExport: () => void;
@@ -180,6 +183,8 @@ export default function DesktopMenuBar({
   onImportSpx,
   onExportSpx,
   onSendToPhone,
+  onReceiveFromPhone,
+  onSendToPc,
   onReceiveFromPc,
   onQuickExport,
   onExportSelection,
@@ -252,6 +257,8 @@ export default function DesktopMenuBar({
             <Entry label="Import Project..." onSelect={onImportSpx} />
             <Entry label="Export Project" onSelect={onExportSpx} />
             {onSendToPhone && <Entry label="Send to Phone (QR)" onSelect={onSendToPhone} />}
+            {onReceiveFromPhone && <Entry label="Receive from Phone (QR)" onSelect={onReceiveFromPhone} />}
+            {onSendToPc && <Entry label="Send to PC" onSelect={onSendToPc} />}
             {onReceiveFromPc && <Entry label="Receive from PC" onSelect={onReceiveFromPc} />}
             <MenubarSeparator />
             <Entry label="Import Images…" onSelect={onImportImages} />

@@ -1,3 +1,4 @@
+import { createDeck } from '@/lib/deckRender';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AlertTriangle, Loader2 } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -208,12 +209,31 @@ export default function ExportDialog({ controller }: ExportDialogProps) {
     : meta.raster && (exportW > MAX_SIDE_PX || exportH > MAX_SIDE_PX || exportW * exportH > MAX_AREA_PX);
 
   // Effective playback length of the open page (an In animation can extend it past the page duration).
-  const animTiming = useMemo(
+  const deckPageRef = useRef<((done: number) => string) | null>(null);
+  const [allPages, setAllPages] = useState(false);
+  const deckScope = isAnimFormat && allPages && pageCount > 1;
+  const [deckSeconds, setDeckSeconds] = useState<number | null>(null);
+  useEffect(() => {
+    if (!isOpen || !deckScope) return;
+    let live = true;
+    setDeckSeconds(null);
+    void pageApi.getPagesForExport()
+      .then((pages) => createDeck(pages, state.canvasSize, 1))
+      .then((deck) => { if (live) setDeckSeconds(deck.duration); deck.dispose(); })
+      .catch(() => undefined);
+    return () => { live = false; };
+    // The dialog is modal, so pages cannot change while it is open.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, deckScope]);
+  const pageTiming = useMemo(
     () => (isOpen && isAnimFormat ? getAnimationTiming(controller.getCanvas(), animation.pageDuration, fps) : null),
     // The dialog is modal, so the layers cannot change while it is open.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [isOpen, isAnimFormat, animation.pageDuration, fps],
   );
+  const animTiming = deckScope
+    ? (deckSeconds === null ? null : { hasAnimation: true, duration: deckSeconds, extended: false, frames: Math.max(2, Math.round(deckSeconds * fps)) })
+    : pageTiming;
   const noAnimation = isAnimFormat && animTiming !== null && !animTiming.hasAnimation;
   const videoBlocked = effectiveFormat === 'video' && !videoSupport.supported;
   const audioAvailable = effectiveFormat === 'video' && Boolean(audioTrack?.buffer);
@@ -294,7 +314,12 @@ export default function ExportDialog({ controller }: ExportDialogProps) {
         animAbort = new AbortController();
         abortRef.current = animAbort;
         setAnimProgress({ phase: 'render', done: 0, total: animTiming?.frames ?? 0 });
+        const deck = deckScope
+          ? await createDeck(await pageApi.getPagesForExport(), canvasSize, multiplier, animAbort.signal)
+          : undefined;
+        deckPageRef.current = deck ? (done) => `page ${deck.pageAt(done / fps) + 1} of ${pageCount} — ` : null;
         const result = await exportAnimation({
+          deck,
           kind: animKind,
           host: controller,
           designSize: canvasSize,
@@ -305,11 +330,11 @@ export default function ExportDialog({ controller }: ExportDialogProps) {
           includeAudio: muxAudio,
           signal: animAbort.signal,
           onProgress: setAnimProgress,
-        });
+        }).finally(() => deck?.dispose());
         // Rendering is finished: from here the file is only being saved, so Cancel no longer applies.
         abortRef.current = null;
         setAnimProgress(null);
-        const animName = `${safeName(state.projectName || 'untitled')}_animation.${result.ext}`;
+        const animName = `${safeName(state.projectName || 'untitled')}_${deck ? 'all_pages' : 'animation'}.${result.ext}`;
         const saved = await saveExportedBlob(result.blob, animName);
         outcome = saved.outcome;
         location = saved.location ?? animName;
@@ -505,6 +530,17 @@ export default function ExportDialog({ controller }: ExportDialogProps) {
               {isAnimFormat && (
                 <section aria-label="Animation" className="space-y-2.5" data-testid="section-animation-export">
                   <SectionLabel>Animation</SectionLabel>
+
+                  {pageCount > 1 && (
+                    <div className="grid grid-cols-2 gap-1 rounded-lg bg-white/[0.04] p-1" role="group" aria-label="Export scope">
+                      {[false, true].map((all) => (
+                        <button key={String(all)} type="button" disabled={isSaving} aria-pressed={allPages === all} onClick={() => setAllPages(all)}
+                          className="h-7 rounded-md text-xs" style={allPages === all ? { background: 'rgba(0,245,255,0.12)', color: ACCENT } : { color: MUTED }}>
+                          {all ? 'All Pages' : 'Current Page'}
+                        </button>
+                      ))}
+                    </div>
+                  )}
 
                   <div className="space-y-1">
                     <div className="flex items-center justify-between text-xs">
@@ -702,7 +738,7 @@ export default function ExportDialog({ controller }: ExportDialogProps) {
                     <span className="truncate" style={{ color: ACCENT }} data-testid="text-export-progress">
                       {animProgress.phase === 'finalize'
                         ? 'Finishing file…'
-                        : `Rendering frame ${Math.min(animProgress.done + 1, animProgress.total)} / ${animProgress.total}...`}
+                        : `Rendering ${deckPageRef.current?.(animProgress.done) ?? ''}frame ${Math.min(animProgress.done + 1, animProgress.total)} / ${animProgress.total}...`}
                     </span>
                     <span className="shrink-0 font-mono text-[11px]" style={{ color: MUTED }}>
                       {animProgress.total > 0 ? Math.round((animProgress.done / animProgress.total) * 100) : 0}%

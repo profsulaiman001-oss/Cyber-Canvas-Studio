@@ -1,3 +1,4 @@
+import { PageTransitionSection } from '@/components/pages/TransitionControls';
 import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, Clapperboard, Eraser, Pause, Play } from 'lucide-react';
 import type { FabricObject } from 'fabric';
@@ -599,6 +600,7 @@ export default function AnimationPanel({ controller }: AnimationPanelProps) {
       floatingClassName="absolute bottom-full left-1/2 z-[9999] mb-2 w-[min(720px,calc(100vw-20px))] -translate-x-1/2"
       data-testid="animation-panel"
     >
+      <PageTransitionSection />
       <div
         className={`overflow-hidden rounded-2xl transition-all duration-300 ${
           expanded ? 'max-h-[min(72vh,650px)] overflow-y-auto opacity-100' : 'pointer-events-none max-h-0 opacity-0'

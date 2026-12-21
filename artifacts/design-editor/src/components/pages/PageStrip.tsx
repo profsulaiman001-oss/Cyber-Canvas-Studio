@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, Copy, Plus, Trash2 } from 'lucide-react';
 import { useEditor } from '@/store/editorStore';
 import { WORKSPACE_RESET_EVENT } from '@/lib/workspaceReset';
 import { usePageManagerApi } from '@/components/pages/PageManagerContext';
 import PageThumb from '@/components/pages/PageThumb';
+import { PlayAllButton, TransitionBadge } from '@/components/pages/TransitionControls';
 import PagePlayback from '@/components/pages/PagePlayback';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
@@ -75,6 +76,7 @@ export default function PageStrip() {
           <span className="font-mono text-[10px] normal-case text-slate-400">{active + 1} / {pages.length}</span>
         </button>
         <PagePlayback />
+        <PlayAllButton />
         <div className="ml-auto flex items-center gap-1">
           <ActionButton label="Add Blank Page" onClick={() => void api.addBlank()} disabled={busy || pages.length >= api.maxPages}>
             <Plus size={14} />
@@ -104,8 +106,8 @@ export default function PageStrip() {
           {pages.map((page, index) => {
             const isActive = index === active;
             return (
+              <Fragment key={page.id}>
               <div
-                key={page.id}
                 ref={isActive ? activeRef : undefined}
                 role="tab"
                 aria-selected={isActive}
@@ -143,6 +145,8 @@ export default function PageStrip() {
                   </span>
                 )}
               </div>
+              {index < pages.length - 1 && <TransitionBadge index={index} />}
+              </Fragment>
             );
           })}
           <button

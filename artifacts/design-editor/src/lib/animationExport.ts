@@ -73,6 +73,8 @@ export interface AnimationExportOptions {
   /** Video only: mix the project's audio track into the file (ignored when it is muted or missing). */
   includeAudio?: boolean;
   signal: AbortSignal;
+  /** All Pages export: frames come from this offscreen deck instead of the live canvas. */
+  deck?: { duration: number; frame: (t: number) => HTMLCanvasElement };
   onProgress: (progress: AnimationExportProgress) => void;
 }
 
@@ -300,6 +302,16 @@ const BATCH_BUDGET_MS = 30;
 
 /* ── Public entry ───────────────────────────────────────────────────── */
 export async function exportAnimation(options: AnimationExportOptions): Promise<AnimationExportResult> {
+  const { deck } = options;
+  if (deck) {
+    const size = getOutputSize(options.designSize, options.scale, options.kind);
+    if (isOutputTooLarge(size)) throw new Error('This size is too large for animated export. Lower the resolution.');
+    const timing = { hasAnimation: true, duration: deck.duration, extended: false, frames: frameCount(deck.duration, options.fps) };
+    // The deck never touches the live canvas, so no export session is needed.
+    const host = { ...options.host, runExportSession: <T,>(_t: boolean, render: (c: Canvas) => T) => render(options.host.getCanvas()!) };
+    const run = { ...options, host };
+    return options.kind === 'gif' ? exportGif(run, timing, size) : exportVideo(run, timing, size);
+  }
   const canvas = options.host.getCanvas();
   if (!canvas) throw new Error('The canvas is not ready');
   throwIfAborted(options.signal);
@@ -351,7 +363,7 @@ async function exportGif(
         const started = performance.now();
         do {
           throwIfAborted(signal);
-          const frame = renderFrameElement(canvas, renderer, next / fps);
+          const frame = (options.deck ? options.deck.frame(next / fps) : renderFrameElement(canvas, renderer, next / fps));
           paintFlat(flat.ctx, frame, outSize.width, outSize.height);
           releaseCanvas(frame);
 
@@ -476,7 +488,7 @@ async function exportVideo(
     let lastDrawn = -1;
     const drawFrame = (index: number): boolean => {
       const ran = host.runExportSession(false, (canvas) => {
-        const frame = renderFrameElement(canvas, makeRenderer(options, canvas), index / fps);
+        const frame = (options.deck ? options.deck.frame(index / fps) : renderFrameElement(canvas, makeRenderer(options, canvas), index / fps));
         paintFlat(flat.ctx, frame, outSize.width, outSize.height);
         releaseCanvas(frame);
         return true;

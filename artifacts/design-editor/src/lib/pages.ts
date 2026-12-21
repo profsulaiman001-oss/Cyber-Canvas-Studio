@@ -9,6 +9,7 @@
  * single-page design is byte-for-byte what it always was (no `spxPages`).
  */
 import type { CanvasBgConfig } from '@/store/editorStore';
+import { normalizeTransition, type PageTransition } from '@/lib/transitions';
 import { DEFAULT_PAGE_DURATION, normalizePageDuration } from '@/lib/animation';
 
 export const PAGES_KEY = 'spxPages';
@@ -27,6 +28,7 @@ export interface DesignPage {
   thumbnailUrl?: string;
   /** Playback length in seconds (optional; 3.0s when absent). */
   duration?: number;
+  transition?: PageTransition;
 }
 
 /** Page entry inside a project's canvas JSON. The active page's data is the JSON itself. */
@@ -38,6 +40,7 @@ export interface StoredPage {
   canvasData: Json | null;
   /** Playback length in seconds (optional; 3.0s when absent). */
   duration?: number;
+  transition?: PageTransition;
 }
 
 export interface StoredPages {
@@ -89,6 +92,7 @@ export function readStoredPages(json: unknown): StoredPages | null {
       thumbnailUrl: typeof entry.thumbnailUrl === 'string' && entry.thumbnailUrl ? entry.thumbnailUrl : undefined,
       canvasData: isRecord(entry.canvasData) ? entry.canvasData : null,
       duration: typeof entry.duration === 'number' ? normalizePageDuration(entry.duration) : undefined,
+      transition: normalizeTransition(entry.transition),
     });
   });
   if (pages.length === 0) return null;

@@ -27,6 +27,7 @@ import java.net.Socket;
 import java.net.SocketException;
 import java.net.SocketTimeoutException;
 import java.net.URLDecoder;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
@@ -102,6 +103,55 @@ public class IncomingFilePlugin extends Plugin {
             return;
         }
         worker.execute(() -> fetch(call, host, port, token));
+    }
+
+    /** "Send to PC": stream a .spx from the app cache to Spiexel desktop. */
+    @PluginMethod
+    public void upload(PluginCall call) {
+        String host = call.getString("host", "");
+        int port = call.getInt("port", 0);
+        String token = call.getString("token", "");
+        String name = call.getString("name", "phone-project.spx");
+        String path = Uri.parse(call.getString("uri", "")).getPath();
+        if (host == null || !host.matches("(10|192\\.168|169\\.254|172\\.(1[6-9]|2\\d|3[01]))(\\.\\d{1,3}){2,3}")
+                || port < 1 || port > 65535 || token == null || !token.matches("[A-Za-z0-9_\\-]{4,64}") || path == null) {
+            call.reject("That is not a local Spiexel address.");
+            return;
+        }
+        worker.execute(() -> push(call, host, port, token, name, path));
+    }
+
+    private void push(PluginCall call, String host, int port, String token, String name, String path) {
+        try (Socket socket = new Socket()) {
+            File file = new File(path).getCanonicalFile();
+            // Only files the app itself staged in its cache may leave the device.
+            if (!file.getPath().startsWith(getContext().getCacheDir().getCanonicalPath() + File.separator)) {
+                throw new IOException("That file could not be read.");
+            }
+            socket.connect(new InetSocketAddress(host, port), 8000);
+            socket.setSoTimeout(30000);
+            String head = "POST /upload.spx?token=" + token + " HTTP/1.0\r\nHost: " + host
+                    + "\r\nContent-Type: application/octet-stream\r\nContent-Length: " + file.length()
+                    + "\r\nX-Spiexel-Name: " + URLEncoder.encode(name, "UTF-8").replace("+", "%20")
+                    + "\r\nConnection: close\r\n\r\n";
+            OutputStream out = socket.getOutputStream();
+            out.write(head.getBytes(StandardCharsets.US_ASCII));
+            try (InputStream in = new FileInputStream(file)) {
+                byte[] buffer = new byte[64 * 1024];
+                int read;
+                while ((read = in.read(buffer)) != -1) out.write(buffer, 0, read);
+            }
+            out.flush();
+            String status = readLine(new BufferedInputStream(socket.getInputStream()));
+            if (status.contains(" 403")) throw new IOException("That code is no longer valid. Start receiving again on the PC.");
+            if (!status.contains(" 200")) throw new IOException("The PC did not accept the project.");
+            call.resolve();
+        } catch (Exception | OutOfMemoryError error) {
+            boolean network = error instanceof SocketException || error instanceof SocketTimeoutException;
+            String message = error instanceof IOException && !network ? error.getMessage() : null;
+            call.reject(message != null ? message
+                    : "Couldn’t reach the PC. Check that both devices are on the same Wi-Fi or hotspot and the PC is still waiting.");
+        }
     }
 
     private void fetch(PluginCall call, String host, int port, String token) {

@@ -64,6 +64,7 @@ import { PageManagerContext } from '@/components/pages/PageManagerContext';
 import PageStrip from '@/components/pages/PageStrip';
 import TimelinePanel from '@/components/animation/TimelinePanel';
 import AnimationPanel from '@/components/editor/AnimationPanel';
+import AnimationErrorBoundary from '@/components/animation/AnimationErrorBoundary';
 import { AnimationContext } from '@/components/animation/AnimationContext';
 import { useAnimationPlayer } from '@/hooks/useAnimationPlayer';
 import MobilePageBar from '@/components/pages/MobilePageBar';
@@ -1611,7 +1612,9 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
     <>
           <ShadowsPanel controller={controller} />
           <ThreeDPanel controller={controller} />
-          <AnimationPanel controller={controller} />
+          <AnimationErrorBoundary scope="Animation Studio" variant="tray" visible={state.activePanel === 'animate'}>
+            <AnimationPanel controller={controller} />
+          </AnimationErrorBoundary>
           <TypographyPanel controller={controller} />
           <AdjustPanel controller={controller} />
           <FiltersPanel controller={controller} />

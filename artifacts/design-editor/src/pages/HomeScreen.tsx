@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { App as CapacitorApp } from '@capacitor/app';
-import { Clock, House, LayoutTemplate, Settings as SettingsIcon, type LucideIcon } from 'lucide-react';
+import { Clock, House, LayoutTemplate, QrCode, Settings as SettingsIcon, type LucideIcon } from 'lucide-react';
 import { CsLogoMark } from '@/components/CyberStudioLogo';
 import CreateTab from '@/components/home/CreateTab';
 import TemplatesTab from '@/components/home/TemplatesTab';
@@ -14,6 +14,7 @@ import { useToast } from '@/hooks/use-toast';
 import { useAppSettings } from '@/lib/appSettings';
 import { createBlankProject, createProjectFromTemplate } from '@/lib/projectLaunch';
 import type { StarterTemplate } from '@/data/templates';
+import { canReceiveFromPc, closeReceiveFromPc, openReceiveFromPc } from '@/lib/handoff';
 
 export type { HomeTab };
 
@@ -111,6 +112,7 @@ export default function HomeScreen({ tab, onTabChange, onOpenProject }: HomeScre
     let disposed = false;
     let handle: { remove: () => Promise<void> } | null = null;
     CapacitorApp.addListener('backButton', () => {
+      if (closeReceiveFromPc()) return;
       const { tab: current, onTabChange: change } = backRef.current;
       if (current !== 'home') change('home');
       else void CapacitorApp.exitApp();
@@ -206,6 +208,17 @@ export default function HomeScreen({ tab, onTabChange, onOpenProject }: HomeScre
               );
             })}
           </div>
+          {canReceiveFromPc() && (
+            <button
+          type="button"
+          onClick={openReceiveFromPc}
+          className="mt-auto flex h-9 items-center justify-center gap-1.5 rounded-full px-3 text-xs font-medium active:bg-white/10"
+          style={{ color: HOME_COLORS.accent, boxShadow: 'inset 0 0 0 1px rgba(0,245,255,0.3)' }}
+          data-testid="home-receive-from-pc"
+        >
+          <QrCode size={15} /> Receive from PC
+        </button>
+          )}
         </nav>
 
         <main
@@ -238,6 +251,17 @@ export default function HomeScreen({ tab, onTabChange, onOpenProject }: HomeScre
       >
         <CsLogoMark size={26} />
         <h1 className="text-base font-semibold tracking-tight" style={{ color: HOME_COLORS.text }}>{tab === 'home' ? 'Spiexel' : active.title}</h1>
+        {canReceiveFromPc() && (
+          <button
+          type="button"
+          onClick={openReceiveFromPc}
+          className="ml-auto flex h-9 items-center justify-center gap-1.5 rounded-full px-3 text-xs font-medium active:bg-white/10"
+          style={{ color: HOME_COLORS.accent, boxShadow: 'inset 0 0 0 1px rgba(0,245,255,0.3)' }}
+          data-testid="home-receive-from-pc"
+        >
+          <QrCode size={15} /> Receive from PC
+        </button>
+        )}
       </header>
 
       <main

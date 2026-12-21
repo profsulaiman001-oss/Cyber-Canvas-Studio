@@ -59,6 +59,8 @@ import { useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts';
 import { useIsDesktop } from '@/hooks/useIsDesktop';
 import { useDocumentTabs } from '@/hooks/useDocumentTabs';
 import { useSpxProject } from '@/hooks/useSpxProject';
+import SendToPhoneDialog from '@/components/handoff/SendToPhoneDialog';
+import { canReceiveFromPc, closeReceiveFromPc, openReceiveFromPc } from '@/lib/handoff';
 import { usePageManager } from '@/hooks/usePageManager';
 import { PageManagerContext } from '@/components/pages/PageManagerContext';
 import PageStrip from '@/components/pages/PageStrip';
@@ -640,7 +642,7 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
 
   /* ── Portable .spx projects ── */
   const importSpxRef = useRef<HTMLInputElement>(null);
-  const { exportSpx, exportStoredSpx, importSpx, openPreparedDesign, reportImportError } = useSpxProject({
+  const { serializeCanvas, exportSpx, exportStoredSpx, importSpx, openPreparedDesign, reportImportError } = useSpxProject({
     controller,
     isDesktop,
     currentProjectIdRef,
@@ -662,6 +664,8 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
     },
     openInTab: documentTabs.openDocument,
   });
+
+  const [sendToPhoneOpen, setSendToPhoneOpen] = useState(false);
 
   const handleImportSpx = useCallback(() => {
     // Electron: native dialog starting in Documents/Spiexel. Elsewhere: <input type="file">.
@@ -734,6 +738,7 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
     let disposed = false;
     let handle: { remove: () => Promise<void> } | null = null;
     CapacitorApp.addListener('backButton', () => {
+      if (closeReceiveFromPc()) return;
       const current = backStateRef.current;
       if (current.exitDialogOpen || current.cropOpen) return;
       if (current.shortcutsOpen) { setShortcutsOpen(false); return; }
@@ -1842,6 +1847,8 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
             onImportImages={handleImportImages}
             onImportSpx={handleImportSpx}
             onExportSpx={() => { void exportSpx(); }}
+            onSendToPhone={window.spiexelDesktop?.startHandoff ? () => setSendToPhoneOpen(true) : undefined}
+            onReceiveFromPc={canReceiveFromPc() ? openReceiveFromPc : undefined}
             onQuickExport={handleQuickExport}
             onExportSelection={exportSelection}
             onCropImage={handleCropImage}
@@ -2074,6 +2081,7 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
         <VectorsPanel controller={controller} onPenStart={handleVectorsPenStart} onEditVector={handleEditVector} />
       </DockContext.Provider>
       <ExportDialog controller={controller} />
+      {sendToPhoneOpen && <SendToPhoneDialog serialize={serializeCanvas} onClose={() => setSendToPhoneOpen(false)} />}
       <CanvasSizeDialog controller={controller} />
       <ProjectManager
         controller={controller}

@@ -15,12 +15,19 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
+import java.io.BufferedInputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.net.SocketException;
+import java.net.SocketTimeoutException;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -76,6 +83,95 @@ public class IncomingFilePlugin extends Plugin {
         JSObject result = new JSObject();
         result.put("files", files);
         call.resolve(result);
+    }
+
+    /**
+     * "Receive from PC": fetch a .spx from Spiexel desktop on the local network
+     * and queue it like any "Open with" file. A raw socket is used so the app
+     * does not have to enable cleartext HTTP, and only private addresses are
+     * accepted, so this can never reach the internet.
+     */
+    @PluginMethod
+    public void download(PluginCall call) {
+        String host = call.getString("host", "");
+        int port = call.getInt("port", 0);
+        String token = call.getString("token", "");
+        if (host == null || !host.matches("(10|192\\.168|169\\.254|172\\.(1[6-9]|2\\d|3[01]))(\\.\\d{1,3}){2,3}")
+                || port < 1 || port > 65535 || token == null || !token.matches("[A-Za-z0-9_\\-]{4,64}")) {
+            call.reject("That is not a local Spiexel address.");
+            return;
+        }
+        worker.execute(() -> fetch(call, host, port, token));
+    }
+
+    private void fetch(PluginCall call, String host, int port, String token) {
+        String id = UUID.randomUUID().toString();
+        File dir = new File(getContext().getCacheDir(), CACHE_DIR);
+        File target = new File(dir, id + ".bin");
+        try (Socket socket = new Socket()) {
+            if (!dir.exists() && !dir.mkdirs()) throw new IOException("No space to receive the file.");
+            socket.connect(new InetSocketAddress(host, port), 8000);
+            socket.setSoTimeout(20000);
+            String request = "GET /handoff.spx?token=" + token + " HTTP/1.0\r\nHost: " + host
+                    + "\r\nConnection: close\r\n\r\n";
+            socket.getOutputStream().write(request.getBytes(StandardCharsets.US_ASCII));
+
+            InputStream in = new BufferedInputStream(socket.getInputStream());
+            String status = readLine(in);
+            if (status.contains(" 403")) throw new IOException("That code is no longer valid. Start sharing again on the PC.");
+            if (!status.contains(" 200")) throw new IOException("The PC did not send a project.");
+
+            long length = -1;
+            String name = "project.spx";
+            for (String line = readLine(in); !line.isEmpty(); line = readLine(in)) {
+                int colon = line.indexOf(':');
+                if (colon < 0) continue;
+                String key = line.substring(0, colon).trim().toLowerCase(Locale.ROOT);
+                String value = line.substring(colon + 1).trim();
+                if (key.equals("content-length")) length = Long.parseLong(value);
+                if (key.equals("x-spiexel-name")) name = URLDecoder.decode(value, "UTF-8");
+            }
+            if (length <= 0 || length > MAX_SPX_BYTES) throw new IOException("That project is too large to open.");
+
+            try (OutputStream out = new FileOutputStream(target)) {
+                byte[] buffer = new byte[64 * 1024];
+                long total = 0;
+                int read;
+                while (total < length && (read = in.read(buffer, 0, (int) Math.min(buffer.length, length - total))) != -1) {
+                    out.write(buffer, 0, read);
+                    total += read;
+                }
+                if (total != length) throw new IOException("The transfer was interrupted. Try again.");
+            }
+            if (!isZip(target)) throw new IOException("The PC did not send a Spiexel project.");
+
+            JSObject entry = new JSObject();
+            entry.put("id", id);
+            entry.put("kind", "spx");
+            entry.put("name", name);
+            entry.put("mimeType", "application/x-spiexel");
+            entry.put("path", target.getAbsolutePath());
+            synchronized (queue) {
+                queue.add(entry);
+            }
+            call.resolve();
+            notifyListeners("incoming", new JSObject(), true);
+        } catch (Exception | OutOfMemoryError error) {
+            target.delete();
+            boolean network = error instanceof SocketException || error instanceof SocketTimeoutException;
+            String message = error instanceof IOException && !network ? error.getMessage() : null;
+            call.reject(message != null ? message
+                    : "Couldn’t reach the PC. Check that both devices are on the same Wi-Fi or hotspot and sharing is still on.");
+        }
+    }
+
+    private String readLine(InputStream in) throws IOException {
+        StringBuilder line = new StringBuilder();
+        for (int c = in.read(); c != '\n'; c = in.read()) {
+            if (c == -1 || line.length() > 2048) throw new IOException("The PC sent an unreadable reply.");
+            if (c != '\r') line.append((char) c);
+        }
+        return line.toString();
     }
 
     /** Delete a cached copy once the web app has read it. */

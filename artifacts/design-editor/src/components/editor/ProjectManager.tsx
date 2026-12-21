@@ -61,6 +61,7 @@ interface ProjectManagerProps {
   /** Mobile only: .spx entries in the hamburger (≡) drawer. Hidden when omitted. */
   onImportSpx?: () => void;
   onExportSpx?: () => void;
+  onSendToPc?: () => void;
 }
 
 function formatDate(ts: number): string {
@@ -92,6 +93,7 @@ export default function ProjectManager({
   onRequestNavigation,
   onImportSpx,
   onExportSpx,
+  onSendToPc,
 }: ProjectManagerProps) {
   const { state, dispatch } = useEditor();
   const isOpen = state.activePanel === 'project';
@@ -394,6 +396,17 @@ export default function ProjectManager({
                 data-testid="button-receive-from-pc"
               >
                 <QrCode size={13} /> Receive from PC
+              </Button>
+            )}
+            {onSendToPc && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="w-full justify-start gap-2 h-9 text-xs border-cyan-400/30 text-[#00F5FF]"
+                onClick={onSendToPc}
+                data-testid="button-send-to-pc"
+              >
+                <QrCode size={13} /> Send to PC
               </Button>
             )}
           </div>

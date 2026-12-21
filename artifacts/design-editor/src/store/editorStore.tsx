@@ -74,6 +74,7 @@ export interface PageMeta {
   thumbnailUrl?: string;
   /** Playback length in seconds; the 3.0s default when absent. */
   duration?: number;
+  transition?: import('@/lib/transitions').PageTransition;
 }
 
 export interface EditorState {

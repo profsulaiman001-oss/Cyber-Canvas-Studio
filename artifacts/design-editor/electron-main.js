@@ -2,6 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { registerHandoffHandlers, stopHandoff } from './electron-handoff.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -169,7 +170,11 @@ function createWindow() {
   });
 
   mainWindow = win;
+  // A reload or a closed window has no modal left to stop the server with.
+  win.webContents.on('did-start-loading', stopHandoff);
+  win.webContents.on('render-process-gone', stopHandoff);
   win.on('closed', () => {
+    stopHandoff();
     if (mainWindow === win) mainWindow = null;
   });
 
@@ -205,12 +210,15 @@ if (!app.requestSingleInstanceLock()) {
     // Groups the taskbar button under the Spiexel icon on Windows.
     app.setAppUserModelId('com.spiexel.app');
     registerProjectHandlers();
+    registerHandoffHandlers();
     createWindow();
 
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();
     });
   });
+
+  app.on('before-quit', stopHandoff);
 
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit();

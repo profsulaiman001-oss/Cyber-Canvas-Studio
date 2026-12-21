@@ -7,6 +7,14 @@ contextBridge.exposeInMainWorld('spiexelDesktop', {
   openProject: () => ipcRenderer.invoke('spx:open'),
   /** Files the OS asked us to open; each is returned once. */
   takePendingFiles: () => ipcRenderer.invoke('spx:take-pending'),
+  /** Offline "Send to Phone": temporary local-network server for one project. */
+  startHandoff: (fileName, bytes) => ipcRenderer.invoke('handoff:start', fileName, bytes),
+  stopHandoff: () => ipcRenderer.invoke('handoff:stop'),
+  onHandoffStatus: (callback) => {
+    const listener = (_event, status) => callback(status);
+    ipcRenderer.on('handoff:status', listener);
+    return () => ipcRenderer.removeListener('handoff:status', listener);
+  },
   onPendingFiles: (callback) => {
     const listener = () => callback();
     ipcRenderer.on('spx:pending', listener);

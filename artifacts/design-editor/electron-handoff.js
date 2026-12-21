@@ -17,6 +17,8 @@ const ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
 const VIRTUAL_ADAPTER = /virtual|vmware|vbox|vethernet|hyper-v|docker|wsl|^br-|^veth|^tun|^tap|^utun|zerotier|tailscale|bluetooth/i;
 
 let session = null;
+/** Hands a project uploaded by the phone to the app's "open file" queue. */
+let deliver = () => {};
 
 const isPrivate = (ip) => /^(10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip);
 
@@ -54,16 +56,19 @@ function codeMatches(given, expected) {
 function serve(current, request, response) {
   const url = new URL(request.url ?? '/', 'http://handoff.local');
   const remote = (request.socket.remoteAddress ?? '').replace(/^::ffff:/, '');
-  if (request.method !== 'GET' || url.pathname !== '/handoff.spx' || !(isPrivate(remote) || remote === '127.0.0.1')) {
+  const upload = current.mode === 'receive';
+  if (request.method !== (upload ? 'POST' : 'GET') || url.pathname !== (upload ? '/upload.spx' : '/handoff.spx') || !(isPrivate(remote) || remote === '127.0.0.1')) {
     response.writeHead(404).end();
     return;
   }
   if (!codeMatches(url.searchParams.get('token') ?? '', current.token)) {
+    request.resume(); // drain, so the phone can read the reply
     response.writeHead(403).end();
     current.badCodes += 1;
     if (current.badCodes >= MAX_BAD_CODES && session === current) stop();
     return;
   }
+  if (upload) return receive(current, request, response);
   response.writeHead(200, {
     'Content-Type': 'application/octet-stream',
     'Content-Length': current.body.length,
@@ -78,6 +83,44 @@ function serve(current, request, response) {
   response.end(current.body);
 }
 
+/** One upload per session, held in memory and then handed to the app. */
+function receive(current, request, response) {
+  const length = Number(request.headers['content-length']);
+  if (current.busy || !(length > 0 && length <= MAX_BYTES)) {
+    request.resume();
+    response.writeHead(current.busy ? 409 : 413, { Connection: 'close' }).end();
+    return;
+  }
+  current.busy = true;
+  clearTimeout(current.timer); // don't expire in the middle of a transfer
+  current.notify('sending');
+  const chunks = [];
+  let total = 0;
+  request.on('data', (chunk) => { chunks.push(chunk); total += chunk.length; });
+  request.on('close', () => {
+    if (session !== current || request.complete) return;
+    current.busy = false; // dropped: wait for another try
+    current.timer = setTimeout(() => stop('expired'), current.expiresAt - Date.now());
+    current.notify('waiting');
+  });
+  request.on('end', () => {
+    if (session !== current) return;
+    const data = Buffer.concat(chunks);
+    if (total !== length || data.readUInt32LE(0) !== 0x04034b50) {
+      current.busy = false;
+      current.timer = setTimeout(() => stop('expired'), current.expiresAt - Date.now());
+      current.notify('waiting');
+      response.writeHead(400, { Connection: 'close' }).end();
+      return;
+    }
+    let fileName = 'phone-project.spx';
+    try { fileName = decodeURIComponent(request.headers['x-spiexel-name'] ?? '') || fileName; } catch { /* keep default */ }
+    deliver({ fileName: fileName.slice(0, 100), data });
+    response.on('close', () => { if (session === current) stop('sent'); });
+    response.writeHead(200, { Connection: 'close', 'Content-Length': 0 }).end();
+  });
+}
+
 const listen = (server, port) =>
   new Promise((resolve, reject) => {
     const onError = (error) => reject(error);
@@ -88,8 +131,8 @@ const listen = (server, port) =>
     });
   });
 
-async function start(sender, fileName, bytes) {
-  if (!(bytes instanceof Uint8Array) || !bytes.length || bytes.length > MAX_BYTES) {
+async function start(sender, mode, fileName = '', bytes = new Uint8Array()) {
+  if (mode === 'send' && (!(bytes instanceof Uint8Array) || !bytes.length || bytes.length > MAX_BYTES)) {
     throw new Error('This project is too large or could not be read.');
   }
   stop();
@@ -98,6 +141,8 @@ async function start(sender, fileName, bytes) {
 
   const id = randomBytes(8).toString('hex');
   const current = {
+    mode,
+    expiresAt: Date.now() + TIMEOUT_MS,
     token: Array.from(randomBytes(8), (b) => ALPHABET[b % ALPHABET.length]).join(''),
     fileName: String(fileName).slice(0, 100),
     body: Buffer.from(bytes),
@@ -115,11 +160,13 @@ async function start(sender, fileName, bytes) {
   stop(); // a second start may have finished while this one was binding
   session = current;
   current.timer = setTimeout(() => stop('expired'), TIMEOUT_MS);
-  return { id, port, token: current.token, addresses, expiresAt: Date.now() + TIMEOUT_MS };
+  return { id, port, token: current.token, addresses, expiresAt: current.expiresAt };
 }
 
-export function registerHandoffHandlers() {
-  ipcMain.handle('handoff:start', (event, fileName, bytes) => start(event.sender, fileName, bytes));
+export function registerHandoffHandlers(onReceived) {
+  deliver = onReceived;
+  ipcMain.handle('handoff:start', (event, fileName, bytes) => start(event.sender, 'send', fileName, bytes));
+  ipcMain.handle('handoff:receive', (event) => start(event.sender, 'receive'));
   ipcMain.handle('handoff:stop', () => stop());
 }
 

@@ -71,6 +71,7 @@ function queueFiles(paths) {
 }
 
 async function readProjectFile(file) {
+  if (typeof file !== 'string') return file; // received from the phone, already in memory
   const fileName = path.basename(file);
   try {
     const stats = await fs.promises.stat(file);
@@ -210,7 +211,7 @@ if (!app.requestSingleInstanceLock()) {
     // Groups the taskbar button under the Spiexel icon on Windows.
     app.setAppUserModelId('com.spiexel.app');
     registerProjectHandlers();
-    registerHandoffHandlers();
+    registerHandoffHandlers((project) => queueFiles([project]));
     createWindow();
 
     app.on('activate', () => {

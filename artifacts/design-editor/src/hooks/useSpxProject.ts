@@ -42,28 +42,35 @@ export function useSpxProject(params: UseSpxProjectParams) {
     });
   }, [toast]);
 
-  const exportSpx = useCallback(async () => {
+  /** The live design (all pages, animation, audio, fonts) as .spx bytes. */
+  const serializeCanvas = useCallback(async () => {
     const { controller, resetTools } = paramsRef.current;
     const canvas = controller.getCanvas();
-    if (!canvas || busyRef.current) return;
+    if (!canvas) throw new Error('The canvas is not ready yet.');
+    resetTools();
+    // Commit in-progress text editing before serializing.
+    canvas.discardActiveObject();
+    canvas.requestRenderAll();
+    const { projectName, canvasSize, canvasBg } = stateRef.current;
+    const canvasData = controller.getJSON();
+    const bytes = await buildSpx({
+      name: projectName,
+      width: canvasSize.width,
+      height: canvasSize.height,
+      background: resolveCanvasBackground(canvasBg, canvasData),
+      canvasData,
+      previewDataUrl: controller.exportCanvas('png', 1, Math.min(1, 512 / Math.max(canvasSize.width, canvasSize.height))),
+      fonts: (await localforage.getItem<StoredFont[]>(FONTS_STORE_KEY)) || [],
+      author: getCreatorAuthor(),
+    });
+    return { bytes, name: projectName };
+  }, []);
+
+  const exportSpx = useCallback(async () => {
+    if (!paramsRef.current.controller.getCanvas() || busyRef.current) return;
     busyRef.current = true;
     try {
-      resetTools();
-      // Commit in-progress text editing before serializing.
-      canvas.discardActiveObject();
-      canvas.requestRenderAll();
-      const { projectName, canvasSize, canvasBg } = stateRef.current;
-      const canvasData = controller.getJSON();
-      const bytes = await buildSpx({
-        name: projectName,
-        width: canvasSize.width,
-        height: canvasSize.height,
-        background: resolveCanvasBackground(canvasBg, canvasData),
-        canvasData,
-        previewDataUrl: controller.exportCanvas('png', 1, Math.min(1, 512 / Math.max(canvasSize.width, canvasSize.height))),
-        fonts: (await localforage.getItem<StoredFont[]>(FONTS_STORE_KEY)) || [],
-        author: getCreatorAuthor(),
-      });
+      const { bytes, name: projectName } = await serializeCanvas();
       const result = await saveSpxFile(bytes, sanitizeSpxName(projectName));
       if (result.canceled) return; // Save dialog dismissed: no toast
       const share = result.share;
@@ -83,7 +90,7 @@ export function useSpxProject(params: UseSpxProjectParams) {
     } finally {
       busyRef.current = false;
     }
-  }, [fail, toast]);
+  }, [fail, serializeCanvas, toast]);
 
   /**
    * Export a STORED project (one that is not the live canvas) as .spx, using the
@@ -205,5 +212,5 @@ export function useSpxProject(params: UseSpxProjectParams) {
     }
   }, [fail, openPreparedDesign, toast]);
 
-  return { exportSpx, exportStoredSpx, importSpx, openPreparedDesign, reportImportError: (error: unknown) => fail('Import failed', error) };
+  return { serializeCanvas, exportSpx, exportStoredSpx, importSpx, openPreparedDesign, reportImportError: (error: unknown) => fail('Import failed', error) };
 }

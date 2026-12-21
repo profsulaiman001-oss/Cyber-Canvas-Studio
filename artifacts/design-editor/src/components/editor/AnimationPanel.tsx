@@ -19,6 +19,7 @@ import { useDock } from '@/components/layout/DockContext';
 import DockableTray from '@/components/layout/DockableTray';
 import { useAnimation } from '@/components/animation/AnimationContext';
 import MobileTimelineTab from '@/components/animation/MobileTimelineTab';
+import AnimationErrorBoundary from '@/components/animation/AnimationErrorBoundary';
 import { isAnimatableLayer } from '@/lib/animationPlayer';
 import {
   ANIM_DELAY_MAX,
@@ -399,7 +400,11 @@ export default function AnimationPanel({ controller }: AnimationPanelProps) {
         </div>
       )}
 
-      {showTimeline && <MobileTimelineTab controller={controller} />}
+      {showTimeline && (
+        <AnimationErrorBoundary scope="Timeline" onBack={() => setMode('presets')}>
+          <MobileTimelineTab controller={controller} />
+        </AnimationErrorBoundary>
+      )}
 
       {!showTimeline && (
       <>

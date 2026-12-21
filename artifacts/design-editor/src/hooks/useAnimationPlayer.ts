@@ -65,7 +65,11 @@ export function useAnimationPlayer({
   // The timeline is on screen when the desktop panel is open or the mobile tab holds a lease.
   const leasesRef = useRef(0);
   const refreshActive = useCallback((panelOpen: boolean) => {
-    player.setTimelineActive(panelOpen || leasesRef.current > 0);
+    try {
+      player.setTimelineActive(panelOpen || leasesRef.current > 0);
+    } catch (error) {
+      console.warn('[animation] could not update timeline state', error);
+    }
   }, [player]);
   const timelineOpenRef = useRef(false);
   timelineOpenRef.current = timelineOpen;

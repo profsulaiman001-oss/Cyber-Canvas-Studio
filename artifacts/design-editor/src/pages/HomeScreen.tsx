@@ -14,7 +14,7 @@ import { useToast } from '@/hooks/use-toast';
 import { useAppSettings } from '@/lib/appSettings';
 import { createBlankProject, createProjectFromTemplate } from '@/lib/projectLaunch';
 import type { StarterTemplate } from '@/data/templates';
-import { canReceiveFromPc, closeReceiveFromPc, openReceiveFromPc } from '@/lib/handoff';
+import { canReceiveFromPc, closeHandoffSheet, openReceiveFromPc } from '@/lib/handoff';
 
 export type { HomeTab };
 
@@ -112,7 +112,7 @@ export default function HomeScreen({ tab, onTabChange, onOpenProject }: HomeScre
     let disposed = false;
     let handle: { remove: () => Promise<void> } | null = null;
     CapacitorApp.addListener('backButton', () => {
-      if (closeReceiveFromPc()) return;
+      if (closeHandoffSheet()) return;
       const { tab: current, onTabChange: change } = backRef.current;
       if (current !== 'home') change('home');
       else void CapacitorApp.exitApp();

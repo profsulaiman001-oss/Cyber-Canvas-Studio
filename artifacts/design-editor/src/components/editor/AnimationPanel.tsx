@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, Clapperboard, Pause, Play } from 'lucide-react';
 import type { FabricObject } from 'fabric';
 import { Slider } from '@/components/ui/slider';
@@ -33,12 +33,19 @@ import {
   PRESETS_BY_SECTION,
   SECTION_LABELS,
   STAGGER_STEP,
-  defaultEasingFor,
+  TEXT_IN_PRESETS,
+  TEXT_UNITS,
+  applyPatch,
   defaultSection,
+  isTextLayer,
+  isTextPreset,
   presetLabel,
+  presetPatch,
   readLayerAnimation,
+  textUnitsFor,
   writeLayerAnimation,
   type AnimationEasing,
+  type SectionPatch,
   type AnimationSection,
   type InAnimation,
   type LayerAnimation,
@@ -52,14 +59,6 @@ interface AnimationPanelProps {
 }
 
 type SectionData = InAnimation | LoopAnimation | OutAnimation;
-interface SectionPatch {
-  preset?: string;
-  duration?: number;
-  delay?: number;
-  easing?: AnimationEasing;
-  intensity?: number;
-}
-
 const SECTIONS: AnimationSection[] = ['in', 'loop', 'out'];
 const ACCENT = '#00F5FF';
 
@@ -99,18 +98,27 @@ function SliderRow({
 }
 
 function Pill({
-  active, disabled, onClick, children, testId,
+  active, disabled, onClick, children, testId, onPreviewStart, onPreviewEnd,
 }: {
   active: boolean;
   disabled?: boolean;
   onClick: () => void;
   children: string;
   testId?: string;
+  /** Hover (mouse) or tap (touch / pen) on a preset: play a quick look at it. */
+  onPreviewStart?: () => void;
+  onPreviewEnd?: () => void;
 }) {
   return (
     <button
       type="button"
-      onClick={onClick}
+      onPointerEnter={(e) => { if (e.pointerType === 'mouse' && !disabled) onPreviewStart?.(); }}
+      onPointerLeave={(e) => { if (e.pointerType === 'mouse') onPreviewEnd?.(); }}
+      onClick={() => {
+        onClick();
+        // A tap (or a click) also replays the effect with the settings it just got.
+        if (!disabled) onPreviewStart?.();
+      }}
       disabled={disabled}
       aria-pressed={active}
       data-testid={testId}
@@ -171,6 +179,14 @@ export default function AnimationPanel({ controller }: AnimationPanelProps) {
     triggerSelector: '[data-testid="toolbar-animate"]',
   });
 
+  // A preset preview never outlives the panel.
+  const stopPreviewRef = useRef(animation.stopPresetPreview);
+  stopPreviewRef.current = animation.stopPresetPreview;
+  useEffect(() => () => stopPreviewRef.current(), []);
+  useEffect(() => {
+    if (state.activePanel !== 'animate') stopPreviewRef.current();
+  }, [state.activePanel]);
+
   if (state.activePanel !== 'animate') return null;
 
   const canvas = controller.getCanvas();
@@ -182,6 +198,11 @@ export default function AnimationPanel({ controller }: AnimationPanelProps) {
   const delayValue = 'delay' in cfg ? cfg.delay : 0;
   const easingValue: AnimationEasing = 'easing' in cfg ? cfg.easing : 'easeOut';
   const inactive = !hasTargets || cfg.preset === 'none';
+  // The Text preset group is offered when every selected layer is a text layer.
+  const textSelected = hasTargets && targets.every(isTextLayer);
+  const unitChoices = tab === 'in' ? textUnitsFor(cfg.preset) : null;
+  const currentUnit = 'by' in cfg ? cfg.by : undefined;
+  const cursorOn = tab === 'in' && cfg.preset === 'typewriter' && !('cursor' in cfg && cfg.cursor === false);
 
   const commit = () => {
     canvas?.requestRenderAll();
@@ -194,7 +215,7 @@ export default function AnimationPanel({ controller }: AnimationPanelProps) {
     for (const obj of targets) {
       const existing = readLayerAnimation(obj);
       const base = existing[section] ?? defaultSection(section);
-      writeLayerAnimation(obj, { ...existing, [section]: { ...base, ...patch } } as LayerAnimation);
+      writeLayerAnimation(obj, { ...existing, [section]: applyPatch(base, patch) } as LayerAnimation);
     }
     commit();
   };
@@ -202,16 +223,16 @@ export default function AnimationPanel({ controller }: AnimationPanelProps) {
   const choosePreset = (section: AnimationSection, preset: string) => {
     if (!hasTargets) return;
     setTab(section);
-    const previous = layerAnimation[section]?.preset;
-    const patch: SectionPatch = { preset };
-    if (section !== 'loop') {
-      const current = layerAnimation[section];
-      const easing = current && 'easing' in current ? current.easing : 'easeOut';
-      if (preset === 'pop') patch.easing = defaultEasingFor('pop');
-      else if (previous === 'pop' && easing === 'spring') patch.easing = defaultEasingFor(preset);
-    }
-    update(patch, section);
+    update(presetPatch(section, layerAnimation[section], preset), section);
   };
+
+  /** Hover / tap mini-preview: plays what picking `preset` would give, without storing anything. */
+  const previewPreset = (section: AnimationSection, preset: string) => {
+    if (!hasTargets || preset === 'none') return;
+    const current = layerAnimation[section] ?? defaultSection(section);
+    animation.previewPreset(section, applyPatch(current, presetPatch(section, layerAnimation[section], preset)));
+  };
+  const endPreview = () => animation.stopPresetPreview();
 
   const resetSection = () => {
     if (!hasTargets) return;
@@ -226,6 +247,8 @@ export default function AnimationPanel({ controller }: AnimationPanelProps) {
     if (!hasTargets || !canvas) return;
     const layers = canvas.getObjects().filter(isAnimatableLayer);
     layers.forEach((obj, index) => {
+      // Text presets are only valid on text layers.
+      if (isTextPreset(cfg.preset) && !isTextLayer(obj)) return;
       const existing = readLayerAnimation(obj);
       let next: SectionData | undefined = cfg.preset === 'none' ? undefined : { ...cfg };
       if (next && stagger && 'delay' in next) {
@@ -299,19 +322,71 @@ export default function AnimationPanel({ controller }: AnimationPanelProps) {
         ))}
       </div>
 
-      <div className="grid grid-cols-3 gap-1.5">
+      <div className="grid grid-cols-3 gap-1.5" onPointerLeave={endPreview}>
         {PRESETS_BY_SECTION[tab].map((preset) => (
           <Pill
             key={preset.id}
             active={hasTargets && cfg.preset === preset.id}
             disabled={!hasTargets}
             onClick={() => choosePreset(tab, preset.id)}
+            onPreviewStart={() => previewPreset(tab, preset.id)}
+            onPreviewEnd={endPreview}
             testId={`animation-preset-${preset.id}`}
           >
             {preset.label}
           </Pill>
         ))}
       </div>
+
+      {tab === 'in' && textSelected && (
+        <div className="space-y-1.5" data-testid="animation-text-group">
+          <Label className="text-[11px] text-muted-foreground">Text</Label>
+          <div className="grid grid-cols-3 gap-1.5" onPointerLeave={endPreview}>
+            {TEXT_IN_PRESETS.map((preset) => (
+              <Pill
+                key={preset.id}
+                active={cfg.preset === preset.id}
+                onClick={() => choosePreset('in', preset.id)}
+                onPreviewStart={() => previewPreset('in', preset.id)}
+                onPreviewEnd={endPreview}
+                testId={`animation-preset-${preset.id}`}
+              >
+                {preset.label}
+              </Pill>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {unitChoices && (
+        <div className="space-y-1.5" data-testid="animation-by">
+          <Label className="text-[11px] text-muted-foreground">By</Label>
+          <div className="grid grid-cols-3 gap-1.5">
+            {TEXT_UNITS.filter((unit) => unitChoices.includes(unit.id)).map((unit) => (
+              <Pill
+                key={unit.id}
+                active={(currentUnit ?? presetPatch('in', undefined, cfg.preset).by) === unit.id}
+                onClick={() => update({ by: unit.id })}
+                testId={`animation-by-${unit.id}`}
+              >
+                {unit.label}
+              </Pill>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {tab === 'in' && cfg.preset === 'typewriter' && (
+        <div className="flex items-center justify-between rounded-lg border border-white/10 bg-white/[0.03] px-3 py-1.5">
+          <Label className="text-[11px] text-muted-foreground">Blinking cursor</Label>
+          <Switch
+            checked={cursorOn}
+            onCheckedChange={(checked) => update({ cursor: checked })}
+            aria-label="Typewriter cursor"
+            data-testid="animation-cursor"
+          />
+        </div>
+      )}
 
       <div className="space-y-3">
         <SliderRow
@@ -463,6 +538,21 @@ export default function AnimationPanel({ controller }: AnimationPanelProps) {
                         {preset.label}
                       </DropdownMenuRadioItem>
                     ))}
+                    {section === 'in' && textSelected && (
+                      <>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuLabel className="text-[10px] uppercase tracking-wider text-cyan-300">Text</DropdownMenuLabel>
+                        {TEXT_IN_PRESETS.map((preset) => (
+                          <DropdownMenuRadioItem
+                            key={preset.id}
+                            value={preset.id}
+                            className="text-xs data-[state=checked]:text-primary"
+                          >
+                            {preset.label}
+                          </DropdownMenuRadioItem>
+                        ))}
+                      </>
+                    )}
                   </DropdownMenuRadioGroup>
                 </div>
               ))}

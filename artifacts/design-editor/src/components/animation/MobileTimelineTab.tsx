@@ -9,6 +9,23 @@ import { MobileAudioSection, useAudioTrack } from '@/components/animation/AudioT
 
 const ACCENT = '#00F5FF';
 
+/** Percent position of a time on the track, always a finite 0-100 value (never "NaN%"). */
+const percentOf = (seconds: number, duration: number): number => {
+  const p = (seconds / duration) * 100;
+  return Number.isFinite(p) ? Math.min(100, Math.max(0, p)) : 0;
+};
+
+/** Event handlers are not covered by the error boundary: a failing tap is logged, never thrown. */
+function safely<A extends unknown[]>(label: string, fn: (...args: A) => void) {
+  return (...args: A) => {
+    try {
+      fn(...args);
+    } catch (error) {
+      console.error(`[animation] timeline ${label} failed`, error);
+    }
+  };
+}
+
 function MiniDiamond({ selected }: { selected: boolean }) {
   return (
     <span
@@ -34,14 +51,29 @@ export default function MobileTimelineTab({ controller }: { controller: CanvasCo
   const playing = animation.playing;
   const audioTrack = useAudioTrack();
 
-  // The player allows scrubbing only while a timeline is on screen.
-  useEffect(() => animation.acquireTimeline(), [animation.acquireTimeline]);
+  // The player allows scrubbing only while a timeline is on screen. The lease is taken one
+  // tick after mount so switching tabs never chains player notifications / canvas renders /
+  // setState into the same commit that mounts this tab.
+  const { acquireTimeline } = animation;
+  useEffect(() => {
+    let release: (() => void) | undefined;
+    const id = window.setTimeout(() => {
+      try { release = acquireTimeline(); } catch (error) { console.warn('[animation] timeline lease failed', error); }
+    }, 0);
+    return () => {
+      window.clearTimeout(id);
+      try { release?.(); } catch { /* releasing is best effort */ }
+    };
+  }, [acquireTimeline]);
 
-  const retime = (seconds: number) => {
-    if (!selectedLayer || !selectedKeyframe) return;
+  const retime = safely('retime', (seconds: number) => {
+    if (!selectedLayer || !selectedKeyframe || !Number.isFinite(seconds)) return;
     const next = edit.moveKeyframe(selectedLayer, selectedKeyframe.id, seconds);
     animation.seek(next);
-  };
+  });
+  const seekTo = safely('seek', (seconds: number) => {
+    if (Number.isFinite(seconds)) animation.seek(seconds);
+  });
 
   const shown = selectedLayer ?? edit.activeLayer;
 
@@ -50,7 +82,7 @@ export default function MobileTimelineTab({ controller }: { controller: CanvasCo
       <div className="flex items-center gap-2">
         <button
           type="button"
-          onClick={playing ? animation.stop : animation.playPage}
+          onClick={safely('play', () => { if (playing) animation.stop(); else animation.playPage(); })}
           disabled={!edit.hasMotion && !playing && !audioTrack?.buffer}
           aria-label={playing ? 'Pause' : 'Play'}
           data-testid="mobile-timeline-play"
@@ -60,7 +92,7 @@ export default function MobileTimelineTab({ controller }: { controller: CanvasCo
         </button>
         <button
           type="button"
-          onClick={animation.stopToStart}
+          onClick={safely('stop', () => animation.stopToStart())}
           aria-label="Stop and jump to start"
           data-testid="mobile-timeline-stop"
           className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-slate-300 transition-colors hover:bg-white/[0.1]"
@@ -68,11 +100,11 @@ export default function MobileTimelineTab({ controller }: { controller: CanvasCo
           <SkipBack size={14} fill="currentColor" />
         </button>
         <span className="min-w-0 flex-1 font-mono text-[11px] text-slate-400">
-          <span style={{ color: ACCENT }}>{time.toFixed(2)}s</span> / {duration.toFixed(2)}s
+          <span style={{ color: ACCENT }}>{formatTime(time)}</span> / {formatTime(duration)}
         </span>
         <button
           type="button"
-          onClick={() => edit.addKeyframe()}
+          onClick={safely('add keyframe', () => { edit.addKeyframe(); })}
           disabled={!edit.canAdd}
           data-testid="mobile-timeline-add-keyframe"
           className="flex h-9 shrink-0 items-center gap-1 rounded-lg border px-2.5 text-[11px] font-medium transition-colors hover:bg-[#00F5FF]/10 disabled:opacity-40"
@@ -89,23 +121,23 @@ export default function MobileTimelineTab({ controller }: { controller: CanvasCo
           max={duration}
           step={0.01}
           value={[Math.min(duration, time)]}
-          onValueChange={([value]) => animation.seek(value)}
+          onValueChange={([value]) => seekTo(value)}
           aria-label="Timeline playhead"
           data-testid="mobile-timeline-scrubber"
         />
         {/* Keyframe markers of the layer being edited, aligned under the scrubber. */}
         <div className="relative mx-2 h-3.5">
-          {shown && shown.keyframes.map((frame) => {
+          {shown && (shown.keyframes ?? []).map((frame) => {
             const selected = selectedKeyframe?.id === frame.id;
             return (
               <button
                 key={frame.id}
                 type="button"
-                onClick={() => edit.selectKeyframe(shown, frame.id, frame.time)}
+                onClick={safely('select keyframe', () => edit.selectKeyframe(shown, frame.id, frame.time))}
                 aria-label={`Keyframe at ${formatTime(frame.time)}`}
                 aria-pressed={selected}
                 className="absolute top-0 flex h-3.5 w-6 -translate-x-1/2 items-center justify-center"
-                style={{ left: `${Math.min(100, (frame.time / duration) * 100)}%` }}
+                style={{ left: `${percentOf(frame.time, duration)}%` }}
               >
                 <MiniDiamond selected={selected} />
               </button>
@@ -120,7 +152,7 @@ export default function MobileTimelineTab({ controller }: { controller: CanvasCo
             <span className="text-[11px] font-medium text-primary">Keyframe at {formatTime(selectedKeyframe.time)}</span>
             <button
               type="button"
-              onClick={edit.deleteKeyframe}
+              onClick={safely('delete keyframe', () => edit.deleteKeyframe())}
               aria-label="Delete keyframe"
               className="flex h-7 w-7 items-center justify-center rounded-md border border-white/10 text-[#ff6b6b] hover:bg-white/[0.08]"
             >
@@ -131,9 +163,9 @@ export default function MobileTimelineTab({ controller }: { controller: CanvasCo
             min={0}
             max={duration}
             step={0.01}
-            value={[selectedKeyframe.time]}
+            value={[Math.min(duration, Math.max(0, Number.isFinite(selectedKeyframe.time) ? selectedKeyframe.time : 0))]}
             onValueChange={([value]) => retime(value)}
-            onValueCommit={() => edit.commit()}
+            onValueCommit={safely('commit', () => edit.commit())}
             aria-label="Keyframe time"
           />
           <div className="grid grid-cols-4 gap-1.5">
@@ -143,7 +175,7 @@ export default function MobileTimelineTab({ controller }: { controller: CanvasCo
                 <button
                   key={easing.id}
                   type="button"
-                  onClick={() => edit.setEasing(easing.id)}
+                  onClick={safely('easing', () => edit.setEasing(easing.id))}
                   aria-pressed={on}
                   className={`h-7 min-w-0 truncate rounded-full border px-1 text-[10px] transition-colors ${
                     on
@@ -161,14 +193,14 @@ export default function MobileTimelineTab({ controller }: { controller: CanvasCo
 
       <div className="space-y-1" role="list" aria-label="Layer tracks">
         {layers.length === 0 && <div className="py-2 text-[11px] text-slate-500">Add a layer to start keyframing.</div>}
-        {layers.map((layer) => {
+        {layers.map((layer, index) => {
           const isActive = edit.activeLayer?.uid === layer.uid;
           return (
             <button
-              key={layer.uid}
+              key={`${layer.uid}:${index}`}
               type="button"
               role="listitem"
-              onClick={() => edit.selectLayer(layer)}
+              onClick={safely('select layer', () => edit.selectLayer(layer))}
               className="flex h-9 w-full items-center gap-2 rounded-lg border px-2.5 text-left"
               style={{
                 color: isActive ? ACCENT : '#cbd5e1',
@@ -177,9 +209,9 @@ export default function MobileTimelineTab({ controller }: { controller: CanvasCo
               }}
               data-testid="mobile-timeline-track"
             >
-              <LayerTypeIcon type={layer.type} size={13} />
+              <LayerTypeIcon type={layer.type || 'object'} size={13} />
               <span className="min-w-0 flex-1 truncate text-[11px]">{layer.name}</span>
-              {layer.keyframes.length > 0 && (
+              {(layer.keyframes?.length ?? 0) > 0 && (
                 <span className="flex items-center gap-1 font-mono text-[10px] text-slate-400">
                   <MiniDiamond selected={false} />
                   {layer.keyframes.length}

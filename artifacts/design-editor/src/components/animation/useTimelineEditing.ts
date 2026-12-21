@@ -5,6 +5,7 @@ import { useAnimation } from '@/components/animation/AnimationContext';
 import { hasAnimatedLayers, isAnimatableLayer } from '@/lib/animationPlayer';
 import {
   DEFAULT_KEYFRAME_EASING,
+  DEFAULT_PAGE_DURATION,
   evaluateKeyframes,
   patchKeyframe,
   readLayerAnimation,
@@ -46,6 +47,9 @@ function layerName(obj: FabricObject): string {
   return obj.type ? obj.type.charAt(0).toUpperCase() + obj.type.slice(1) : 'Layer';
 }
 
+const finiteOr = (value: unknown, fallback: number): number =>
+  typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+
 /**
  * The pose a new keyframe records for a layer at time `t`: its resting pose, or
  * - while the timeline is showing a moment - what its keyframes already draw
@@ -54,14 +58,25 @@ function layerName(obj: FabricObject): string {
 function capturePose(obj: FabricObject, t: number, previewing: boolean): Omit<Keyframe, 'id' | 'time'> {
   const center = obj.getCenterPoint();
   const keyed = previewing ? evaluateKeyframes(readLayerAnimation(obj).keyframes, t) : null;
+  // A layer with a NaN pose must not write NaN into a keyframe.
   return {
-    x: round(keyed?.x ?? center.x),
-    y: round(keyed?.y ?? center.y),
-    scaleX: round(keyed?.scaleX ?? obj.scaleX, 4),
-    scaleY: round(keyed?.scaleY ?? obj.scaleY, 4),
-    angle: round(keyed?.angle ?? obj.angle),
-    opacity: round(keyed?.opacity ?? obj.opacity, 3),
+    x: round(finiteOr(keyed?.x ?? center.x, 0)),
+    y: round(finiteOr(keyed?.y ?? center.y, 0)),
+    scaleX: round(finiteOr(keyed?.scaleX ?? obj.scaleX, 1), 4),
+    scaleY: round(finiteOr(keyed?.scaleY ?? obj.scaleY, 1), 4),
+    angle: round(finiteOr(keyed?.angle ?? obj.angle, 0)),
+    opacity: round(finiteOr(keyed?.opacity ?? obj.opacity, 1), 3),
   };
+}
+
+/** Layers of the open page, or [] when the canvas is missing / mid-dispose (never throws). */
+function readAnimatableObjects(canvas: ReturnType<CanvasController['getCanvas']>): FabricObject[] {
+  try {
+    return canvas ? canvas.getObjects().filter(isAnimatableLayer) : [];
+  } catch (error) {
+    console.warn('[animation] could not read canvas layers', error);
+    return [];
+  }
 }
 
 function round(value: number, digits = 2): number {
@@ -76,29 +91,41 @@ function round(value: number, digits = 2): number {
  */
 export function useTimelineEditing(controller: CanvasController) {
   const animation = useAnimation();
-  const time = useSyncExternalStore(animation.subscribeTime, animation.getTime, animation.getTime);
+  const rawTime = useSyncExternalStore(animation.subscribeTime, animation.getTime, animation.getTime);
+  const time = Math.max(0, finiteOr(rawTime, 0));
   const [selection, setSelection] = useState<KeyframeSelection | null>(null);
   // Keyframes live on Fabric objects, so edits bump this to re-read them.
   const [version, setVersion] = useState(0);
 
   const canvas = controller.getCanvas();
-  const objects = canvas ? canvas.getObjects().filter(isAnimatableLayer) : [];
-  const duration = Math.max(animation.pageDuration, animation.getLength());
+  const objects = readAnimatableObjects(canvas);
+  // Never 0 / NaN: sliders, marker percentages and ruler maths all divide by this.
+  const duration = (() => {
+    let length = 0;
+    try { length = finiteOr(animation.getLength(), 0); } catch { length = 0; }
+    const d = Math.max(finiteOr(animation.pageDuration, 0), length);
+    return d > 0.01 ? d : DEFAULT_PAGE_DURATION;
+  })();
 
   // `controller.objects` changes on every undo / redo / reload, `version` on every keyframe edit.
   const layers = useMemo<TimelineLayer[]>(
-    () => [...objects].reverse().map((obj, i) => ({
-      obj,
-      uid: layerUidOf(obj, objects.length - 1 - i),
-      name: layerName(obj),
-      type: obj.type ?? 'object',
-      keyframes: readLayerAnimation(obj).keyframes ?? [],
-    })),
+    () => [...objects].reverse().map((obj, i) => {
+      const anim = readLayerAnimation(obj);
+      return {
+        obj,
+        uid: layerUidOf(obj, objects.length - 1 - i),
+        name: layerName(obj),
+        type: obj.type ?? 'object',
+        keyframes: anim.keyframes ?? [],
+        anim,
+      };
+    }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [controller.objects, version, canvas, objects.length],
   );
 
-  const active = canvas?.getActiveObject() ?? null;
+  let active: FabricObject | null = null;
+  try { active = canvas?.getActiveObject() ?? null; } catch { active = null; }
   const activeObj = active && active.type !== 'activeselection' && isAnimatableLayer(active) && !active.group ? active : null;
   const activeLayer = activeObj ? layers.find((l) => l.obj === activeObj) ?? null : null;
 
@@ -135,7 +162,7 @@ export function useTimelineEditing(controller: CanvasController) {
 
   const addKeyframe = useCallback((): boolean => {
     if (!activeLayer) return false;
-    const t = snapKeyframeTime(animation.getTime(), duration);
+    const t = snapKeyframeTime(finiteOr(animation.getTime(), 0), duration);
     const pose = capturePose(activeLayer.obj, t, animation.isPreviewingTime());
     const { frames, id } = upsertKeyframe(activeLayer.keyframes, {
       time: t,
@@ -152,13 +179,14 @@ export function useTimelineEditing(controller: CanvasController) {
 
   /** Live retime while dragging (no history entry yet; `commit` records it on release). */
   const moveKeyframe = useCallback((layer: TimelineLayer, keyframeId: string, seconds: number) => {
+    if (!Number.isFinite(seconds)) return finiteOr(animation.getTime(), 0);
     const next = snapKeyframeTime(seconds, duration);
     const current = readLayerAnimation(layer.obj).keyframes ?? [];
     writeLayerKeyframes(layer.obj, patchKeyframe(current, keyframeId, { time: next }));
     controller.getCanvas()?.requestRenderAll();
     setVersion((v) => v + 1);
     return next;
-  }, [controller, duration]);
+  }, [animation, controller, duration]);
 
   /**
    * Live retime of an In / Out clip bar while it is dragged. Writes the SAME
@@ -204,7 +232,7 @@ export function useTimelineEditing(controller: CanvasController) {
   }, [animation, commit, controller]);
 
   /** How many layers `Stagger` would arrange (needs at least two animated entrances). */
-  const staggerCount = layers.filter((l) => l.anim.in && l.anim.in.preset !== 'none').length;
+  const staggerCount = layers.filter((l) => l.anim?.in && l.anim.in.preset !== 'none').length;
 
   const setEasing = useCallback((easing: AnimationEasing) => {
     if (!selectedLayer || !selectedKeyframe) return;
@@ -255,4 +283,4 @@ export function useTimelineEditing(controller: CanvasController) {
 
 export type TimelineEditing = ReturnType<typeof useTimelineEditing>;
 
-export const formatTime = (seconds: number): string => `${Math.max(0, seconds).toFixed(2)}s`;
+export const formatTime = (seconds: number): string => `${Math.max(0, finiteOr(seconds, 0)).toFixed(2)}s`;

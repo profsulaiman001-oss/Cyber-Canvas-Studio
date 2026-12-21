@@ -16,7 +16,8 @@ export function useAudioTrack(): AudioTrack | null {
   return useSyncExternalStore(audioTrackStore.subscribe, audioTrackStore.getSnapshot, audioTrackStore.getSnapshot);
 }
 
-export function formatOffset(seconds: number): string {
+export function formatOffset(value: number): string {
+  const seconds = Number.isFinite(value) ? value : 0;
   return `${seconds < 0 ? '−' : '+'}${Math.abs(seconds).toFixed(2)}s`;
 }
 
@@ -144,7 +145,7 @@ function MuteButton({ track, size, testId }: { track: AudioTrack; size?: number;
 }
 
 function VolumeSlider({ track, testId }: { track: AudioTrack; testId?: string }) {
-  const percent = Math.round(track.volume * 100);
+  const percent = Number.isFinite(track.volume) ? Math.round(track.volume * 100) : 100;
   return (
     <>
       <Slider
@@ -217,28 +218,39 @@ function AudioLane({
   useEffect(() => {
     const el = wrapRef.current;
     if (!el || typeof ResizeObserver === 'undefined') return undefined;
-    const observer = new ResizeObserver(() => setWidth(el.clientWidth));
+    // Zero / NaN widths (hidden or mid-layout on mobile portrait) are stored as 0 so nothing divides by them.
+    const measure = () => {
+      const w = el.clientWidth;
+      setWidth(Number.isFinite(w) && w > 0 ? w : 0);
+    };
+    const observer = new ResizeObserver(measure);
     observer.observe(el);
-    setWidth(el.clientWidth);
-    return () => observer.disconnect();
+    // Measured on the next frame (one-shot) rather than synchronously inside the mount commit.
+    const frame = requestAnimationFrame(measure);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
   }, []);
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas || width <= 0) return;
+    if (!canvas || !(width > 0) || !(height > 0)) return;
+    try {
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    canvas.width = Math.round(width * dpr);
-    canvas.height = Math.round(height * dpr);
+    canvas.width = Math.max(1, Math.round(width * dpr));
+    canvas.height = Math.max(1, Math.round(height * dpr));
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
     const peaks = track.peaks;
     const length = track.buffer?.duration ?? track.duration;
-    if (!peaks || length <= 0 || duration <= 0) return;
+    const offset = Number.isFinite(track.startOffset) ? track.startOffset : 0;
+    if (!peaks || peaks.length === 0 || !Number.isFinite(length) || length <= 0 || !(duration > 0)) return;
 
     // Timeline time t shows audio position t + startOffset.
-    const x0 = (-track.startOffset / duration) * width;
+    const x0 = (-offset / duration) * width;
     const x1 = x0 + (length / duration) * width;
     const from = Math.max(0, x0);
     const to = Math.min(width, x1);
@@ -255,14 +267,17 @@ function AudioLane({
     ctx.fillStyle = track.muted ? 'rgba(148,163,184,0.45)' : 'rgba(0,245,255,0.9)';
     const last = peaks.length - 1;
     for (let x = Math.floor(from); x < to; x += step) {
-      const a0 = ((x / width) * duration + track.startOffset) / length;
-      const a1 = (((x + step) / width) * duration + track.startOffset) / length;
+      const a0 = ((x / width) * duration + offset) / length;
+      const a1 = (((x + step) / width) * duration + offset) / length;
       const i0 = Math.max(0, Math.min(last, Math.floor(a0 * peaks.length)));
       const i1 = Math.max(i0, Math.min(last, Math.floor(a1 * peaks.length)));
       let peak = 0;
       for (let i = i0; i <= i1; i += 1) if (peaks[i] > peak) peak = peaks[i];
       const h = Math.max(1, peak * maxHalf);
       ctx.fillRect(x, mid - h, step - 0.5, h * 2);
+    }
+    } catch (error) {
+      console.warn('[animation] waveform draw failed', error);
     }
   }, [track.peaks, track.buffer, track.startOffset, track.duration, track.muted, duration, width, height]);
 
@@ -282,7 +297,8 @@ function AudioLane({
     if (!d.moved && Math.abs(dx) < 3) return;
     d.moved = true;
     // Dragging the bar right makes the audio start later: the offset goes down.
-    audioTrackStore.setStartOffset(d.startOffset - (dx / Math.max(1, d.width)) * duration);
+    const next = d.startOffset - (dx / Math.max(1, d.width)) * duration;
+    if (Number.isFinite(next)) audioTrackStore.setStartOffset(next);
   };
   const up = (event: ReactPointerEvent<HTMLDivElement>) => {
     const d = drag.current;
@@ -308,8 +324,8 @@ function AudioLane({
       role="slider"
       aria-label="Audio start offset. Drag sideways to line the audio up with your animation."
       aria-valuemin={AUDIO_OFFSET_MIN}
-      aria-valuemax={Math.round(track.duration)}
-      aria-valuenow={track.startOffset}
+      aria-valuemax={Math.round(Number.isFinite(track.duration) ? track.duration : 0)}
+      aria-valuenow={Number.isFinite(track.startOffset) ? track.startOffset : 0}
       aria-valuetext={formatOffset(track.startOffset)}
       data-testid="audio-lane"
     >
@@ -379,7 +395,7 @@ export function AudioTimelineRow({
 /** The audio track inside the mobile Timeline tab of the Animation Studio sheet. */
 export function MobileAudioSection({ duration, time }: { duration: number; time: number }) {
   const track = useAudioTrack();
-  const offsetMax = track ? Math.max(15, Math.min(120, Math.ceil(track.duration))) : 15;
+  const offsetMax = track && Number.isFinite(track.duration) ? Math.max(15, Math.min(120, Math.ceil(track.duration))) : 15;
 
   return (
     <div className="space-y-2" data-testid="mobile-timeline-audio">
@@ -419,7 +435,7 @@ export function MobileAudioSection({ duration, time }: { duration: number; time:
               min={AUDIO_OFFSET_MIN}
               max={offsetMax}
               step={0.05}
-              value={[Math.min(offsetMax, Math.max(AUDIO_OFFSET_MIN, track.startOffset))]}
+              value={[Math.min(offsetMax, Math.max(AUDIO_OFFSET_MIN, Number.isFinite(track.startOffset) ? track.startOffset : 0))]}
               onValueChange={([value]) => audioTrackStore.setStartOffset(value)}
               aria-label="Audio start offset"
               data-testid="mobile-timeline-audio-offset-slider"

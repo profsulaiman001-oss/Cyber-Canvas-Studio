@@ -37,6 +37,7 @@ export interface SpiexelDesktopBridge {
   /** Optional: absent in desktop builds made before "Send to Phone". */
   startHandoff?: (fileName: string, bytes: Uint8Array) => Promise<HandoffSession>;
   stopHandoff?: () => Promise<void>;
+  startHandoffReceive?: () => Promise<HandoffSession>;
   onHandoffStatus?: (callback: (status: HandoffStatus) => void) => () => void;
 }
 

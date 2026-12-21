@@ -1,3 +1,4 @@
+import { normalizeTransition } from '@/lib/transitions';
 /**
  * `.spx` — Spiexel's portable project format (a ZIP container).
  *
@@ -288,6 +289,7 @@ export async function buildSpx(input: SpxBuildInput): Promise<Uint8Array> {
         canvasData: data,
         thumbnailUrl: page.thumbnailUrl,
         duration: page.duration,
+        transition: page.transition,
       };
     });
   } else {
@@ -308,6 +310,7 @@ export async function buildSpx(input: SpxBuildInput): Promise<Uint8Array> {
         thumbnailUrl: page.thumbnailUrl,
         canvasData: stripStoredAudio(stripStoredUnits(stripStoredPages(page.canvasData))),
         ...(page.duration !== undefined ? { duration: page.duration } : {}),
+        ...(page.transition ? { transition: page.transition } : {}),
       })),
       extract,
     )) as unknown[];
@@ -491,6 +494,7 @@ export async function readSpx(bytes: ArrayBuffer | Uint8Array): Promise<SpxConte
         : undefined,
       // Optional playback length (Animation Studio); files without it use the 3.0s default.
       duration: typeof page.duration === 'number' ? normalizePageDuration(page.duration) : undefined,
+      transition: normalizeTransition(page.transition),
     });
   }
   const activeRaw = typeof manifest.activePageIndex === 'number' ? Math.round(manifest.activePageIndex) : 0;
@@ -510,6 +514,7 @@ export async function readSpx(bytes: ArrayBuffer | Uint8Array): Promise<SpxConte
             thumbnailUrl: page.thumbnailUrl,
             canvasData: index === activePageIndex ? null : stripStoredPages(page.canvasData),
             ...(page.duration !== undefined ? { duration: page.duration } : {}),
+            ...(page.transition ? { transition: page.transition } : {}),
           })),
         },
       }

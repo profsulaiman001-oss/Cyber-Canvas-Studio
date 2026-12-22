@@ -1,3 +1,5 @@
+import CalibrateRuler from '@/components/truescale/CalibrateRuler';
+import { Ruler as TrueScaleIcon } from 'lucide-react';
 import { useState } from 'react';
 import { FileOutput, Palette, RotateCcw } from 'lucide-react';
 import { CsLogoMark } from '@/components/CyberStudioLogo';
@@ -131,6 +133,10 @@ export default function SettingsTab({ settings, onUpdate, onReset, projects, onP
                 onChange={(previewQuality) => onUpdate({ previewQuality })}
               />
             </Field>
+          </SettingsCard>
+
+          <SettingsCard icon={TrueScaleIcon} title="True scale" description="Match on-screen size to a real ruler" testId="settings-true-scale">
+            <CalibrateRuler />
           </SettingsCard>
 
           <SettingsCard icon={FileOutput} title="Export Defaults" description="Pre-selected in the Export dialog" testId="settings-export">

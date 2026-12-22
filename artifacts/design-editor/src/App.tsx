@@ -3,6 +3,7 @@ import { useIncomingFiles } from '@/hooks/useIncomingFiles';
 import ReceiveFromPcSheet from '@/components/handoff/ReceiveFromPcSheet';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { Toaster } from '@/components/ui/toaster';
+import FontImportReport from '@/components/editor/FontImportReport';
 import DesignEditor from '@/pages/DesignEditor';
 import HomeScreen, { type HomeTab, type OpenProjectOptions } from '@/pages/HomeScreen';
 import { EditorProvider, useEditor, type CanvasBgConfig } from '@/store/editorStore';
@@ -91,6 +92,7 @@ function AppShell() {
         <DesignEditor onExitToHome={exitToHome} onOpenerChange={onOpenerChange} />
       )}
       <ReceiveFromPcSheet />
+      <FontImportReport />
       <Toaster />
     </>
   );

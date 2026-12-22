@@ -1,3 +1,4 @@
+import TrueScaleControl from '@/components/truescale/TrueScale';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { FabricObject } from 'fabric';
 import {
@@ -628,6 +629,7 @@ export default function DesktopSecondaryToolbar({ controller, onFocusPanel, onCr
         {[50, 100, 200].map((level) => (
           <TextButton key={level} pressed={zoom === level} onClick={() => controller.setZoomLevel(level)} testId={`toolbar-zoom-${level}`}>{level}%</TextButton>
         ))}
+        <TrueScaleControl controller={controller} />
         <Divider />
         <TextButton onClick={() => dispatch({ type: 'OPEN_CANVAS_SIZE' })} testId="toolbar-artboard-size">
           {formatSize(state.canvasSize.width, state.canvasSize.height, state.canvasUnit, state.canvasDpi)}

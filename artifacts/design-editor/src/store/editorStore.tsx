@@ -7,7 +7,7 @@ export type ActivePanel =
   | 'layers' | 'properties' | 'add' | 'export' | 'project'
   | 'canvasSize' | 'alignment' | 'canvasBg' | 'colorStudio'
   | 'text' | 'typography' | 'shapeModifiers' | 'adjust' | 'filterGallery' | 'duotone' | 'nudge'
-  | 'stroke' | 'shadows' | 'threeD' | 'animate' | 'grid'
+  | 'stroke' | 'shadows' | 'threeD' | 'animate' | 'effects' | 'grid'
   | 'transform' | 'perspective' | 'colorEraser' | 'eraser' | 'slice'
   | 'backgroundRemover' | 'blur'
   | 'vectors' | 'zoom'

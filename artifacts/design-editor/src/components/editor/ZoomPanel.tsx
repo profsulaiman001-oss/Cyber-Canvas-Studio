@@ -1,3 +1,4 @@
+import TrueScaleControl from '@/components/truescale/TrueScale';
 import { useEffect, useState } from 'react';
 import { Slider } from '@/components/ui/slider';
 import { useEditor } from '@/store/editorStore';
@@ -132,6 +133,8 @@ export default function ZoomPanel({ controller }: ZoomPanelProps) {
               </button>
             </div>
 
+            <TrueScaleControl controller={controller} />
+
             <div>
               <span className="mb-2 block text-[10px] font-semibold uppercase tracking-wider text-cyan-300">
                 Zoom presets
@@ -219,6 +222,8 @@ export default function ZoomPanel({ controller }: ZoomPanelProps) {
               Canvas navigation
             </span>
           </div>
+
+          <TrueScaleControl controller={controller} />
 
           <div>
             <div className="mb-2 flex items-center justify-between">

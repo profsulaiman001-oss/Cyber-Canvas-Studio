@@ -43,6 +43,17 @@ type CategoryFilter = VectorCategoryId | 'all' | 'mockups' | '3d';
 const categoryLabel = (c: CategoryFilter): string =>
   c === 'mockups' ? 'Mockups' : c === '3d' ? THREE_D_CATEGORY_LABEL : c === 'all' ? 'All' : getCategoryLabel(c);
 
+/** Short names for the one-line category strip; section headings keep the full ones. */
+const PILL_LABELS: Partial<Record<CategoryFilter, string>> = {
+  basic: 'Shapes',
+  badges: 'Badges',
+  arrows: 'Arrows',
+  organic: 'Blobs',
+  decor: 'Flourishes',
+  corners: 'Borders',
+  wedding: 'Wedding',
+};
+
 const SURFACE = '#0d1117';
 const ACCENT = VECTOR_DEFAULT_COLOR;
 
@@ -357,6 +368,56 @@ export default function AddElementSheet({ controller }: AddElementSheetProps) {
     [dispatch, inDock],
   );
 
+  // Category strip: track which edges have more pills, for the fade.
+  const [strip, setStrip] = useState<HTMLDivElement | null>(null);
+  const [fade, setFade] = useState({ left: false, right: false });
+
+  useEffect(() => {
+    if (!strip) return;
+    const update = () => {
+      const left = strip.scrollLeft > 1;
+      const right = strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 1;
+      setFade((f) => (f.left === left && f.right === right ? f : { left, right }));
+    };
+    // A plain mouse wheel only scrolls vertically, so turn it sideways here.
+    const onWheel = (e: WheelEvent) => {
+      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      const before = strip.scrollLeft;
+      strip.scrollLeft += e.deltaY;
+      if (strip.scrollLeft !== before) e.preventDefault();
+    };
+    // Reopening the panel keeps the chosen category, so bring its pill into view.
+    const active = strip.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (active) strip.scrollLeft = active.offsetLeft - (strip.clientWidth - active.offsetWidth) / 2;
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(strip);
+    strip.addEventListener('scroll', update, { passive: true });
+    strip.addEventListener('wheel', onWheel, { passive: false });
+    return () => {
+      observer.disconnect();
+      strip.removeEventListener('scroll', update);
+      strip.removeEventListener('wheel', onWheel);
+    };
+  }, [strip]);
+
+  const fadeMask = `linear-gradient(to right, ${fade.left ? 'transparent, #000 24px' : '#000, #000 24px'}, ${
+    fade.right ? '#000 calc(100% - 24px), transparent' : '#000 calc(100% - 24px), #000'
+  })`;
+
+  const closeButton = (
+    <button
+      type="button"
+      onClick={() => dispatch({ type: 'CLOSE_PANEL' })}
+      aria-label="Close Add Element"
+      data-testid="add-element-close"
+      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      style={{ touchAction: 'manipulation' }}
+    >
+      <X size={18} aria-hidden="true" />
+    </button>
+  );
+
   const selectCategory = (id: CategoryFilter) => {
     setCategory(id);
     setSearchAll(false);
@@ -408,6 +469,7 @@ export default function AddElementSheet({ controller }: AddElementSheetProps) {
         className="rounded-t-2xl p-0"
         style={sheetStyle}
         data-testid="add-element-sheet"
+        showCloseButton={false}
       >
         {/* Header + search + category pills. Sticky in the dock (which scrolls
             as a whole), fixed above the scrolling grid in the bottom sheet. */}
@@ -415,13 +477,17 @@ export default function AddElementSheet({ controller }: AddElementSheetProps) {
           className="sticky top-0 z-10 flex-shrink-0"
           style={{ background: SURFACE }}
         >
-          <SheetHeader className={inDock ? 'sr-only' : 'px-4 pb-2 pt-4 pr-10'}>
+          {/* The dock already shows the title, so there the × sits beside search. */}
+          <SheetHeader
+            className={inDock ? 'sr-only' : 'flex-row items-center justify-between space-y-0 px-4 pb-2 pt-3'}
+          >
             <SheetTitle className="text-sm font-semibold">Add Element</SheetTitle>
+            {!inDock && closeButton}
           </SheetHeader>
 
-          <div className={inDock ? 'pb-2 pl-3 pr-10 pt-3' : 'px-4 pb-2'}>
+          <div className={`flex items-center gap-2 pb-2 ${inDock ? 'px-3 pt-3' : 'px-4'}`}>
             <div
-              className="flex h-9 items-center gap-2 rounded-lg border px-2.5 focus-within:border-[rgba(0,242,254,0.6)]"
+              className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-lg border px-2.5 focus-within:border-[rgba(0,242,254,0.6)]"
               style={{ background: 'rgba(255,255,255,0.04)', borderColor: 'rgba(255,255,255,0.1)' }}
             >
               <Search size={14} className="flex-shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -455,13 +521,21 @@ export default function AddElementSheet({ controller }: AddElementSheetProps) {
                 </button>
               )}
             </div>
+            {inDock && closeButton}
           </div>
 
           <div
+            ref={setStrip}
             role="tablist"
             aria-label="Element categories"
             data-testid="vector-category-tabs"
-            className={`flex flex-wrap gap-1.5 pb-2.5 ${inDock ? 'px-3' : 'px-4'}`}
+            className={`relative flex shrink-0 flex-nowrap gap-2 overflow-x-auto pb-2.5 [&::-webkit-scrollbar]:hidden ${inDock ? 'px-3' : 'px-4'}`}
+            style={{
+              scrollbarWidth: 'none',
+              overscrollBehaviorX: 'contain',
+              maskImage: fadeMask,
+              WebkitMaskImage: fadeMask,
+            }}
           >
             {pills.map((pill) => {
               const active = category === pill.id;
@@ -470,10 +544,11 @@ export default function AddElementSheet({ controller }: AddElementSheetProps) {
                   key={pill.id}
                   type="button"
                   role="tab"
+                  title={pill.label}
                   aria-selected={active}
                   onClick={() => selectCategory(pill.id)}
                   data-testid={`vector-tab-${pill.id}`}
-                  className="flex-shrink-0 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-medium transition-colors sm:px-3 sm:py-1"
+                  className="shrink-0 whitespace-nowrap rounded-full border px-3 py-1 text-xs font-medium transition-colors"
                   style={{
                     color: active ? ACCENT : '#9ca3af',
                     background: active ? 'rgba(0,242,254,0.12)' : 'rgba(255,255,255,0.04)',
@@ -481,7 +556,7 @@ export default function AddElementSheet({ controller }: AddElementSheetProps) {
                     touchAction: 'manipulation',
                   }}
                 >
-                  {pill.label}
+                  {PILL_LABELS[pill.id] ?? pill.label}
                 </button>
               );
             })}

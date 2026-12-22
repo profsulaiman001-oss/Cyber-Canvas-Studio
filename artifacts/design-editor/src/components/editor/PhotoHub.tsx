@@ -57,24 +57,22 @@ export default function PhotoHub({
     ? Math.max(8, Math.min(rect.left - WIDTH - 10, window.innerWidth - WIDTH - 8))
     : Math.max(8, Math.min(rect.left + rect.width / 2 - WIDTH / 2, window.innerWidth - WIDTH - 8));
   // Sideways: keep the card on screen vertically (roughly 3 rows tall).
-  const SIDE_HEIGHT_ESTIMATE = 200;
+  const SIDE_HEIGHT_ESTIMATE = 152;
   const position = sideways
     ? { top: Math.max(8, Math.min(rect.top - 40, window.innerHeight - SIDE_HEIGHT_ESTIMATE - 8)), maxHeight: window.innerHeight - 16, overflowY: 'auto' as const }
     : { bottom: window.innerHeight - rect.top + 10 };
 
   const actions = [
     {
-      id: 'import', label: 'Import Image', hint: 'Add photos to the canvas', icon: ImagePlus,
+      id: 'import', label: 'Import Image', icon: ImagePlus,
       ready: true, run: onImportImages, need: '',
     },
     {
       id: 'fill', label: 'Fill Shape', icon: Image,
-      hint: hasShapeTarget ? 'Fill Img: place a photo inside it' : 'Select a shape first',
       ready: hasShapeTarget, run: onFillWithImage, need: 'Select a shape or text, then choose Fill Shape.',
     },
     {
       id: 'remove-bg', label: 'Background Remover', icon: ImageOff,
-      hint: hasImageTarget ? 'Works fully offline' : 'Select an image first',
       ready: hasImageTarget, run: onRemoveBackground, need: 'Select an image, then choose Background Remover.',
     },
   ];
@@ -96,7 +94,7 @@ export default function PhotoHub({
         touchAction: 'manipulation',
       }}
     >
-      {actions.map(({ id, label, hint, icon: Icon, ready, run, need }) => (
+      {actions.map(({ id, label, icon: Icon, ready, run, need }) => (
         <button
           key={id}
           type="button"
@@ -109,13 +107,10 @@ export default function PhotoHub({
             if (ready) run?.();
             else toast({ title: label, description: need });
           }}
-          className={`flex items-center gap-3 rounded-xl bg-[#0d1117] px-3 py-2.5 text-left ${ready ? '' : 'opacity-50'}`}
+          className={`flex items-center gap-3 min-h-11 rounded-xl bg-[#0d1117] px-3 py-2 text-left ${ready ? '' : 'opacity-50'}`}
         >
           <Icon size={18} className="shrink-0" style={{ color: '#00F5FF' }} />
-          <span className="min-w-0">
-            <span className="block text-xs font-semibold text-foreground">{label}</span>
-            <span className="block truncate text-[10px] text-muted-foreground">{hint}</span>
-          </span>
+          <span className="min-w-0 truncate text-xs font-semibold leading-none text-foreground">{label}</span>
         </button>
       ))}
     </div>,

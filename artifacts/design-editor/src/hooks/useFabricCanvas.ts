@@ -28,6 +28,7 @@ import type { SelectionMode } from '@/store/editorStore';
 import '@/lib/fabricWordSpacing';
 import { installPerspectiveHook, getPerspectiveDisplayQuad } from '@/lib/perspectiveLayer';
 import { installCurvedTextHook } from '@/lib/curvedText';
+import { installTextEffectsHook } from '@/lib/textEffectStack';
 import { installTextFxRenderHook } from '@/lib/textFxRender';
 import { installGroundShadowHook } from '@/lib/groundShadow';
 import { loadAppSettings } from '@/lib/appSettings';
@@ -582,6 +583,7 @@ export interface VectorAnchor {
 
 const HISTORY_ASSET_REF_PREFIX = '__spiexel_history_asset__:';
 const EXTRA_PROPS = [
+  'textEffects',
   // Fabric/native and compatibility names used by serialized objects.
   'id',
   'name',
@@ -1438,6 +1440,7 @@ export function install3DRenderHooks(objects: FabricObject[]) {
     installGroundShadowHook(obj);
     installInnerShadowRenderHook(obj);
     installCurvedTextHook(obj);
+    installTextEffectsHook(obj);
     // Last: the warp wraps the composite result of every other hook.
     installPerspectiveHook(obj);
     // Outermost of all: Phase 5A text entrances slice the finished picture of a text layer.

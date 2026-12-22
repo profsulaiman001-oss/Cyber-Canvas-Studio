@@ -6,8 +6,7 @@
  *  - import: accepts single `.spx` files, several at once, or a backup ZIP.
  *    Imported designs are always added as new projects; nothing is overwritten.
  */
-import localforage from 'localforage';
-import { FONTS_STORE_KEY, type StoredFont } from '@/components/editor/FontUploader';
+import { getStoredFonts } from '@/lib/fontStore';
 import { getActiveProjectId, createProject, listAllProjects, setActiveProjectId } from '@/hooks/useProjects';
 import { getCreatorAuthor } from '@/lib/creatorProfile';
 import { prepareSpxDesign } from '@/lib/incomingProject';
@@ -54,7 +53,7 @@ export async function exportAllProjects(onProgress?: (done: number, total: numbe
   const projects = await listAllProjects();
   if (projects.length === 0) throw new Error('There are no saved designs to back up yet.');
 
-  const fonts = (await localforage.getItem<StoredFont[]>(FONTS_STORE_KEY)) || [];
+  const fonts = await getStoredFonts();
   const author = getCreatorAuthor();
   const JSZip = (await import('jszip')).default;
   const archive = new JSZip();

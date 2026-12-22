@@ -2,8 +2,8 @@
  * Turns an incoming file (a `.spx` project or a photo) into a design that is
  * ready to be stored and opened. Shared by the Home screen and the editor.
  */
-import localforage from 'localforage';
-import { FONTS_STORE_KEY, injectFontFace, type StoredFont } from '@/components/editor/FontUploader';
+import { getStoredFonts, putStoredFont, withFontLock } from '@/lib/fontStore';
+import { registerFont } from '@/lib/fontImport';
 import { clampCanvasDimension } from '@/lib/appSettings';
 import type { CanvasBgConfig } from '@/store/editorStore';
 import { readSpx, renameFontFamilies, safeFontName, type SpxFont } from '@/utils/spxProject';
@@ -35,8 +35,9 @@ function sameBytes(a: ArrayBuffer, b: ArrayBuffer): boolean {
  * Persist and register the fonts shipped inside a project. A different local
  * font with the same name is left alone; the imported one gets a numbered name.
  */
-async function installFonts(fonts: SpxFont[]) {
-  const stored = (await localforage.getItem<StoredFont[]>(FONTS_STORE_KEY)) || [];
+function installFonts(fonts: SpxFont[]) {
+  return withFontLock(async () => {
+  const stored = await getStoredFonts();
   const renames = new Map<string, string>();
   const installed: string[] = [];
   for (const font of fonts) {
@@ -48,19 +49,20 @@ async function installFonts(fonts: SpxFont[]) {
       existing = stored.find((f) => f.name === name);
     }
     try {
-      const face = new FontFace(name, font.data);
-      await face.load();
-      document.fonts.add(face);
-      injectFontFace(name, font.data, font.ext || 'ttf');
+      await registerFont(name, font.data);
     } catch {
       continue; // a broken font falls back to the default face
     }
-    if (!existing) stored.push({ name, data: font.data, ext: font.ext });
+    if (!existing) {
+      const record = { name, data: font.data, ext: font.ext };
+      await putStoredFont(record);
+      stored.push(record);
+    }
     if (name !== font.name) renames.set(font.name, name);
     installed.push(name);
   }
-  if (installed.length) await localforage.setItem(FONTS_STORE_KEY, stored);
   return { renames, installed };
+  });
 }
 
 function smallThumbnail(dataUrl: string): Promise<string> {

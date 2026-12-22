@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ChevronDown, ChevronUp, Sparkles, Type } from 'lucide-react';
+import { ChevronDown, ChevronUp, Type } from 'lucide-react';
 import { Slider } from '@/components/ui/slider';
 import {
   DropdownMenu,
@@ -13,6 +13,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import type { TypographyParameter, TypographyStudioProps } from './TypographyStudio';
 import TypographyStudio from './TypographyStudio';
+import TextEffectIcon from './TextEffectIcon';
 import { NO_TEXT_EFFECT_ID, TEXT_EFFECT_CATEGORIES, TEXT_EFFECT_PRESETS } from '@/lib/textEffects';
 import { useDock } from '@/components/layout/DockContext';
 import DockableTray from '@/components/layout/DockableTray';
@@ -123,12 +124,12 @@ export default function TypographyQuickStrip(props: TypographyQuickStripProps) {
               <ChevronDown size={11} className="shrink-0" aria-hidden="true" />
             </button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" sideOffset={8} className="w-56 border-cyan-400/20 bg-[#11141A] text-foreground">
-            <DropdownMenuLabel className="text-[10px] uppercase tracking-wider text-cyan-300">Typography parameter</DropdownMenuLabel>
+          <DropdownMenuContent align="start" sideOffset={8} collisionPadding={8} className="w-max min-w-0 border-cyan-400/20 bg-[#11141A] text-foreground">
+            <DropdownMenuLabel className="px-2 py-1 text-[10px] uppercase tracking-wider text-cyan-300">Typography parameter</DropdownMenuLabel>
             <DropdownMenuSeparator />
             <DropdownMenuRadioGroup value={activeParameter} onValueChange={(value) => setActiveParameter(value as TypographyParameter)}>
               {PARAMETERS.map((parameter) => (
-                <DropdownMenuRadioItem key={parameter.key} value={parameter.key} className="min-h-10 text-xs data-[state=checked]:text-primary">
+                <DropdownMenuRadioItem key={parameter.key} value={parameter.key} className="min-h-8 py-1 pl-7 pr-2 text-xs data-[state=checked]:text-primary">
                   {getParameterConfig(parameter.key, props.curve).label}
                 </DropdownMenuRadioItem>
               ))}
@@ -146,7 +147,7 @@ export default function TypographyQuickStrip(props: TypographyQuickStripProps) {
               title="Text effects"
               data-testid="typography-effects-trigger"
             >
-              <Sparkles size={15} aria-hidden="true" />
+              <TextEffectIcon size={16} />
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" sideOffset={8} className="max-h-[60vh] w-60 overflow-y-auto border-cyan-400/20 bg-[#11141A] text-foreground">

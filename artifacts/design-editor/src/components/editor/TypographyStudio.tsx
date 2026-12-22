@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { Sparkles, Type, Waypoints } from 'lucide-react';
+import { Type, Waypoints } from 'lucide-react';
 import { Slider } from '@/components/ui/slider';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
@@ -10,6 +10,7 @@ import {
   TEXT_EFFECT_CATEGORIES,
   TEXT_EFFECT_PRESETS,
 } from '@/lib/textEffects';
+import TextEffectIcon from './TextEffectIcon';
 
 export type NumericTypographyParameter = 'fontSize' | 'letterSpacing' | 'lineHeight' | 'wordSpacing';
 export type TypographyParameter = NumericTypographyParameter | 'curve';
@@ -158,10 +159,7 @@ export default function TypographyStudio(props: TypographyStudioProps) {
 
             {/* ── PSD-style one-tap Text Effects ── */}
             <div className="space-y-2.5" data-testid="text-effects-section">
-              <SectionTitle icon={<Sparkles size={13} />}>Text Effects</SectionTitle>
-              <p className="text-[10px] leading-snug text-muted-foreground">
-                One tap sets Color, Stroke, Shadow and 3D together. Fine-tune any of them afterwards in their own studios.
-              </p>
+              <SectionTitle icon={<TextEffectIcon size={14} />}>Text Effects</SectionTitle>
               <button
                 type="button"
                 onClick={() => props.onApplyEffect(NO_TEXT_EFFECT_ID)}
@@ -170,7 +168,6 @@ export default function TypographyStudio(props: TypographyStudioProps) {
                 data-testid="text-effect-none"
               >
                 <span className="text-[11px] font-semibold text-foreground">Reset / None</span>
-                <span className="text-[10px] text-muted-foreground">Clean flat text</span>
               </button>
 
               {TEXT_EFFECT_CATEGORIES.map((category) => (

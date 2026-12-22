@@ -1,12 +1,11 @@
 import { createElement, useCallback, useRef, type MutableRefObject } from 'react';
-import localforage from 'localforage';
 import type { CanvasController } from '@/hooks/useFabricCanvas';
 import { createProject, deleteProjectById, setActiveProjectId, type Project } from '@/hooks/useProjects';
 import { useEditor, type CanvasBgConfig } from '@/store/editorStore';
 import { resolveCanvasBackground } from '@/lib/canvasBackground';
 import { useToast } from '@/hooks/use-toast';
 import { ToastAction, type ToastActionElement } from '@/components/ui/toast';
-import { FONTS_STORE_KEY, type StoredFont } from '@/components/editor/FontUploader';
+import { getStoredFonts } from '@/lib/fontStore';
 import { prepareSpxDesign, type PreparedDesign } from '@/lib/incomingProject';
 import { buildSpx, sanitizeSpxName } from '@/utils/spxProject';
 import { saveSpxFile } from '@/utils/spxPlatform';
@@ -60,7 +59,7 @@ export function useSpxProject(params: UseSpxProjectParams) {
       background: resolveCanvasBackground(canvasBg, canvasData),
       canvasData,
       previewDataUrl: controller.exportCanvas('png', 1, Math.min(1, 512 / Math.max(canvasSize.width, canvasSize.height))),
-      fonts: (await localforage.getItem<StoredFont[]>(FONTS_STORE_KEY)) || [],
+      fonts: await getStoredFonts(),
       author: getCreatorAuthor(),
     });
     return { bytes, name: projectName };
@@ -109,7 +108,7 @@ export function useSpxProject(params: UseSpxProjectParams) {
         background: canvasBg ?? resolveCanvasBackground(base, project.canvasJSON),
         canvasData: project.canvasJSON,
         previewDataUrl: project.thumbnail,
-        fonts: (await localforage.getItem<StoredFont[]>(FONTS_STORE_KEY)) || [],
+        fonts: await getStoredFonts(),
         author: getCreatorAuthor(),
       });
       const result = await saveSpxFile(bytes, sanitizeSpxName(project.name));

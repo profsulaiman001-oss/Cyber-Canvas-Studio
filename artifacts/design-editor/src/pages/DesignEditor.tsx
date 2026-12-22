@@ -1,3 +1,4 @@
+import { TrueScaleHost } from '@/components/truescale/TrueScale';
 import { CutoutPanel } from '@/components/editor/CutoutPanel';
 import { useRef, useState, useEffect, useCallback, useMemo } from 'react';
 import { useFabricCanvas, type PaintedBackground } from '@/hooks/useFabricCanvas';
@@ -1679,6 +1680,7 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
           )}
 
           <ZoomPanel controller={controller} />
+          <TrueScaleHost controller={controller} />
 
           {/* Mockup frame controls — only for a selected mockup frame and no other tray open */}
           {selectedIsMockup && !brushActive && !penActive && !vectorEditActive

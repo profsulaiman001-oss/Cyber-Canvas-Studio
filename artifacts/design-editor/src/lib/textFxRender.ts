@@ -14,6 +14,7 @@
  * The live preview, timeline scrubbing and the GIF / video export all go through
  * `applyAnimationAtTime`, so they all reach this renderer with the same state.
  */
+import { fxPad } from '@/lib/textEffectStack';
 import type { TextFxState } from '@/lib/animation';
 import {
   GLITCH_BANDS,
@@ -104,7 +105,7 @@ function visualPad(obj: TextLike, refSize: number): number {
   const shadow = obj.shadow;
   if (shadow) pad += (Number(shadow.blur) || 0) + Math.abs(Number(shadow.offsetX) || 0) + Math.abs(Number(shadow.offsetY) || 0);
   if (obj._depth3d?.enabled) pad += (Number(obj._depth3d.steps) || 0) * 1.5;
-  return Math.min(1500, pad);
+  return Math.min(1500, pad + fxPad(obj));
 }
 
 function readBox(obj: TextLike): Rect {

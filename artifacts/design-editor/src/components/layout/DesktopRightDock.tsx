@@ -1,3 +1,4 @@
+import { Wand2 } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import DockResizeHandle, { loadDockWidth } from './DockResizeHandle';
 import {
@@ -49,6 +50,7 @@ export const DOCK_TABS: DockTab[] = [
   { id: 'texture-tool', label: 'Texture Studio', icon: <Grip size={17} />, needsSelection: true },
   { id: 'shadows', label: 'Shadows', icon: <ShadowIcon size={17} />, needsSelection: true },
   { id: 'threeD', label: '3D Extrusion Studio', icon: <Box size={17} /> },
+  { id: 'effects', label: 'Effects', icon: <Wand2 size={17} /> },
   { id: 'animate', label: 'Animation Studio', icon: <Clapperboard size={17} /> },
   { id: 'stroke', label: 'Stroke', icon: <PenLine size={17} />, needsSelection: true },
   { id: 'adjust', label: 'Adjust', icon: <SlidersVertical size={17} />, needsSelection: true },

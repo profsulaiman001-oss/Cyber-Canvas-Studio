@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, ChevronDown, ChevronUp, Contrast, Feather, Pipette, RotateCcw, Replace, SlidersHorizontal, X, type LucideIcon } from 'lucide-react';
+import { ChevronDown, ChevronUp, Contrast, Feather, Pipette, RotateCcw, SlidersHorizontal, type LucideIcon } from 'lucide-react';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -35,80 +35,10 @@ const PARAMS: { id: EraserParam; label: string; icon: LucideIcon }[] = [
   { id: 'shading', label: 'Shade Preservation', icon: Contrast },
 ];
 
-const MODES: { id: ColorEraserMode; label: string; icon: React.ReactNode }[] = [
-  { id: 'erase', label: 'Erase Color', icon: <ColorEraserIcon size={13} /> },
-  { id: 'replace', label: 'Replace Color', icon: <Replace size={13} /> },
+const MODES: { id: ColorEraserMode; label: string; studioLabel: string }[] = [
+  { id: 'erase', label: 'Erase Color', studioLabel: 'Color Eraser' },
+  { id: 'replace', label: 'Replace Color', studioLabel: 'Replacer' },
 ];
-
-function ModeSelector({ tool, iconOnly }: { tool: ColorEraserTool; iconOnly?: boolean }) {
-  return (
-    <div
-      role="radiogroup"
-      aria-label="Color eraser mode"
-      className={`grid grid-cols-2 gap-0.5 rounded-xl ${iconOnly ? 'shrink-0 p-0.5' : 'min-w-0 flex-1 p-1'}`}
-      style={{ background: 'rgba(255,255,255,0.05)' }}
-      data-testid="color-eraser-mode-selector"
-    >
-      {MODES.map((m) => {
-        const active = tool.settings.mode === m.id;
-        return (
-          <button
-            key={m.id}
-            type="button"
-            role="radio"
-            aria-checked={active}
-            onClick={() => tool.update({ mode: m.id })}
-            aria-label={m.label}
-            title={m.label}
-            data-testid={`color-eraser-mode-${m.id}`}
-            className={`flex h-8 items-center justify-center gap-1 rounded-lg text-[10px] font-semibold transition-colors ${iconOnly ? 'w-7' : 'min-w-0 truncate px-1'}`}
-            style={{ color: active ? '#0d1117' : 'rgba(255,255,255,0.7)', background: active ? ACCENT : 'transparent' }}
-          >
-            {m.icon}
-            {!iconOnly && <span className="truncate">{m.label}</span>}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-function SliderRow({ label, value, onChange }: { label: string; value: number; onChange: (v: number) => void }) {
-  return (
-    <div className="min-w-0 space-y-1.5">
-      <div className="flex min-w-0 items-center justify-between gap-2">
-        <span className="truncate text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{label}</span>
-        <span className="shrink-0 font-mono text-[10px] tabular-nums text-primary">{Math.round(value)}%</span>
-      </div>
-      <Slider min={0} max={100} step={1} value={[value]} onValueChange={([v]) => onChange(v)} aria-label={label} />
-    </div>
-  );
-}
-
-function ScopeToggle({ tool }: { tool: ColorEraserTool }) {
-  const { contiguous } = tool.settings;
-  return (
-    <div className="min-w-0 space-y-1.5">
-      <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Match area</span>
-      <div role="radiogroup" aria-label="Match area" className="grid grid-cols-2 gap-1 rounded-xl p-1" style={{ background: 'rgba(255,255,255,0.05)' }}>
-        {[{ v: true, l: 'Contiguous' }, { v: false, l: 'Global' }].map((o) => (
-          <button
-            key={o.l}
-            type="button"
-            role="radio"
-            aria-checked={contiguous === o.v}
-            onClick={() => tool.update({ contiguous: o.v })}
-            data-testid={`color-eraser-scope-${o.l.toLowerCase()}`}
-            className="h-8 min-w-0 truncate rounded-lg px-1 text-[10px] font-semibold transition-colors"
-            style={{ color: contiguous === o.v ? '#0d1117' : 'rgba(255,255,255,0.7)', background: contiguous === o.v ? ACCENT : 'transparent' }}
-          >
-            {o.l}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
 
 const revealPicker = (node: HTMLDivElement | null) => node?.scrollIntoView({ block: 'nearest' });
 
@@ -148,7 +78,7 @@ function ReplacementPicker({ tool, studio }: { tool: ColorEraserTool; studio?: b
           </span>
         </button>
       )}
-      <div className="flex min-w-0 flex-wrap gap-1.5">
+      {studio && <div className="flex min-w-0 flex-wrap gap-1.5">
         {SWATCHES.map((c) => {
           const active = color.toLowerCase() === c.toLowerCase();
           return (
@@ -163,7 +93,7 @@ function ReplacementPicker({ tool, studio }: { tool: ColorEraserTool; studio?: b
             />
           );
         })}
-      </div>
+      </div>}
       {open && (
         <div
           ref={revealPicker}
@@ -178,76 +108,6 @@ function ReplacementPicker({ tool, studio }: { tool: ColorEraserTool; studio?: b
         </div>
       )}
     </div>
-  );
-}
-
-function TargetChip({ tool }: { tool: ColorEraserTool }) {
-  const t = tool.ui.target;
-  return (
-    <div className="flex min-w-0 items-center gap-2" data-testid="color-eraser-target">
-      <span
-        className="h-7 w-7 shrink-0 rounded-lg border border-white/20"
-        style={{ background: t?.hex ?? 'transparent', backgroundImage: t ? undefined : 'repeating-conic-gradient(#2a2f3a 0% 25%, #1a1d25 0% 50%)', backgroundSize: '8px 8px' }}
-      />
-      <div className="min-w-0 text-[11px] leading-snug">
-        {t ? (
-          <>
-            <span className="font-mono uppercase text-foreground">{t.hex}</span>
-            <span className="text-muted-foreground"> · tap to re-pick</span>
-          </>
-        ) : (
-          <span className="text-muted-foreground">Tap a color on an image to target it.</span>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function ResetButton({ tool }: { tool: ColorEraserTool }) {
-  return (
-    <button
-      type="button"
-      onClick={tool.reset}
-      disabled={!tool.ui.dirty}
-      aria-label="Reset to original"
-      title="Reset to original"
-      data-testid="color-eraser-reset"
-      className="flex h-8 shrink-0 items-center justify-center gap-1 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 text-[11px] font-medium text-slate-200 transition-colors hover:bg-white/[0.08] disabled:opacity-35"
-    >
-      <RotateCcw size={12} />
-      Reset
-    </button>
-  );
-}
-
-function CloseButton({ tool }: { tool: ColorEraserTool }) {
-  return (
-    <button
-      type="button"
-      onClick={tool.close}
-      data-testid="color-eraser-close"
-      className="flex h-8 shrink-0 items-center justify-center gap-1 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 text-[11px] font-medium text-[#ff9b9b] transition-colors hover:bg-white/[0.08]"
-    >
-      <X size={12} />
-      Close
-    </button>
-  );
-}
-
-function ApplyButton({ tool, iconOnly }: { tool: ColorEraserTool; iconOnly?: boolean }) {
-  return (
-    <button
-      type="button"
-      onClick={tool.apply}
-      disabled={!tool.ui.dirty}
-      aria-label="Apply color change"
-      title="Apply"
-      data-testid="color-eraser-apply"
-      className={`flex h-8 shrink-0 items-center justify-center rounded-lg text-[11px] font-bold transition-opacity disabled:opacity-35 ${iconOnly ? 'w-8' : 'px-3.5'}`}
-      style={{ background: ACCENT, color: '#0d1117' }}
-    >
-      {iconOnly ? <Check size={16} strokeWidth={3} /> : 'Apply'}
-    </button>
   );
 }
 
@@ -266,10 +126,10 @@ function StudioSlider({ label, value, onChange }: { label: string; value: number
   );
 }
 
-function StudioMode({ tool }: { tool: ColorEraserTool }) {
+function StudioMode({ tool, mobile }: { tool: ColorEraserTool; mobile?: boolean }) {
   return (
     <div className="space-y-2">
-      <span className="text-[11px] text-muted-foreground">Mode</span>
+      <span className="text-[11px] text-muted-foreground">{mobile ? 'Color mode' : 'Mode'}</span>
       <div role="radiogroup" aria-label="Color eraser mode" className="flex flex-wrap gap-2" data-testid="color-eraser-mode-selector">
         {MODES.map((m) => {
           const active = tool.settings.mode === m.id;
@@ -283,7 +143,7 @@ function StudioMode({ tool }: { tool: ColorEraserTool }) {
               data-testid={`color-eraser-mode-${m.id}`}
               className={studioChip(active)}
             >
-              {m.label}
+              {mobile ? m.studioLabel : m.label}
             </button>
           );
         })}
@@ -328,23 +188,6 @@ function StudioTarget({ tool }: { tool: ColorEraserTool }) {
         />
         <span className="font-mono text-[10px] text-muted-foreground">{t ? t.hex.toUpperCase() : 'No color selected'}</span>
       </div>
-    </div>
-  );
-}
-
-function Controls({ tool }: { tool: ColorEraserTool }) {
-  const { settings } = tool;
-  return (
-    <div className="min-w-0 space-y-3">
-      <SliderRow label="Tolerance" value={settings.tolerance} onChange={(v) => tool.update({ tolerance: v })} />
-      <SliderRow label="Softness / Feather" value={settings.softness} onChange={(v) => tool.update({ softness: v })} />
-      <ScopeToggle tool={tool} />
-      {settings.mode === 'replace' && (
-        <>
-          <ReplacementPicker tool={tool} />
-          <SliderRow label="Shade Preservation" value={settings.shading} onChange={(v) => tool.update({ shading: v })} />
-        </>
-      )}
     </div>
   );
 }
@@ -412,41 +255,64 @@ export default function ColorEraserPanel({ tool }: ColorEraserPanelProps) {
   const ActiveIcon = active.icon;
   const value = settings[active.id];
 
-  // Mobile: collapsible drawer above an always-visible mini bar.
+  // Failed taps still need feedback while the studio is closed; the success note stays inside it.
+  const alert = !expanded && tool.ui.message && !tool.ui.message.startsWith('Applied') ? tool.ui.message : null;
+
+  // Mobile: Eraser-style studio drawer above a compact quick-strip.
   return (
     <DockableTray floatingClassName={FLOATING} data-testid="color-eraser-panel">
       <div
-        className={`overflow-hidden rounded-2xl transition-all duration-300 ease-in-out ${
-          expanded ? 'visible mb-2 max-h-[min(38vh,340px)] opacity-100' : 'pointer-events-none invisible max-h-0 opacity-0'
+        className={`flex flex-col overflow-hidden rounded-2xl transition-all duration-300 ease-in-out ${
+          expanded ? 'visible mb-2 max-h-[min(44vh,420px)] opacity-100' : 'pointer-events-none invisible max-h-0 opacity-0'
         }`}
         style={{
           background: '#11141A',
           border: expanded ? '1px solid rgba(0,245,255,0.25)' : '1px solid transparent',
           boxShadow: expanded ? '0 -8px 30px rgba(0,0,0,0.45)' : 'none',
         }}
+        data-testid="color-eraser-studio"
       >
-        <div className="max-h-[min(38vh,340px)] space-y-3 overflow-y-auto overscroll-contain px-3.5 pb-3.5 pt-2.5">
-          <div className="flex min-w-0 items-center gap-2">
-            <div className="min-w-0 flex-1">
-              <TargetChip tool={tool} />
-            </div>
-            <ResetButton tool={tool} />
-            <CloseButton tool={tool} />
+        <div className="min-h-0 space-y-4 overflow-y-auto overscroll-contain px-4 pb-3 pt-3">
+          <div className="flex items-center gap-2">
+            <ColorEraserIcon size={14} className="text-primary" />
+            <span className="text-xs font-semibold text-primary">Color Eraser Studio</span>
           </div>
-          <Controls tool={tool} />
+          <StudioMode tool={tool} mobile />
+          <div className="space-y-3 border-t border-border pt-3">
+            <StudioTarget tool={tool} />
+            {settings.mode === 'replace' && <ReplacementPicker tool={tool} />}
+            {message}
+          </div>
+          <div className="space-y-3 border-t border-border pt-3">
+            {params.map((p) => (
+              <StudioSlider key={p.id} label={p.label} value={settings[p.id]} onChange={(v) => tool.update({ [p.id]: v })} />
+            ))}
+          </div>
+          <div className="border-t border-border pt-3">
+            <StudioScope tool={tool} />
+          </div>
+        </div>
+        {/* Pinned below the scroll area so Apply is always reachable. */}
+        <div className="mx-4 flex shrink-0 justify-end gap-2 border-t border-border py-3">
+          <button type="button" className={`${studioChip()} inline-flex items-center gap-1`} onClick={tool.reset} disabled={!tool.ui.dirty} data-testid="color-eraser-reset">
+            <RotateCcw size={12} />Reset
+          </button>
+          <button type="button" className={studioChip()} onClick={tool.close} data-testid="color-eraser-close">Close</button>
+          <button type="button" className={studioChip(true)} onClick={tool.apply} disabled={!tool.ui.dirty} data-testid="color-eraser-apply" aria-label="Apply color change">Apply</button>
         </div>
       </div>
-      {(!tool.ui.target || tool.ui.message) && (
+      {alert && (
         <p
+          role="status"
           className="mb-1.5 rounded-full px-3 py-1 text-center text-[10px] leading-snug"
           style={{ background: 'rgba(17,20,26,0.92)', color: ACCENT, border: '1px solid rgba(0,245,255,0.2)' }}
-          data-testid="color-eraser-hint"
+          data-testid="color-eraser-alert"
         >
-          {tool.ui.message ?? 'Tap a color on the image to target it'}
+          {alert}
         </p>
       )}
       <div
-        className="flex items-center gap-1 rounded-2xl px-2 py-2.5"
+        className="flex w-full items-center gap-2 rounded-2xl px-2.5 py-2.5"
         style={{ background: '#11141A', border: '1px solid rgba(0,245,255,0.3)', boxShadow: '0 4px 24px rgba(0,0,0,0.55), 0 0 18px rgba(0,245,255,0.08)' }}
         data-testid="color-eraser-mini-bar"
       >
@@ -454,7 +320,7 @@ export default function ColorEraserPanel({ tool }: ColorEraserPanelProps) {
           <DropdownMenuTrigger asChild>
             <button
               type="button"
-              className="relative flex h-8 w-11 shrink-0 items-center justify-center gap-0.5 rounded-lg border border-white/10 bg-white/[0.04] text-primary hover:bg-primary/10"
+              className="relative flex h-8 w-12 max-w-[48px] shrink-0 items-center justify-center gap-0.5 rounded-lg border border-white/10 bg-white/[0.04] px-1.5 text-primary hover:bg-primary/10"
               aria-label={`Color eraser parameter: ${active.label}`}
               title={active.label}
               data-testid="color-eraser-param"
@@ -488,20 +354,18 @@ export default function ColorEraserPanel({ tool }: ColorEraserPanelProps) {
             </DropdownMenuRadioGroup>
           </DropdownMenuContent>
         </DropdownMenu>
-        <div className="min-w-0 flex-1 px-1">
+        <div className="min-w-0 flex-1">
           <Slider min={0} max={100} step={1} value={[value]} onValueChange={([v]) => tool.update({ [active.id]: v })} aria-label={active.label} />
         </div>
-        <span className="w-8 shrink-0 text-right font-mono text-[10px] tabular-nums text-primary">{Math.round(value)}%</span>
-        <ModeSelector tool={tool} iconOnly />
-        <ApplyButton tool={tool} iconOnly />
+        <span className="min-w-[42px] shrink-0 text-right font-mono text-[10px] tabular-nums text-primary">{Math.round(value)}%</span>
         <button
           type="button"
           onClick={() => setExpanded((v) => !v)}
           aria-label={expanded ? 'Collapse color eraser controls' : 'Expand color eraser controls'}
           data-dock-toggle="true"
+          aria-expanded={expanded}
           data-testid="color-eraser-expand"
-          className="flex h-8 w-7 shrink-0 items-center justify-center rounded-lg"
-          style={{ color: ACCENT, background: expanded ? 'rgba(0,245,255,0.12)' : 'rgba(255,255,255,0.05)' }}
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-primary transition-colors hover:bg-primary/10"
         >
           {expanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
         </button>

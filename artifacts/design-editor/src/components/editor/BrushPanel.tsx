@@ -45,7 +45,7 @@ import { useEditor } from '@/store/editorStore';
 import type { BrushPreset } from '@/hooks/useFabricCanvas';
 import ColorPicker from './ColorPicker';
 import { useDock } from '@/components/layout/DockContext';
-import DockableTray from '@/components/layout/DockableTray';
+import DockableTray, { MINI_TRAY_FLOATING } from '@/components/layout/DockableTray';
 
 interface BrushPanelProps {
   open: boolean;
@@ -236,7 +236,7 @@ export default function BrushPanel({ open, onColorChange }: BrushPanelProps) {
 
   return (
     <DockableTray
-      floatingClassName="absolute bottom-full left-1/2 z-[9999] mb-2 w-[min(420px,calc(100vw-16px))] -translate-x-1/2"
+      floatingClassName={MINI_TRAY_FLOATING}
       data-testid="brush-panel"
     >
       {/* Brush Studio: expanded mobile drawer and the permanent desktop dock view. */}

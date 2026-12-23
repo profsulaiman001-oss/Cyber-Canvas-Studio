@@ -8,7 +8,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { useEditor } from '@/store/editorStore';
 import { useDock } from '@/components/layout/DockContext';
-import DockableTray from '@/components/layout/DockableTray';
+import DockableTray, { MINI_TRAY_FLOATING } from '@/components/layout/DockableTray';
 import PerspectiveIcon from '@/components/icons/PerspectiveIcon';
 import type { PerspectiveTool } from '@/hooks/usePerspectiveTool';
 import { MAX_SKEW_DEG, type PerspectiveAdjust, type PerspectiveMode } from '@/lib/perspectiveMath';
@@ -26,10 +26,10 @@ const MODES: { id: PerspectiveMode; label: string; icon: ReactNode }[] = [
 ];
 
 const SLIDERS: { key: keyof PerspectiveAdjust; label: string; min: number; max: number; unit: string }[] = [
-  { key: 'skewX', label: 'Horizontal Skew', min: -MAX_SKEW_DEG, max: MAX_SKEW_DEG, unit: '°' },
-  { key: 'skewY', label: 'Vertical Skew', min: -MAX_SKEW_DEG, max: MAX_SKEW_DEG, unit: '°' },
-  { key: 'tiltX', label: 'Perspective X Tilt', min: -100, max: 100, unit: '%' },
-  { key: 'tiltY', label: 'Perspective Y Tilt', min: -100, max: 100, unit: '%' },
+  { key: 'skewX', label: 'Horizontal skew', min: -MAX_SKEW_DEG, max: MAX_SKEW_DEG, unit: '°' },
+  { key: 'skewY', label: 'Vertical skew', min: -MAX_SKEW_DEG, max: MAX_SKEW_DEG, unit: '°' },
+  { key: 'tiltX', label: 'Perspective X tilt', min: -100, max: 100, unit: '%' },
+  { key: 'tiltY', label: 'Perspective Y tilt', min: -100, max: 100, unit: '%' },
 ];
 
 const PARAM_ICONS = { skewX: MoveHorizontal, skewY: MoveVertical, tiltX: FlipHorizontal2, tiltY: FlipVertical2 };
@@ -226,6 +226,97 @@ function ExpandedBody({ tool }: { tool: PerspectiveTool }) {
   );
 }
 
+const studioChip = (on = false) => `shrink-0 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition-colors ${on
+  ? 'border-[#00F5FF] bg-[#00F5FF]/15 text-[#00F5FF]' : 'border-white/10 bg-white/[0.04] text-slate-300 hover:border-[#00F5FF]/40 hover:text-[#00F5FF]'} disabled:cursor-not-allowed disabled:opacity-40`;
+
+/** Mobile sheet, laid out like Color Eraser / Shadow / 3D Extrusion Studio. */
+function MobileStudio({ tool }: { tool: PerspectiveTool }) {
+  const mode = tool.ui?.mode ?? 'free';
+  const gridOn = tool.ui?.gridOn ?? false;
+  const divisions = tool.ui?.gridDivisions ?? 4;
+  const busy = !!tool.ui?.busy;
+  return (
+    <>
+      <div className="min-h-0 space-y-4 overflow-y-auto overscroll-contain px-4 pb-3 pt-3">
+        <div className="flex items-center gap-2">
+          <PerspectiveIcon size={14} className="text-primary" />
+          <span className="text-xs font-semibold text-primary">Perspective Studio</span>
+        </div>
+        <div className="space-y-2">
+          <span className="text-[11px] text-muted-foreground">Distortion mode</span>
+          <div role="radiogroup" aria-label="Distortion mode" className="flex flex-wrap gap-2" data-testid="perspective-mode-selector">
+            {MODES.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                role="radio"
+                aria-checked={mode === m.id}
+                onClick={() => tool.setMode(m.id)}
+                data-testid={`perspective-mode-${m.id}`}
+                className={`${studioChip(mode === m.id)} inline-flex items-center gap-1`}
+              >
+                {m.icon}
+                {m.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="space-y-3 border-t border-border pt-3">
+          {SLIDERS.map((def) => {
+            const value = tool.ui?.adjust[def.key] ?? 0;
+            return (
+              <div key={def.key} className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] text-muted-foreground">{def.label}</span>
+                  <span className="font-mono text-[11px] tabular-nums text-primary">{Math.round(value)}{def.unit}</span>
+                </div>
+                <Slider
+                  min={def.min}
+                  max={def.max}
+                  step={1}
+                  value={[value]}
+                  onValueChange={([v]) => tool.setAdjust({ [def.key]: v })}
+                  onValueCommit={() => tool.settle()}
+                  aria-label={def.label}
+                  data-testid={`perspective-slider-${def.key}`}
+                />
+              </div>
+            );
+          })}
+        </div>
+        <div className="space-y-2 border-t border-border pt-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] text-muted-foreground">Perspective grid</span>
+            <Switch checked={gridOn} onCheckedChange={tool.setGrid} aria-label="Toggle perspective grid overlay" data-testid="perspective-grid-toggle" />
+          </div>
+          {gridOn && (
+            <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Grid density">
+              {[3, 4, 6, 8].map((n) => (
+                <button key={n} type="button" role="radio" aria-checked={divisions === n} onClick={() => tool.setGridDivisions(n)} className={studioChip(divisions === n)}>
+                  {n}×{n}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+        {tool.ui?.error && (
+          <p className="text-[11px] font-medium text-[#ff9b9b]" role="alert" data-testid="perspective-error">{tool.ui.error}</p>
+        )}
+      </div>
+      {/* Pinned below the scroll area so Apply is always reachable. */}
+      <div className="mx-4 flex shrink-0 justify-end gap-2 border-t border-border py-3">
+        <button type="button" className={`${studioChip()} inline-flex items-center gap-1`} onClick={tool.reset} disabled={!tool.ui?.canReset || busy} data-testid="perspective-reset">
+          <RotateCcw size={12} />Reset
+        </button>
+        <button type="button" className={studioChip()} onClick={tool.cancel} disabled={busy} data-testid="perspective-cancel">Cancel</button>
+        <button type="button" className={`${studioChip(true)} inline-flex items-center gap-1`} onClick={() => { void tool.apply(); }} disabled={!tool.ui?.dirty || busy} data-testid="perspective-apply" aria-label="Apply perspective">
+          {busy && <Loader2 size={12} className="animate-spin" />}Apply
+        </button>
+      </div>
+    </>
+  );
+}
+
 export default function PerspectivePanel({ tool }: PerspectivePanelProps) {
   const { state } = useEditor();
   const { docked } = useDock();
@@ -235,9 +326,10 @@ export default function PerspectivePanel({ tool }: PerspectivePanelProps) {
 
   if (state.activePanel !== 'perspective') return null;
 
-  const floating = 'absolute bottom-full left-1/2 z-[9999] mb-2 w-[min(680px,calc(100vw-24px))] -translate-x-1/2';
+  const floating = MINI_TRAY_FLOATING;
 
-  if (tool.availability !== 'ready' || !tool.ui) {
+  // Only real dead ends get a message; an eligible selection shows controls at once.
+  if (tool.availability !== 'ready') {
     return (
       <DockableTray floatingClassName={floating} data-testid="perspective-panel">
         <Message>
@@ -245,9 +337,7 @@ export default function PerspectivePanel({ tool }: PerspectivePanelProps) {
             ? 'This selection cannot be distorted. Select a single image, shape, text or group.'
             : tool.availability === 'no-selection'
               ? 'Select an image, shape, text or group on the canvas to place the 4-corner cage.'
-              : tool.availability === 'failed'
-                ? 'This object could not be captured for Perspective. Select a different layer, or close this panel and try again.'
-                : 'Preparing the high-resolution snapshot…'}
+              : 'This object could not be captured for Perspective. Select a different layer, or close this panel and try again.'}
         </Message>
       </DockableTray>
     );
@@ -270,25 +360,24 @@ export default function PerspectivePanel({ tool }: PerspectivePanelProps) {
   // Mobile: quick strip (always visible) + short studio drawer, so the object stays in view.
   const active = SLIDERS.find((d) => d.key === param) ?? SLIDERS[0];
   const ActiveIcon = PARAM_ICONS[active.key];
-  const value = tool.ui.adjust[active.key] ?? 0;
+  const value = tool.ui?.adjust[active.key] ?? 0;
 
   return (
     <DockableTray floatingClassName={floating} data-testid="perspective-panel">
       <div
-        className={`overflow-hidden rounded-2xl transition-all duration-300 ease-in-out ${
-          expanded ? 'mb-2 max-h-[min(62vh,460px)] opacity-100' : 'pointer-events-none max-h-0 opacity-0'
+        className={`flex flex-col overflow-hidden rounded-2xl transition-all duration-300 ease-in-out ${
+          expanded ? 'visible mb-2 max-h-[min(44vh,420px)] opacity-100' : 'pointer-events-none invisible max-h-0 opacity-0'
         }`}
         style={{
           background: '#11141A',
           border: expanded ? '1px solid rgba(0,245,255,0.25)' : '1px solid transparent',
           boxShadow: expanded ? '0 -8px 30px rgba(0,0,0,0.45)' : 'none',
         }}
+        data-testid="perspective-studio"
       >
-        <div className="max-h-[min(62vh,460px)] overflow-y-auto overscroll-contain px-4 pb-4 pt-3">
-          <ExpandedBody tool={tool} />
-        </div>
+        <MobileStudio tool={tool} />
       </div>
-      {tool.ui.error && !expanded && (
+      {tool.ui?.error && !expanded && (
         <p className="mb-1.5 rounded-xl bg-[#11141A] px-3 py-1.5 text-center text-[11px] font-medium text-[#ff9b9b]" role="alert" data-testid="perspective-error">
           {tool.ui.error}
         </p>

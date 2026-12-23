@@ -14,7 +14,7 @@ import { colorToHexInput, formatRgba, parseColor } from './colorUtils';
 import { Slider } from '@/components/ui/slider';
 import { useEditor } from '@/store/editorStore';
 import { useDock } from '@/components/layout/DockContext';
-import DockableTray from '@/components/layout/DockableTray';
+import DockableTray, { MINI_TRAY_FLOATING } from '@/components/layout/DockableTray';
 import ColorEraserIcon from '@/components/icons/ColorEraserIcon';
 import type { ColorEraserTool } from '@/hooks/useColorEraserTool';
 import type { ColorEraserMode } from '@/lib/colorReplace';
@@ -25,7 +25,7 @@ interface ColorEraserPanelProps {
 
 const ACCENT = '#00F5FF';
 const SWATCHES = ['#ff3b30', '#ff9500', '#ffcc00', '#34c759', '#00F5FF', '#0a84ff', '#7B2FFF', '#ff2d92', '#ffffff', '#000000'];
-const FLOATING = 'absolute bottom-full left-1/2 z-[9999] mb-2 w-[min(680px,calc(100vw-24px))] -translate-x-1/2';
+const FLOATING = MINI_TRAY_FLOATING;
 
 type EraserParam = 'tolerance' | 'softness' | 'shading';
 

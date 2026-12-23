@@ -25,6 +25,7 @@ import ColorStudioPanel, { type ColorStudioEyedropperContext } from '@/component
 import TextPanel from '@/components/editor/TextPanel';
 import ShapeModifiersPanel from '@/components/editor/ShapeModifiersPanel';
 import NudgePanel from '@/components/editor/NudgePanel';
+import { MINI_TRAY_FLOATING } from '@/components/layout/DockableTray';
 import AdjustPanel from '@/components/editor/AdjustPanel';
 import FiltersPanel from '@/components/editor/FiltersPanel';
 import ZoomPanel from '@/components/editor/ZoomPanel';
@@ -1642,13 +1643,11 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
 
           {/* The general alignment/nudge sheet is hidden while editing vector nodes. */}
           {!vectorEditActive && state.activePanel === 'nudge' && (
-            <div className="absolute bottom-full left-0 right-0 z-50 dock-reset">
-              <NudgePanel
-                onNudge={handleNudgeElement}
-                onAlign={controller.alignObjects}
-                onDistribute={controller.distributeObjects}
-              />
-            </div>
+            <NudgePanel
+              onNudge={handleNudgeElement}
+              onAlign={controller.alignObjects}
+              onDistribute={controller.distributeObjects}
+            />
           )}
 
           {/* Vector Node Panel — replaces nudge/zoom trays when in vector edit mode */}
@@ -1703,7 +1702,7 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
 
           {/* Corner Radius Tool overlay — compact micro-panel, only shown for rect objects */}
           {state.activePanel === 'radius-tool' && hasSelection && selectedType === 'rect' && !brushActive && !penActive && !vectorEditActive && (
-            <div className="dock-reset absolute bottom-full left-1/2 z-[9999] mb-2 w-[min(720px,calc(100vw-20px))] -translate-x-1/2">
+            <div className={`dock-reset ${MINI_TRAY_FLOATING}`}>
               <div
                 className="flex w-full items-center gap-2 rounded-2xl border px-2.5 py-2.5"
                 style={{

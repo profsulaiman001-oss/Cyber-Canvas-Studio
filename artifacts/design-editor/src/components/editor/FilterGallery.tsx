@@ -1,6 +1,7 @@
+import type { ReactNode } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { FabricImage } from 'fabric';
-import { Check, ChevronDown, ChevronUp } from 'lucide-react';
+import { ChevronDown, ChevronUp } from 'lucide-react';
 import { Slider } from '@/components/ui/slider';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { useDock } from '@/components/layout/DockContext';
@@ -35,7 +36,7 @@ function thumbnails(image: FabricImage) {
 
 const saved = (image: FabricImage) => image.filters.find((f) => f instanceof SpiexelGallery) as SpiexelGallery | undefined;
 
-export default function FilterGallery({ controller }: { controller: CanvasController }) {
+export default function FilterGallery({ controller, header }: { controller: CanvasController; header?: ReactNode }) {
   const { docked } = useDock();
   const selected = controller.selectedObject;
   const image = selected?.type === 'image' ? (selected as FabricImage) : null;
@@ -125,11 +126,11 @@ export default function FilterGallery({ controller }: { controller: CanvasContro
 
   if (!image) {
     return (
-      <div className={`${shell} text-center text-xs text-muted-foreground`}>
+      <div className={`${shell} space-y-2 text-center text-xs text-muted-foreground`}>
+        {header}
         {selected && selected.type !== 'activeSelection' ? (
           <>
-            Filters work on pixels. Converting turns this layer into an image (Undo reverses it).
-            <button type="button" className={`${button} mt-2 w-full`} onClick={() => void rasterize()}>Convert to image</button>
+            <button type="button" className={`${button} w-full`} onClick={() => void rasterize()}>Convert to image</button>
           </>
         ) : 'Select a single layer to use Filter Gallery.'}
       </div>
@@ -147,13 +148,14 @@ export default function FilterGallery({ controller }: { controller: CanvasContro
     <div data-testid="filter-gallery" className="w-full min-w-0 max-w-full space-y-2">
       {showGrid && (
         <div className={`${shell} ${docked ? '' : 'max-h-[40vh] overflow-y-auto'}`}>
+          {header && <div className="mb-3">{header}</div>}
           {[...new Set(GALLERY.map((f) => f.category))].map((category) => (
             <section key={category} className="mb-2">
               <h3 className="mb-1 text-[11px] font-semibold text-[#00F5FF]">{category}</h3>
               <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-4">
                 {GALLERY.filter((f) => f.category === category).map((f) => (
                   <button key={f.id} type="button" aria-pressed={f.id === effect}
-                    onClick={() => { preview(f.id, [...f.defaults]); setActive(0); if (!docked) setExpanded(false); }}
+                    onClick={() => { preview(f.id, [...f.defaults]); setActive(0); }}
                     className={`min-w-0 rounded-lg border bg-[#0d1117] p-1 ${f.id === effect ? 'border-[#00F5FF]' : 'border-white/10'}`}>
                     <img src={thumbs[f.id]} alt="" className="h-14 w-full rounded object-cover" />
                     <span className="block truncate text-[10px] text-slate-300">{f.name}</span>
@@ -170,10 +172,10 @@ export default function FilterGallery({ controller }: { controller: CanvasContro
               {slider(i)}
             </div>
           ))}
-          <div className="flex gap-2">
+          <div className={docked ? 'flex gap-2' : "sticky -bottom-2.5 z-10 -mb-2.5 flex gap-2 border-t border-border bg-[#11141A] py-2.5"}>
             <button type="button" className={button} onClick={reset}>Reset</button>
             <button type="button" className={button} onClick={() => { cancel(); const s = saved(image); setEffect(s?.effect ?? null); if (s) setParams([...s.params]); }}>Cancel</button>
-            {docked && <button type="button" className={`${button} !text-[#00F5FF]`} disabled={!filter} onClick={flush}>Apply</button>}
+            <button type="button" className={`${button} !text-[#00F5FF]`} disabled={!filter} onClick={flush} data-testid="filter-apply">Apply</button>
           </div>
         </div>
       )}
@@ -189,7 +191,6 @@ export default function FilterGallery({ controller }: { controller: CanvasContro
           </DropdownMenu>
           <div className="min-w-0 flex-1">{slider(active)}</div>
           <span className="w-7 shrink-0 text-right text-[10px] tabular-nums text-[#00F5FF]">{params[active]}</span>
-          <button type="button" aria-label="Apply filter" onClick={flush} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#00F5FF]/10 text-[#00F5FF]"><Check size={15} /></button>
           <button type="button" aria-label={expanded ? 'Hide filters' : 'Show filters'} aria-expanded={expanded} onClick={() => setExpanded(!expanded)} className="flex h-8 w-8 shrink-0 items-center justify-center text-[#00F5FF]">
             {expanded ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
           </button>

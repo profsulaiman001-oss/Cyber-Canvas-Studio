@@ -3,7 +3,7 @@ import {
   MousePointer2, Plus, Layers,
   PenTool, X, Paintbrush, Palette, Spline, Type, Layers2, SlidersVertical, Move,
   PenLine, Box, GitBranch, Hand, ZoomIn, Crop, ImagePlus, CaseSensitive,
-  Droplet, Sparkles, SquareRoundCorner, Maximize2, Grip, Eraser, Scissors, Clapperboard, Wand2,
+  Droplet, Blend, SquareRoundCorner, Maximize2, Grip, Eraser, Scissors, Clapperboard, Wand2,
 } from 'lucide-react';
 import { useEditor, ActivePanel } from '@/store/editorStore';
 import { haptic } from '@/lib/haptics';
@@ -429,7 +429,7 @@ export default function BottomToolbar({
     },
     {
       id: 'filterGallery',
-      icon: <Sparkles size={22} />,
+      icon: <Blend size={22} />,
       label: 'Filters',
       action: () => dispatch({ type: 'TOGGLE_PANEL', payload: 'filterGallery' }),
       disabled: !hasSelection,

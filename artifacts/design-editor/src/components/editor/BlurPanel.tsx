@@ -25,7 +25,7 @@ const META: Record<NumKey, { label: string; unit: string }> = {
   size: { label: 'Size', unit: 'px' },
   strength: { label: 'Strength', unit: '%' },
   hardness: { label: 'Hardness / Feather', unit: '%' },
-  radius: { label: 'Blur Radius', unit: 'px' },
+  radius: { label: 'Blur radius', unit: 'px' },
   feather: { label: 'Feather / Transition', unit: '%' },
 };
 
@@ -40,15 +40,21 @@ const modeKey = (s: BlurSettings): ModeKey => (s.mode === 'brush' ? 'brush' : s.
 const applyModeKey = (tool: BlurTool, k: ModeKey) =>
   tool.update(k === 'brush' ? { mode: 'brush' } : { mode: 'focus', shape: k });
 
-function SliderRow({ tool, k }: { tool: BlurTool; k: NumKey }) {
+// `studio` = the mobile expanded card, styled like Eraser Studio. The desktop dock keeps its own styling.
+const STUDIO_LABEL = 'truncate text-[11px] text-muted-foreground';
+const DOCK_LABEL = 'truncate text-[10px] font-semibold uppercase tracking-wider text-muted-foreground';
+const chip = (on: boolean) => `shrink-0 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition-colors ${on
+  ? 'border-[#00F5FF] bg-[#00F5FF]/15 text-[#00F5FF]' : 'border-white/10 bg-white/[0.04] text-slate-300 hover:border-[#00F5FF]/40 hover:text-[#00F5FF]'}`;
+
+function SliderRow({ tool, k, studio }: { tool: BlurTool; k: NumKey; studio?: boolean }) {
   const m = META[k];
   const lim = BLUR_LIMITS[k];
   const value = tool.settings[k];
   return (
     <div className="min-w-0 space-y-1.5">
       <div className="flex min-w-0 items-center justify-between gap-2">
-        <span className="truncate text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{m.label}</span>
-        <span className="shrink-0 font-mono text-[10px] tabular-nums text-primary">{Math.round(value)}{m.unit}</span>
+        <span className={studio ? STUDIO_LABEL : DOCK_LABEL}>{m.label}</span>
+        <span className={`shrink-0 font-mono tabular-nums text-primary ${studio ? 'text-[11px]' : 'text-[10px]'}`}>{Math.round(value)}{m.unit}</span>
       </div>
       <Slider
         min={lim.min}
@@ -64,8 +70,23 @@ function SliderRow({ tool, k }: { tool: BlurTool; k: NumKey }) {
 }
 
 function Segmented<T extends string>({
-  label, value, items, onChange, testId,
-}: { label: string; value: T; items: { id: T; label: string }[]; onChange: (v: T) => void; testId: string }) {
+  label, value, items, onChange, testId, studio,
+}: { label: string; value: T; items: { id: T; label: string }[]; onChange: (v: T) => void; testId: string; studio?: boolean }) {
+  if (studio) {
+    return (
+      <div className="min-w-0 space-y-2">
+        <span className="text-[11px] text-muted-foreground">{label}</span>
+        <div role="radiogroup" aria-label={label} className="flex flex-wrap gap-2" data-testid={testId}>
+          {items.map((it) => (
+            <button key={it.id} type="button" role="radio" aria-checked={it.id === value} onClick={() => onChange(it.id)}
+              data-testid={`${testId}-${it.id}`} className={chip(it.id === value)}>
+              {it.label}
+            </button>
+          ))}
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="min-w-0 space-y-1.5">
       <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{label}</span>
@@ -98,37 +119,40 @@ function Segmented<T extends string>({
   );
 }
 
-function Controls({ tool }: { tool: BlurTool }) {
+function Controls({ tool, studio }: { tool: BlurTool; studio?: boolean }) {
   const { settings } = tool;
+  const group = studio ? 'space-y-3 border-t border-border pt-3' : 'space-y-3';
   return (
-    <div className="min-w-0 space-y-3">
+    <div className={`min-w-0 ${studio ? 'space-y-4' : 'space-y-3'}`}>
       <Segmented
-        label="Mode"
+        studio={studio}
+        label={studio ? 'Blur mode' : 'Mode'}
         value={settings.mode}
         items={[{ id: 'brush', label: 'Blur Brush' }, { id: 'focus', label: 'Focus / Lens Blur' }]}
         onChange={(mode) => tool.update({ mode })}
         testId="blur-mode"
       />
       {settings.mode === 'brush' ? (
-        <>
-          <SliderRow tool={tool} k="size" />
-          <SliderRow tool={tool} k="strength" />
-          <SliderRow tool={tool} k="hardness" />
-        </>
+        <div className={group}>
+          <SliderRow tool={tool} k="size" studio={studio} />
+          <SliderRow tool={tool} k="strength" studio={studio} />
+          <SliderRow tool={tool} k="hardness" studio={studio} />
+        </div>
       ) : (
-        <>
+        <div className={group}>
           <Segmented
-            label="Focus Shape"
+            studio={studio}
+            label={studio ? 'Focus shape' : 'Focus Shape'}
             value={settings.shape}
             items={[{ id: 'radial', label: 'Radial' }, { id: 'linear', label: 'Linear (Tilt-Shift)' }]}
             onChange={(shape) => tool.update({ shape })}
             testId="blur-shape"
           />
-          <SliderRow tool={tool} k="radius" />
-          <SliderRow tool={tool} k="feather" />
+          <SliderRow tool={tool} k="radius" studio={studio} />
+          <SliderRow tool={tool} k="feather" studio={studio} />
           <label className="flex min-w-0 items-center justify-between gap-3">
-            <span className="truncate text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-              Invert Focus <span className="normal-case tracking-normal">(blur inside)</span>
+            <span className={studio ? STUDIO_LABEL : DOCK_LABEL}>
+              {studio ? 'Invert focus' : 'Invert Focus'} <span className="normal-case tracking-normal">(blur inside)</span>
             </span>
             <Switch
               checked={settings.invert}
@@ -137,13 +161,13 @@ function Controls({ tool }: { tool: BlurTool }) {
               data-testid="blur-invert"
             />
           </label>
-        </>
+        </div>
       )}
     </div>
   );
 }
 
-function ResetButton({ tool }: { tool: BlurTool }) {
+function ResetButton({ tool, subtle }: { tool: BlurTool; subtle?: boolean }) {
   return (
     <button
       type="button"
@@ -152,7 +176,9 @@ function ResetButton({ tool }: { tool: BlurTool }) {
       aria-label="Reset focus blur"
       title="Reset"
       data-testid="blur-reset"
-      className="flex h-8 shrink-0 items-center justify-center gap-1 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 text-[11px] font-medium text-slate-200 transition-colors hover:bg-white/[0.08] disabled:opacity-35"
+      className={`flex shrink-0 items-center justify-center gap-1 text-[11px] font-medium transition-colors disabled:opacity-35 ${subtle
+        ? 'h-6 rounded-md px-1.5 text-muted-foreground hover:text-primary'
+        : 'h-8 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 text-slate-200 hover:bg-white/[0.08]'}`}
     >
       <RotateCcw size={12} />
       Reset
@@ -252,18 +278,15 @@ export default function BlurPanel({ tool }: { tool: BlurTool }) {
           boxShadow: expanded ? '0 -8px 30px rgba(0,0,0,0.45)' : 'none',
         }}
       >
-        <div className="max-h-[min(46vh,380px)] space-y-3 overflow-y-auto overscroll-contain px-3.5 pb-3.5 pt-2.5">
+        <div className="max-h-[min(46vh,380px)] space-y-4 overflow-y-auto overscroll-contain px-4 pb-4 pt-3">
           <div className="flex min-w-0 items-center justify-between gap-2">
             <span className="flex min-w-0 items-center gap-2 text-xs font-semibold text-primary">
               <BlurIcon size={14} className="shrink-0" />
-              <span className="truncate">Blur</span>
+              <span className="truncate">Blur Studio</span>
             </span>
-            <div className="flex shrink-0 items-center gap-2">
-              <ResetButton tool={tool} />
-              <CloseButton tool={tool} />
-            </div>
+            <ResetButton tool={tool} subtle />
           </div>
-          <Controls tool={tool} />
+          <Controls tool={tool} studio />
         </div>
       </div>
       {message && (

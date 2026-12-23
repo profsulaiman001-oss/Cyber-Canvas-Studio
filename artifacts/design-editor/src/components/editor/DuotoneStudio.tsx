@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { FabricImage } from 'fabric';
 import { ArrowLeftRight, Check, ChevronDown, ChevronUp, RotateCcw } from 'lucide-react';
 import { Slider } from '@/components/ui/slider';
@@ -48,7 +48,7 @@ function StopRow({ label, value, open, onToggle, onChange, testid }: {
   );
 }
 
-export default function DuotoneStudio({ controller }: { controller: CanvasController }) {
+export default function DuotoneStudio({ controller, header }: { controller: CanvasController; header?: ReactNode }) {
   const { docked } = useDock();
   const selected = controller.selectedObject;
   const image = selected?.type === 'image' ? (selected as FabricImage) : null;
@@ -167,11 +167,11 @@ export default function DuotoneStudio({ controller }: { controller: CanvasContro
 
   if (!image) {
     return (
-      <div className={`${shell} text-center text-xs text-muted-foreground`} data-testid="duotone-studio">
+      <div className={`${shell} space-y-2 text-center text-xs text-muted-foreground`} data-testid="duotone-studio">
+        {header}
         {selected && selected.type !== 'activeSelection' ? (
           <>
-            Duotone works on pixels. Converting turns this layer into an image (Undo reverses it).
-            <button type="button" className={`${button} mt-2 w-full flex-none`} onClick={() => void rasterize()}>Convert to image</button>
+            <button type="button" className={`${button} w-full flex-none`} onClick={() => void rasterize()}>Convert to image</button>
           </>
         ) : 'Select a single image layer to use Duotone.'}
       </div>
@@ -192,7 +192,7 @@ export default function DuotoneStudio({ controller }: { controller: CanvasContro
         const on = activePreset?.id === p.id;
         return (
           <button key={p.id} type="button" aria-pressed={on} title={p.name}
-            onClick={() => { update({ shadow: p.shadow, mid: p.mid, highlight: p.highlight }); setOpenStop(null); if (!docked) setExpanded(false); }}
+            onClick={() => { update({ shadow: p.shadow, mid: p.mid, highlight: p.highlight }); setOpenStop(null); }}
             className={`min-w-0 rounded-lg border bg-[#0d1117] p-1 text-left transition-colors ${on ? 'border-[#00F5FF]' : 'border-white/10 hover:border-white/25'}`}
             data-testid={`duotone-preset-${p.id}`}>
             <span className="block h-4 w-full rounded-full border-2 border-[#0d1117] ring-1 ring-white/15"
@@ -275,11 +275,14 @@ export default function DuotoneStudio({ controller }: { controller: CanvasContro
     <div data-testid="duotone-studio" className="w-full min-w-0 max-w-full space-y-2">
       {expanded && (
         <div className={`${shell} max-h-[40vh] space-y-3 overflow-y-auto`} data-testid="duotone-drawer">
+          {header}
           {ramp}
           {presets}
           <div className="border-t border-white/10 pt-2">{stops}</div>
-          <div className="flex gap-2">
+          <div className="sticky -bottom-2.5 z-10 -mb-2.5 flex gap-2 border-t border-border bg-[#11141A] py-2.5">
             <button type="button" className={button} onClick={reset} data-testid="duotone-reset"><RotateCcw size={12} aria-hidden="true" />Reset</button>
+            <button type="button" className={button} onClick={revert} disabled={!dirty} data-testid="duotone-cancel">Cancel</button>
+            <button type="button" className={`${button} !text-[#00F5FF]`} onClick={apply} disabled={!dirty} data-testid="duotone-apply">Apply</button>
           </div>
         </div>
       )}
@@ -297,8 +300,6 @@ export default function DuotoneStudio({ controller }: { controller: CanvasContro
         </DropdownMenu>
         <div className="min-w-0 flex-1">{slider(activeKey)}</div>
         <span className="w-10 shrink-0 text-right text-[10px] tabular-nums text-[#00F5FF]" data-testid="duotone-active-value">{active.fmt(params[activeKey])}</span>
-        <button type="button" aria-label="Apply duotone" onClick={apply} disabled={!dirty} data-testid="duotone-apply"
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#00F5FF]/10 text-[#00F5FF] disabled:opacity-40"><Check size={15} /></button>
         <button type="button" aria-label={expanded ? 'Hide presets and colors' : 'Show presets and colors'} aria-expanded={expanded}
           onClick={() => setExpanded(!expanded)} data-testid="duotone-expand"
           className="flex h-8 w-8 shrink-0 items-center justify-center text-[#00F5FF]">

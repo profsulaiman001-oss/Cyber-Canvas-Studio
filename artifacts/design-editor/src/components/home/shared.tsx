@@ -19,7 +19,7 @@ export const HOME_COLORS = {
   text: '#E8EDF4',
 } as const;
 
-export type HomeTab = 'home' | 'templates' | 'recents' | 'settings';
+export type HomeTab = 'home' | 'templates' | 'recents' | 'settings' | 'receive';
 
 /** Layered dark surface: soft top sheen, hairline border, inner highlight and depth shadow. */
 export const panelStyle = {

@@ -41,8 +41,9 @@ export interface PerspectiveTool {
  * pointer-owning tool (pen / brush / 3D) is active.
  *
  * Safety rules (these are what keep the editor from ever going black):
- *  - the heavy snapshot is taken one frame AFTER the panel has painted, never
- *    inside React's commit phase;
+ *  - the heavy snapshot is taken AFTER the panel has painted (or on the first
+ *    control interaction, if that comes sooner), never inside React's commit
+ *    phase, so the panel itself opens with no loading state;
  *  - every session call is wrapped: an exception ends the session, restores the
  *    original object and closes the panel instead of unmounting the editor;
  *  - a failed start is remembered per object so it can never retry in a loop.
@@ -53,6 +54,8 @@ export function usePerspectiveTool(controller: CanvasController, suspended: bool
   const [ui, setUi] = useState<PerspectiveUiState | null>(null);
   const [failedTarget, setFailedTarget] = useState<FabricObject | null>(null);
   const sessionRef = useRef<PerspectiveSession | null>(null);
+  /** Starts the pending session right away; set while a start is scheduled. */
+  const startNowRef = useRef<(() => void) | null>(null);
   const controllerRef = useRef(controller);
   controllerRef.current = controller;
   const toastRef = useRef(toast);
@@ -105,10 +108,16 @@ export function usePerspectiveTool(controller: CanvasController, suspended: bool
     if (existing && existing.target === selected) return;
     if (existing) destroySession();
 
-    let cancelled = false;
+    let started = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let frame = 0;
     const target = selected;
-    const frame = requestAnimationFrame(() => {
-      if (cancelled) return;
+    const start = () => {
+      if (started) return;
+      started = true;
+      startNowRef.current = null;
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
       const canvas = controllerRef.current.getCanvas();
       if (!canvas || !canvas.getObjects().includes(target)) return;
 
@@ -148,11 +157,16 @@ export function usePerspectiveTool(controller: CanvasController, suspended: bool
       }
       sessionRef.current = session;
       setUi(session.getState());
-    });
+    };
+    startNowRef.current = start;
+    // rAF runs before the paint; the timeout queued from it runs after.
+    frame = requestAnimationFrame(() => { timer = setTimeout(start, 0); });
 
     return () => {
-      cancelled = true;
+      started = true;
+      startNowRef.current = null;
       cancelAnimationFrame(frame);
+      clearTimeout(timer);
     };
   }, [wantActive, selected, destroySession, dispatch, notify]);
 
@@ -165,6 +179,8 @@ export function usePerspectiveTool(controller: CanvasController, suspended: bool
 
   /** Runs a session call; any exception becomes a clean exit, never a crash. */
   const guarded = useCallback(<T,>(fn: (s: PerspectiveSession) => T): T | undefined => {
+    // A control used before the deferred start: build the session now.
+    if (!sessionRef.current) startNowRef.current?.();
     const s = sessionRef.current;
     if (!s) return undefined;
     try {
@@ -200,7 +216,8 @@ export function usePerspectiveTool(controller: CanvasController, suspended: bool
       }
     },
     cancel: () => {
-      guarded((s) => s.cancel());
+      // Nothing to undo if the session has not started yet: don't build it just to drop it.
+      if (sessionRef.current) guarded((s) => s.cancel());
       dispatch({ type: 'CLOSE_PANEL' });
     },
     fail,

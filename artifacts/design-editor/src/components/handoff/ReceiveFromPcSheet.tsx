@@ -30,7 +30,7 @@ async function uploadProject(target: Target, serialize: () => Promise<{ bytes: U
 }
 
 // The download lands in the "Open with" queue, so useIncomingFiles validates and opens it.
-const IncomingFile = registerPlugin<{
+export const IncomingFile = registerPlugin<{
   download: (options: Target) => Promise<void>;
   upload: (options: Target & { uri: string; name: string }) => Promise<void>;
 }>('IncomingFile');

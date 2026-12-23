@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { App as CapacitorApp } from '@capacitor/app';
-import { Clock, House, LayoutTemplate, QrCode, Settings as SettingsIcon, type LucideIcon } from 'lucide-react';
+import { ChevronLeft, Clock, House, LayoutTemplate, QrCode, Settings as SettingsIcon, type LucideIcon } from 'lucide-react';
 import { CsLogoMark } from '@/components/CyberStudioLogo';
 import CreateTab from '@/components/home/CreateTab';
 import TemplatesTab from '@/components/home/TemplatesTab';
 import RecentsTab from '@/components/home/RecentsTab';
 import SettingsTab from '@/components/home/SettingsTab';
+import ReceiveTab from '@/components/home/ReceiveTab';
 import { HOME_COLORS, type HomeTab } from '@/components/home/shared';
 import { listAllProjects, type Project } from '@/hooks/useProjects';
 import { useIsDesktop } from '@/hooks/useIsDesktop';
@@ -29,11 +30,20 @@ interface HomeScreenProps {
   onOpenProject: (project: Project, options: OpenProjectOptions) => void;
 }
 
-const TABS: { id: HomeTab; label: string; title: string; icon: LucideIcon }[] = [
+type TabEntry = { id: HomeTab; label: string; title: string; icon: LucideIcon };
+
+/** Desktop sidebar entries. */
+const TABS: TabEntry[] = [
   { id: 'home', label: 'Home', title: 'Create', icon: House },
   { id: 'templates', label: 'Templates', title: 'Templates', icon: LayoutTemplate },
   { id: 'recents', label: 'Recents', title: 'Recent Projects', icon: Clock },
   { id: 'settings', label: 'Settings', title: 'Settings', icon: SettingsIcon },
+];
+
+/** Phone bottom bar: Settings opens from the header logo, Receive takes its slot. */
+const MOBILE_TABS: TabEntry[] = [
+  ...TABS.filter((t) => t.id !== 'settings'),
+  { id: 'receive', label: 'Receive', title: 'Spiexel', icon: QrCode },
 ];
 
 export default function HomeScreen({ tab, onTabChange, onOpenProject }: HomeScreenProps) {
@@ -104,7 +114,15 @@ export default function HomeScreen({ tab, onTabChange, onOpenProject }: HomeScre
     onOpenProject(project, { isNew: false });
   }, [onOpenProject]);
 
-  // Android hardware back: return to the Home tab first, then leave the app.
+  // Where Settings was opened from, so its back button returns there.
+  const settingsReturnRef = useRef<HomeTab>('home');
+  const openSettings = () => {
+    settingsReturnRef.current = tab;
+    onTabChange('settings');
+  };
+  const closeSettings = () => onTabChange(settingsReturnRef.current);
+
+  // Android hardware back: close Settings, else return to the Home tab, then leave the app.
   const backRef = useRef({ tab, onTabChange });
   backRef.current = { tab, onTabChange };
   useEffect(() => {
@@ -114,7 +132,8 @@ export default function HomeScreen({ tab, onTabChange, onOpenProject }: HomeScre
     CapacitorApp.addListener('backButton', () => {
       if (closeHandoffSheet()) return;
       const { tab: current, onTabChange: change } = backRef.current;
-      if (current !== 'home') change('home');
+      if (current === 'settings') change(settingsReturnRef.current);
+      else if (current !== 'home') change('home');
       else void CapacitorApp.exitApp();
     }).then((h) => {
       if (disposed) void h.remove(); else handle = h;
@@ -122,11 +141,13 @@ export default function HomeScreen({ tab, onTabChange, onOpenProject }: HomeScre
     return () => { disposed = true; if (handle) void handle.remove(); };
   }, []);
 
-  const active = TABS.find((t) => t.id === tab) ?? TABS[0];
+  // The desktop layout has no Receive page (it keeps its sidebar button).
+  const shown: HomeTab = isDesktop && tab === 'receive' ? 'home' : tab;
+  const active = [...TABS, ...MOBILE_TABS].find((t) => t.id === shown) ?? TABS[0];
 
   const content = (
-    <div key={tab} className="animate-in fade-in duration-200">
-      {tab === 'home' && (
+    <div key={shown} className="animate-in fade-in duration-200">
+      {shown === 'home' && (
         <CreateTab
           settings={settings}
           projects={projects}
@@ -139,8 +160,8 @@ export default function HomeScreen({ tab, onTabChange, onOpenProject }: HomeScre
           onGoTab={onTabChange}
         />
       )}
-      {tab === 'templates' && <TemplatesTab isDesktop={isDesktop} busy={busy} onUseTemplate={handleTemplate} />}
-      {tab === 'recents' && (
+      {shown === 'templates' && <TemplatesTab isDesktop={isDesktop} busy={busy} onUseTemplate={handleTemplate} />}
+      {shown === 'recents' && (
         <RecentsTab
           projects={projects}
           status={status}
@@ -151,7 +172,8 @@ export default function HomeScreen({ tab, onTabChange, onOpenProject }: HomeScre
           onCreateNew={() => onTabChange('home')}
         />
       )}
-      {tab === 'settings' && (
+      {shown === 'receive' && <ReceiveTab />}
+      {shown === 'settings' && (
         <SettingsTab
           settings={settings}
           onUpdate={update}
@@ -186,7 +208,7 @@ export default function HomeScreen({ tab, onTabChange, onOpenProject }: HomeScre
           </div>
           <div className="flex flex-col gap-1" role="tablist" aria-orientation="vertical">
             {TABS.map(({ id, label, icon: Icon }) => {
-              const selected = id === tab;
+              const selected = id === shown;
               return (
                 <button
                   key={id}
@@ -249,22 +271,33 @@ export default function HomeScreen({ tab, onTabChange, onOpenProject }: HomeScre
           paddingRight: 'max(env(safe-area-inset-right, 0px), 16px)',
         }}
       >
-        <CsLogoMark size={26} />
-        <h1 className="text-base font-semibold tracking-tight" style={{ color: HOME_COLORS.text }}>{tab === 'home' ? 'Spiexel' : active.title}</h1>
-        {canReceiveFromPc() && (
+        {shown === 'settings' ? (
           <button
-          type="button"
-          onClick={openReceiveFromPc}
-          className="ml-auto flex h-9 items-center justify-center gap-1.5 rounded-full px-3 text-xs font-medium active:bg-white/10"
-          style={{ color: HOME_COLORS.accent, boxShadow: 'inset 0 0 0 1px rgba(0,245,255,0.3)' }}
-          data-testid="home-receive-from-pc"
-        >
-          <QrCode size={15} /> Receive from PC
-        </button>
+            type="button"
+            onClick={closeSettings}
+            className="-ml-2 flex h-10 w-10 shrink-0 items-center justify-center rounded-full active:bg-white/10"
+            style={{ color: HOME_COLORS.text }}
+            aria-label="Close settings"
+            data-testid="home-close-settings"
+          >
+            <ChevronLeft size={22} />
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={openSettings}
+            className="-ml-2 flex h-10 w-10 shrink-0 items-center justify-center rounded-full active:bg-white/10"
+            aria-label="Open settings"
+            data-testid="home-open-settings"
+          >
+            <CsLogoMark size={26} />
+          </button>
         )}
+        <h1 className="text-base font-semibold tracking-tight" style={{ color: HOME_COLORS.text }}>{shown === 'home' ? 'Spiexel' : active.title}</h1>
       </header>
 
       <main
+        key={shown}
         className="min-h-0 flex-1 overflow-y-auto px-4 py-4"
         style={{
           touchAction: 'pan-y',
@@ -288,8 +321,8 @@ export default function HomeScreen({ tab, onTabChange, onOpenProject }: HomeScre
         role="tablist"
         aria-label="Main"
       >
-        {TABS.map(({ id, label, icon: Icon }) => {
-          const selected = id === tab;
+        {MOBILE_TABS.map(({ id, label, icon: Icon }) => {
+          const selected = id === shown;
           return (
             <button
               key={id}

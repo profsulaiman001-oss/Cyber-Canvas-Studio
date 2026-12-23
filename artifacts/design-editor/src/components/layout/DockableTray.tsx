@@ -2,6 +2,13 @@ import { forwardRef, type HTMLAttributes } from 'react';
 import { useDock } from '@/components/layout/DockContext';
 import { cn } from '@/lib/utils';
 
+/**
+ * Shared mobile geometry for the single-row tool bars (Nudge, Color Eraser,
+ * Brush, Radius, Perspective), so their outer edges line up.
+ */
+export const MINI_TRAY_FLOATING =
+  'absolute bottom-full left-1/2 z-[9999] mb-2 w-[min(720px,calc(100vw-20px))] -translate-x-1/2';
+
 interface DockableTrayProps extends HTMLAttributes<HTMLDivElement> {
   /**
    * Mobile / non-docked positioning classes (the floating tray above the bottom

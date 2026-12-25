@@ -76,8 +76,8 @@ function AppShell() {
     void clearOpenTabsSession({ keepBackgrounds: true }).catch(() => undefined);
   }, []);
 
-  const exitToHome = useCallback(() => {
-    setHomeTab('home');
+  const exitToHome = useCallback((tab: HomeTab = 'home') => {
+    setHomeTab(tab);
     setView('home');
   }, []);
 

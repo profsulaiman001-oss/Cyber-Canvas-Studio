@@ -129,6 +129,39 @@ const TEMPLATES: StarterTemplate[] = [
     ],
   },
   {
+    id: 'editorial-poster', name: 'Editorial Poster', description: 'Crisp white exhibition poster.',
+    category: 'poster', tags: ['editorial', 'light', 'clean', 'white'],
+    width: 1080, height: 1350, background: '#FFFFFF',
+    elements: [
+      T('Forms of\nQuiet', 80, 90, 920, 170, '#111111', { weight: 700, lineHeight: 1, name: 'Title' }),
+      R(80, 500, 920, 620, '#2B59C3', { name: 'Block' }),
+      C(560, 640, 180, '#F2C14E', { name: 'Sun' }),
+      T('12 March to 4 May, City Gallery', 80, 1200, 920, 36, '#111111', { name: 'Details' }),
+    ],
+  },
+  {
+    id: 'daylight-market', name: 'Daylight Market', description: 'Bright flyer for a weekend event.',
+    category: 'story', tags: ['flyer', 'light', 'bright', 'event'],
+    width: 1080, height: 1920, background: '#FFD84D',
+    elements: [
+      C(240, 200, 300, '#FF6B4A', { name: 'Sun' }),
+      T('Sunday\nMarket', 80, 900, 920, 190, '#163A2F', { align: 'center', weight: 700, lineHeight: 1, name: 'Headline' }),
+      R(140, 1430, 800, 200, '#FFFFFF', { radius: 32, name: 'Info Card' }),
+      T('9 AM to 3 PM\nRiverside Park', 140, 1475, 800, 48, '#163A2F', { align: 'center', lineHeight: 1.3, name: 'Details' }),
+    ],
+  },
+  {
+    id: 'studio-card', name: 'Studio Card', description: 'Minimal cream business card.',
+    category: 'cards', tags: ['card', 'minimal', 'light', 'cream'],
+    width: 1050, height: 600, background: '#FBF7EE',
+    elements: [
+      R(0, 0, 28, 600, '#1F6F5C', { name: 'Edge' }),
+      T('Your Name', 100, 180, 800, 76, '#1C1C1C', { weight: 700, name: 'Name' }),
+      T('Independent designer', 100, 290, 800, 34, '#1F6F5C', { name: 'Role' }),
+      T('hello@example.com', 100, 450, 800, 30, '#55524C', { name: 'Contact' }),
+    ],
+  },
+  {
     id: 'sale-burst',
     name: 'Mega Sale',
     description: 'High-contrast promo for a product sale.',
@@ -308,7 +341,7 @@ function deepFreeze<T>(value: T): T {
 export const STARTER_TEMPLATES: readonly StarterTemplate[] = deepFreeze(TEMPLATES);
 
 /** Templates highlighted on the Home tab. */
-export const FEATURED_TEMPLATE_IDS = ['neon-launch', 'story-announcement', 'youtube-thumbnail', 'event-poster', 'business-card', 'title-slide'];
+export const FEATURED_TEMPLATE_IDS = ['minimal-quote', 'neon-launch', 'daylight-market', 'story-announcement', 'editorial-poster', 'youtube-thumbnail', 'studio-card', 'title-slide'];
 
 export function getFeaturedTemplates(): StarterTemplate[] {
   return FEATURED_TEMPLATE_IDS

@@ -117,7 +117,7 @@ export default function StorageCard({ settings, onUpdate, projects, isDesktop, o
         title: result.imported > 0 ? 'Projects imported' : 'Import failed',
         description:
           result.imported > 0
-            ? `${result.imported} design${result.imported === 1 ? '' : 's'} added to Recents` + (failed ? `; ${failed} skipped (${result.failed[0].reason})` : '.')
+            ? `${result.imported} design${result.imported === 1 ? '' : 's'} added to Projects` + (failed ? `; ${failed} skipped (${result.failed[0].reason})` : '.')
             : result.failed[0]?.reason ?? 'No Spiexel projects were found in the selected files.',
         variant: result.imported > 0 ? undefined : 'destructive',
       });

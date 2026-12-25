@@ -1,0 +1,163 @@
+import { useRef, useState } from 'react';
+import { Check, FileUp, Loader2, Send } from 'lucide-react';
+import ReceiveTab from './ReceiveTab';
+import { HOME_COLORS, panelStyle } from './shared';
+import { createProject, type Project } from '@/hooks/useProjects';
+import { useEditor, type CanvasBgConfig } from '@/store/editorStore';
+import { resolveCanvasBackground } from '@/lib/canvasBackground';
+import { getStoredFonts } from '@/lib/fontStore';
+import { getCreatorAuthor } from '@/lib/creatorProfile';
+import { prepareSpxDesign } from '@/lib/incomingProject';
+import { canReceiveFromPc, openSendToPc } from '@/lib/handoff';
+import { buildSpx, readSpx } from '@/utils/spxProject';
+
+const MODES = [['receive', 'Receive'], ['send', 'Send to PC'], ['import', 'Import .spx']] as const;
+const primary = 'flex h-12 w-full items-center justify-center gap-2 rounded-2xl text-sm font-semibold disabled:opacity-40';
+const primaryStyle = { background: HOME_COLORS.accent, color: '#041014' };
+const muted = { color: HOME_COLORS.muted };
+
+interface Props {
+  projects: Project[];
+  onOpen: (project: Project, bg: Partial<CanvasBgConfig> | null) => void;
+}
+
+interface Picked { bytes: ArrayBuffer; file: string; name: string; width: number; height: number; preview?: string }
+
+export default function TransferTab({ projects, onOpen }: Props) {
+  const { state, dispatch } = useEditor();
+  const [mode, setMode] = useState<(typeof MODES)[number][0]>('receive');
+  const [selected, setSelected] = useState<string | null>(null);
+  const [picked, setPicked] = useState<Picked | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const project = projects.find((p) => p.id === selected);
+
+  /** Same archive the editor builds, made from the stored record. */
+  const send = (p: Project) => openSendToPc(async () => ({
+    name: p.name,
+    bytes: await buildSpx({
+      name: p.name,
+      width: p.canvasWidth,
+      height: p.canvasHeight,
+      background: resolveCanvasBackground(state.canvasBg, p.canvasJSON),
+      canvasData: p.canvasJSON,
+      previewDataUrl: p.thumbnail,
+      fonts: await getStoredFonts(),
+      author: getCreatorAuthor(),
+    }),
+  }));
+
+  const pick = async (file?: File) => {
+    if (!file) return;
+    setError('');
+    setPicked(null);
+    setBusy(true);
+    try {
+      const bytes = await file.arrayBuffer();
+      const spx = await readSpx(bytes); // validates; nothing is stored yet
+      setPicked({ bytes, file: file.name, name: spx.name, width: spx.width, height: spx.height, preview: spx.previewDataUrl });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'That file isn’t a readable .spx project.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const open = async () => {
+    if (!picked || busy) return;
+    setBusy(true);
+    try {
+      const design = await prepareSpxDesign(picked.bytes);
+      design.fonts.forEach((name) => dispatch({ type: 'ADD_CUSTOM_FONT', payload: name }));
+      const record = await createProject({
+        name: design.name,
+        canvasJSON: design.canvasJSON,
+        thumbnail: design.thumbnail,
+        canvasWidth: design.width,
+        canvasHeight: design.height,
+      });
+      onOpen(record, design.canvasBg);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'The project couldn’t be opened.');
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="mx-auto w-full max-w-md space-y-4 pb-4" data-testid="transfer-hub">
+      <div className="grid grid-cols-3 gap-1 rounded-2xl p-1" style={panelStyle} role="tablist" aria-label="Transfer mode">
+        {MODES.map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={mode === id}
+            onClick={() => setMode(id)}
+            className="h-10 rounded-xl text-xs font-semibold"
+            style={mode === id ? { background: 'rgba(0,245,255,0.12)', color: HOME_COLORS.accent, boxShadow: 'inset 0 0 0 1px rgba(0,245,255,0.4)' } : muted}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {mode === 'receive' && <ReceiveTab />}
+
+      {mode === 'send' && (
+        <>
+          {projects.length === 0 && <p className="py-8 text-center text-sm" style={muted}>No saved projects yet. Create a design to send it.</p>}
+          <ul className="space-y-2">
+            {projects.map((p) => (
+              <li key={p.id}>
+                <button
+                  type="button"
+                  aria-pressed={p.id === selected}
+                  onClick={() => setSelected(p.id)}
+                  className="flex w-full items-center gap-3 rounded-2xl p-2.5 text-left"
+                  style={{ ...panelStyle, border: `1px solid ${p.id === selected ? HOME_COLORS.accent : HOME_COLORS.hairline}` }}
+                >
+                  {p.thumbnail
+                    ? <img src={p.thumbnail} alt="" className="h-14 w-14 shrink-0 rounded-lg object-contain" />
+                    : <span className="h-14 w-14 shrink-0 rounded-lg" style={{ background: HOME_COLORS.inset }} />}
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium" style={{ color: HOME_COLORS.text }}>{p.name}</span>
+                    <span className="block text-xs" style={muted}>{p.canvasWidth} × {p.canvasHeight}</span>
+                    <span className="block text-xs" style={muted}>Updated {new Date(p.updatedAt).toLocaleDateString()}</span>
+                  </span>
+                  {p.id === selected && <Check size={18} style={{ color: HOME_COLORS.accent }} />}
+                </button>
+              </li>
+            ))}
+          </ul>
+          <div className="sticky bottom-0">
+            <button type="button" className={primary} style={primaryStyle} disabled={!project || !canReceiveFromPc()} onClick={() => project && send(project)}>
+              <Send size={17} /> {canReceiveFromPc() ? 'Connect and send' : 'Sending needs the Android app'}
+            </button>
+          </div>
+        </>
+      )}
+
+      {mode === 'import' && (
+        <>
+          <input ref={input} type="file" accept=".spx,application/octet-stream,application/zip" hidden onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = ''; }} />
+          <button type="button" onClick={() => input.current?.click()} disabled={busy} className="flex w-full flex-col items-center gap-2 rounded-3xl border border-dashed border-cyan-400/40 px-4 py-8" style={{ background: HOME_COLORS.panel }}>
+            {busy ? <Loader2 className="animate-spin" style={{ color: HOME_COLORS.accent }} /> : <FileUp style={{ color: HOME_COLORS.accent }} />}
+            <span className="text-sm font-semibold" style={{ color: HOME_COLORS.text }}>Choose a .spx file</span>
+          </button>
+          {error && <p className="text-xs text-red-400" role="alert">{error}</p>}
+          {picked && (
+            <div className="space-y-3 rounded-3xl p-4" style={panelStyle}>
+              {picked.preview && <img src={picked.preview} alt="Project preview" className="mx-auto max-h-48 rounded-lg" />}
+              <div>
+                <p className="truncate text-sm font-semibold" style={{ color: HOME_COLORS.text }}>{picked.name}</p>
+                <p className="truncate text-xs" style={muted}>{picked.width} × {picked.height}, {picked.file}</p>
+              </div>
+              <button type="button" className={primary} style={primaryStyle} disabled={busy} onClick={() => void open()}>Open in editor</button>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

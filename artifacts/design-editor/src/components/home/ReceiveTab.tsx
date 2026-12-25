@@ -107,7 +107,7 @@ export default function ReceiveTab() {
       />
 
       <div className="relative flex flex-col items-center gap-3 pb-4 pt-1 text-center">
-        <h2 id="receive-title" className="text-2xl font-semibold tracking-tight" style={{ color: HOME_COLORS.text }}>Receive from PC</h2>
+        <h2 id="receive-title" className="sr-only" style={{ color: HOME_COLORS.text }}>Receive from PC</h2>
         <p
           className="flex h-7 items-center gap-2 rounded-full px-3 text-xs font-medium"
           style={{ color: available ? HOME_COLORS.accent : HOME_COLORS.muted, background: HOME_COLORS.inset, boxShadow: 'inset 0 0 0 1px rgba(0,245,255,0.18)' }}

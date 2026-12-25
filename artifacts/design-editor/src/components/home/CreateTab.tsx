@@ -85,7 +85,6 @@ export default function CreateTab({
         </span>
         <div className="min-w-0">
           <h2 className="text-[15px] font-semibold leading-tight tracking-tight" style={{ color: HOME_COLORS.text }}>Create New Design</h2>
-          <p className="mt-0.5 text-[11.5px]" style={{ color: HOME_COLORS.muted }}>Pick a size or start from a ratio</p>
         </div>
       </div>
 
@@ -113,8 +112,10 @@ export default function CreateTab({
         ) : (
           <span className="text-[11px]" style={{ color: HOME_COLORS.muted }}>—</span>
         )}
+      </div>
+      <div className="mt-2 flex justify-center">
         <span
-          className="absolute bottom-2 right-2.5 rounded-full px-2 py-0.5 text-[10.5px] font-medium tabular-nums"
+          className="rounded-full px-2 py-0.5 text-[10.5px] font-medium tabular-nums"
           style={{ background: 'rgba(255,255,255,0.05)', color: valid ? '#c4cedc' : '#ff7b7b', boxShadow: `inset 0 0 0 1px ${HOME_COLORS.hairline}` }}
         >
           {valid ? `${orientation} · ${megapixels.toFixed(megapixels < 10 ? 1 : 0)} MP` : `${MIN_CANVAS_PX}–${MAX_CANVAS_PX} px`}
@@ -171,7 +172,7 @@ export default function CreateTab({
       <div className="-mx-5 mt-4 overflow-x-auto px-5 pb-1" style={{ scrollbarWidth: 'none' }}>
         <div className="flex gap-2">
           {PRESETS.map((preset) => {
-            const active = valid && (w * preset.h === h * preset.w || w * preset.w === h * preset.h);
+            const active = valid && w === preset.w && h === preset.h;
             return (
               <button
                 key={preset.label}
@@ -220,7 +221,7 @@ export default function CreateTab({
 
   const recentSection = (
     <section>
-      <SectionHeader title="Recent Projects" subtitle="Pick up where you left off" actionLabel={projects.length > 0 ? 'See all' : undefined} onAction={() => onGoTab('recents')} />
+      <SectionHeader title="Recent Projects" actionLabel={projects.length > 0 ? 'See all' : undefined} onAction={() => onGoTab('recents')} />
       {projectsLoading ? (
         <p className="py-6 text-center text-xs" style={{ color: HOME_COLORS.muted }}>Loading projects…</p>
       ) : recent.length === 0 ? (
@@ -249,7 +250,7 @@ export default function CreateTab({
 
   const featuredSection = (
     <section>
-      <SectionHeader title="Starter Templates" subtitle="Ready-made layouts, fully editable" actionLabel="Browse all" onAction={() => onGoTab('templates')} />
+      <SectionHeader title="Starter Templates" actionLabel="Browse all" onAction={() => onGoTab('templates')} />
       {isDesktop ? (
         <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(176px, 1fr))' }}>
           {featured.map((t) => <TemplateCard key={t.id} template={t} onUse={() => onUseTemplate(t)} disabled={busy} />)}

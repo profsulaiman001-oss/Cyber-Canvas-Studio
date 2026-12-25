@@ -3,7 +3,7 @@ import { CutoutPanel } from '@/components/editor/CutoutPanel';
 import { useRef, useState, useEffect, useCallback, useMemo } from 'react';
 import { useFabricCanvas, type PaintedBackground } from '@/hooks/useFabricCanvas';
 import { resolveCanvasBackground } from '@/lib/canvasBackground';
-import { getActiveProjectId, loadProjectById, useProjects } from '@/hooks/useProjects';
+import { getActiveProjectId, loadProjectById, duplicateProject, useProjects } from '@/hooks/useProjects';
 import { captureArtboardThumbnail } from '@/lib/thumbnails';
 import { AUTO_SAVE_DELAYS, loadAppSettings } from '@/lib/appSettings';
 import { isModalPanel, useEditor } from '@/store/editorStore';
@@ -18,6 +18,7 @@ import MockupFrameControls from '@/components/editor/MockupFrameControls';
 import ExportDialog from '@/components/editor/ExportDialog';
 import CanvasSizeDialog from '@/components/editor/CanvasSizeDialog';
 import ProjectManager from '@/components/editor/ProjectManager';
+import MobileEditorDrawer from '@/components/editor/MobileEditorDrawer';
 import ProjectBrowserModal from '@/components/editor/ProjectBrowserModal';
 import AlignmentPanel from '@/components/editor/AlignmentPanel';
 import CanvasBgDialog, { type BackgroundEyedropperContext } from '@/components/editor/CanvasBgDialog';
@@ -147,7 +148,7 @@ interface DesignEditorProps {
    * "← Home". When omitted the editor behaves exactly as a standalone editor
    * (no Home button, no hardware-back handling).
    */
-  onExitToHome?: () => void;
+  onExitToHome?: (tab?: 'recents') => void;
   /** Receives a function that opens a design once the editor is ready (null on unmount). */
   onOpenerChange?: (opener: DesignOpener | null) => void;
 }
@@ -525,18 +526,9 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
       setProjectBrowserOpen((open) => !open);
       return;
     }
-    if (state.activePanel === 'project') {
-      dispatch({ type: 'TOGGLE_PANEL', payload: 'project' });
-      return;
-    }
-    if (state.isDirty) {
-      pendingProjectActionRef.current = null;
-      dispatch({ type: 'DISMISS_OVERLAYS' });
-      setExitDialogOpen(true);
-      return;
-    }
+    // Phones: the drawer only acts on this design, so no unsaved-changes prompt.
     dispatch({ type: 'TOGGLE_PANEL', payload: 'project' });
-  }, [dispatch, isDesktop, state.activePanel, state.isDirty]);
+  }, [dispatch, isDesktop]);
 
   const requestProjectNavigation = useCallback((action: () => Promise<void>) => {
     if (state.isDirty) {
@@ -580,7 +572,7 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
   const exitingHomeRef = useRef(false);
   /** Filled in once useDocumentTabs exists (it needs handleExitToHome, so it is declared below). */
   const endTabSessionRef = useRef<(() => Promise<void>) | null>(null);
-  const handleExitToHome = useCallback(async () => {
+  const handleExitToHome = useCallback(async (tab?: 'recents') => {
     if (!onExitToHome || exitingHomeRef.current) return;
     exitingHomeRef.current = true;
     try {
@@ -610,7 +602,7 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
       }
       // Desktop tabs: forget the open-tab list so these tabs never resurrect. Saved projects stay.
       await endTabSessionRef.current?.();
-      onExitToHome();
+      onExitToHome(tab);
     } catch {
       exitingHomeRef.current = false;
       toast({
@@ -2094,18 +2086,46 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
         />
       )}
       <CanvasSizeDialog controller={controller} />
-      <ProjectManager
-        controller={controller}
-        currentProjectId={currentProjectId}
-        onProjectSaved={(id) => {
-          currentProjectIdRef.current = id;
-          setCurrentProjectId(id);
-        }}
-        onRequestNavigation={requestProjectNavigation}
-        onImportSpx={isDesktop ? undefined : handleImportSpx}
-        onExportSpx={isDesktop ? undefined : () => { void exportSpx(); }}
-        onSendToPc={canReceiveFromPc() ? () => { dispatch({ type: 'CLOSE_PANEL' }); openSendToPc(serializeCanvas); } : undefined}
-      />
+      {isDesktop ? (
+        <ProjectManager
+          controller={controller}
+          currentProjectId={currentProjectId}
+          onProjectSaved={(id) => {
+            currentProjectIdRef.current = id;
+            setCurrentProjectId(id);
+          }}
+          onRequestNavigation={requestProjectNavigation}
+          onImportSpx={isDesktop ? undefined : handleImportSpx}
+          onExportSpx={isDesktop ? undefined : () => { void exportSpx(); }}
+          onSendToPc={canReceiveFromPc() ? () => { dispatch({ type: 'CLOSE_PANEL' }); openSendToPc(serializeCanvas); } : undefined}
+        />
+      ) : (
+        <MobileEditorDrawer
+          onSave={async () => {
+            try {
+              await saveCurrentProject();
+              toast({ title: 'Saved' });
+            } catch {
+              toast({ title: 'Save failed', variant: 'destructive' });
+            }
+          }}
+          onDuplicate={async () => {
+            try {
+              await saveCurrentProject();
+              const id = currentProjectIdRef.current;
+              const current = id ? await loadProjectById(id) : null;
+              if (!current) throw new Error('missing');
+              const copy = await duplicateProject(current);
+              toast({ title: 'Project duplicated', description: `“${copy.name}” is in Projects.` });
+            } catch {
+              toast({ title: 'Duplicate failed', variant: 'destructive' });
+            }
+          }}
+          onExportSpx={() => { void exportSpx(); }}
+          onSendToPc={canReceiveFromPc() ? () => openSendToPc(serializeCanvas) : undefined}
+          onExit={onExitToHome ? () => { void handleExitToHome('recents'); } : undefined}
+        />
+      )}
       {isDesktop && (
         <ProjectBrowserModal
           open={projectBrowserOpen}

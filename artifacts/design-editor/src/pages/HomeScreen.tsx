@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { App as CapacitorApp } from '@capacitor/app';
-import { ChevronLeft, Clock, House, LayoutTemplate, QrCode, Settings as SettingsIcon, type LucideIcon } from 'lucide-react';
+import { ArrowLeftRight, ChevronLeft, Clock, House, LayoutTemplate, QrCode, Settings as SettingsIcon, type LucideIcon } from 'lucide-react';
 import { CsLogoMark } from '@/components/CyberStudioLogo';
 import CreateTab from '@/components/home/CreateTab';
 import TemplatesTab from '@/components/home/TemplatesTab';
 import RecentsTab from '@/components/home/RecentsTab';
 import SettingsTab from '@/components/home/SettingsTab';
-import ReceiveTab from '@/components/home/ReceiveTab';
+import TransferTab from '@/components/home/TransferTab';
+import type { CanvasBgConfig } from '@/store/editorStore';
 import { HOME_COLORS, type HomeTab } from '@/components/home/shared';
 import { listAllProjects, type Project } from '@/hooks/useProjects';
 import { useIsDesktop } from '@/hooks/useIsDesktop';
@@ -27,7 +28,7 @@ export interface OpenProjectOptions {
 interface HomeScreenProps {
   tab: HomeTab;
   onTabChange: (tab: HomeTab) => void;
-  onOpenProject: (project: Project, options: OpenProjectOptions) => void;
+  onOpenProject: (project: Project, options: OpenProjectOptions, bg?: Partial<CanvasBgConfig> | null) => void;
 }
 
 type TabEntry = { id: HomeTab; label: string; title: string; icon: LucideIcon };
@@ -36,14 +37,14 @@ type TabEntry = { id: HomeTab; label: string; title: string; icon: LucideIcon };
 const TABS: TabEntry[] = [
   { id: 'home', label: 'Home', title: 'Create', icon: House },
   { id: 'templates', label: 'Templates', title: 'Templates', icon: LayoutTemplate },
-  { id: 'recents', label: 'Recents', title: 'Recent Projects', icon: Clock },
+  { id: 'recents', label: 'Projects', title: 'Projects', icon: Clock },
   { id: 'settings', label: 'Settings', title: 'Settings', icon: SettingsIcon },
 ];
 
 /** Phone bottom bar: Settings opens from the header logo, Receive takes its slot. */
 const MOBILE_TABS: TabEntry[] = [
   ...TABS.filter((t) => t.id !== 'settings'),
-  { id: 'receive', label: 'Receive', title: 'Spiexel', icon: QrCode },
+  { id: 'receive', label: 'Transfer', title: 'Transfer', icon: ArrowLeftRight },
 ];
 
 export default function HomeScreen({ tab, onTabChange, onOpenProject }: HomeScreenProps) {
@@ -172,7 +173,7 @@ export default function HomeScreen({ tab, onTabChange, onOpenProject }: HomeScre
           onCreateNew={() => onTabChange('home')}
         />
       )}
-      {shown === 'receive' && <ReceiveTab />}
+      {shown === 'receive' && <TransferTab projects={projects} onOpen={(p, bg) => onOpenProject(p, { isNew: false }, bg)} />}
       {shown === 'settings' && (
         <SettingsTab
           settings={settings}

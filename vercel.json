@@ -2,7 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
   "installCommand": "npx --yes pnpm@10.34.10 install --frozen-lockfile",
-  "buildCommand": "npx --yes pnpm@10.34.10 --filter @workspace/design-editor run build && rm -rf dist && cp -r artifacts/design-editor/dist dist",
+  "buildCommand": "npx --yes pnpm@10.34.10 run build:vercel",
   "outputDirectory": "dist",
   "rewrites": [
     { "source": "/((?!assets/).*)", "destination": "/index.html" }

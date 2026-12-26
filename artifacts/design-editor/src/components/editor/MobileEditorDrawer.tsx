@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Copy, Download, FileDown, LogOut, Ruler, Save, Send } from 'lucide-react';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { useEditor } from '@/store/editorStore';
+import MobilePageSheet, { MobilePagesCard } from '@/components/pages/MobilePageBar';
 
 interface Props {
   onSave: () => Promise<unknown>;
@@ -15,6 +16,7 @@ interface Props {
 export default function MobileEditorDrawer({ onSave, onDuplicate, onExportSpx, onSendToPc, onExit }: Props) {
   const { state, dispatch } = useEditor();
   const [busy, setBusy] = useState(false);
+  const [pagesOpen, setPagesOpen] = useState(false);
   const close = () => dispatch({ type: 'CLOSE_PANEL' });
   const run = async (task: () => Promise<unknown>) => {
     setBusy(true);
@@ -37,6 +39,7 @@ export default function MobileEditorDrawer({ onSave, onDuplicate, onExportSpx, o
   ];
 
   return (
+    <>
     <Sheet open={state.activePanel === 'project'} onOpenChange={(open) => !open && close()}>
       <SheetContent
         side="left"
@@ -52,6 +55,7 @@ export default function MobileEditorDrawer({ onSave, onDuplicate, onExportSpx, o
             {state.isDirty ? 'Unsaved changes' : 'Saved'}
           </p>
         </div>
+        <MobilePagesCard onOpenPages={() => { close(); setPagesOpen(true); }} />
         {groups.map((items, index) => (
           <div key={index} className="border-b border-white/10 py-1.5 last:border-0">
             {items.map(({ label, icon: Icon, onClick }) => (
@@ -69,5 +73,8 @@ export default function MobileEditorDrawer({ onSave, onDuplicate, onExportSpx, o
         ))}
       </SheetContent>
     </Sheet>
+    {/* Outside the drawer so it can cover the whole screen once the drawer closes. */}
+    {pagesOpen && <MobilePageSheet onClose={() => setPagesOpen(false)} />}
+    </>
   );
 }

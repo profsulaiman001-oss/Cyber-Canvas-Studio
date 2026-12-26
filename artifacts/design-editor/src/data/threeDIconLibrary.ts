@@ -3,9 +3,10 @@
  *
  * 100% offline: every icon is generated at runtime from the plain-text SVG
  * recipes below (layered gradients, stacked extrusion, bevel rim, gloss,
- * specular highlight, raised glyph and soft ground shadow). Nothing is
- * fetched, nothing is loaded from a CDN, and no binary assets are needed, so
- * the library works in the PWA, the Capacitor APK and the Electron exe.
+ * specular highlight and raised glyph; no ground shadow, which is left to
+ * Shadow Studio). Nothing is fetched, nothing is loaded from a CDN, and no
+ * binary assets are needed, so the library works in the PWA, the Capacitor APK
+ * and the Electron exe.
  *
  * The panel previews use the SVG data URL directly; the canvas inserter
  * (lib/add3DIcon.ts) rasterizes the same SVG once into a PNG data URL.
@@ -220,7 +221,6 @@ function buildSvg(r: Recipe): string {
   const ty = g.cy + (r.dy ?? 0) - 50 * gs;
   const T = `translate(${f(tx)} ${f(ty)}) scale(${gs})`;
   const GD = 5; // glyph thickness in px
-  const shadowCy = g.bottom + DEPTH + 5;
 
   const faceStops = r.face
     .map(([o, c]) => `<stop offset="${o}" stop-color="${c}"/>`)
@@ -249,7 +249,6 @@ function buildSvg(r: Recipe): string {
     `<defs>` +
     g.el +
     `<clipPath id="clip"><use xlink:href="#base"/></clipPath>` +
-    `<filter id="blur" x="-30%" y="-100%" width="160%" height="300%"><feGaussianBlur stdDeviation="5"/></filter>` +
     `<filter id="gsh" x="-30%" y="-30%" width="160%" height="170%">` +
     `<feGaussianBlur in="SourceAlpha" stdDeviation="2.6"/><feOffset dy="5"/>` +
     `<feComponentTransfer><feFuncA type="linear" slope="0.5"/></feComponentTransfer>` +
@@ -267,8 +266,6 @@ function buildSvg(r: Recipe): string {
     `<linearGradient id="gtop" x1="0" y1="0" x2="0" y2="1">` +
     `<stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e3eaf6"/></linearGradient>` +
     `</defs>` +
-    // ground contact shadow
-    `<ellipse cx="${g.cx}" cy="${f(shadowCy)}" rx="${f(g.w * 0.42)}" ry="8" fill="#000" opacity="0.42" filter="url(#blur)"/>` +
     // extrusion (depth)
     extrusion +
     // face

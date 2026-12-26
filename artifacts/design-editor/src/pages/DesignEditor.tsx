@@ -73,7 +73,6 @@ import AnimationPanel from '@/components/editor/AnimationPanel';
 import AnimationErrorBoundary from '@/components/animation/AnimationErrorBoundary';
 import { AnimationContext } from '@/components/animation/AnimationContext';
 import { useAnimationPlayer } from '@/hooks/useAnimationPlayer';
-import MobilePageBar from '@/components/pages/MobilePageBar';
 import type { DesignOpener } from '@/hooks/useIncomingFiles';
 import { spxFileAccept } from '@/utils/spxPlatform';
 import DocumentTabBar from '@/components/layout/DocumentTabBar';
@@ -1895,7 +1894,6 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
             <PageStrip />
           </>
         )}
-        mobilePageBar={<MobilePageBar />}
         desktopToolPalette={
           toolRailOpen ? <DesktopToolPalette
             penActive={penActive}

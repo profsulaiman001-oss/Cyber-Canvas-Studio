@@ -188,7 +188,7 @@ export const GUIDE_CATEGORIES: GuideCategory[] = [
           'Choose a font, size and color in the toolbar above the canvas.',
           'Double-click the text on the canvas to edit it again.',
         ],
-        tip: 'Upload your own font in the font picker to use it in your designs.',
+        tip: 'Upload your own font from the ⋮ menu at the top of the Text panel.',
         shortcut: 'T',
         keywords: 'font type typography write words heading',
       },

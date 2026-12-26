@@ -9,12 +9,21 @@ import {
   type ColorEraserMode,
   type ColorOpParams,
 } from '@/lib/colorReplace';
+import {
+  createLayerColorSession,
+  sampleLayer,
+  type LayerColorSession,
+  type LayerSample,
+} from '@/lib/colorLayers';
 
 /** Tools that take over the canvas pointer: starting one leaves the Color Eraser. */
 const INTERRUPTING_TOOLS = ['pen', 'brush', '3d'];
 
 const TAP_MAX_MOVE_PX = 10;
 const TAP_MAX_MS = 700;
+/** Forgiveness (CSS px) for tapping thin text and strokes. */
+const NEAR_MISS_PX = 8;
+const NO_MATCH = 'No matching color in this layer. Try raising Tolerance.';
 
 type ImageSource = HTMLImageElement | HTMLCanvasElement;
 
@@ -117,6 +126,9 @@ function pixelAlpha(el: ImageSource, px: number, py: number): number {
  * element. That canvas reports the ORIGINAL pixels from toDataURL(), so no
  * history snapshot, autosave or tab capture can ever persist an unapplied
  * preview. Apply makes the working canvas permanent and records one undo step.
+ *
+ * Shapes, vectors, text and groups preview on their own paint values instead
+ * (see lib/colorLayers), with the same guarantees.
  */
 export function useColorEraserTool(controller: CanvasController, suspended: boolean): ColorEraserTool {
   const { state, dispatch } = useEditor();
@@ -128,6 +140,7 @@ export function useColorEraserTool(controller: CanvasController, suspended: bool
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
   const sessionRef = useRef<Session | null>(null);
+  const layerRef = useRef<LayerColorSession | null>(null);
   const rafRef = useRef<number | null>(null);
 
   const panelOpen = state.activePanel === 'colorEraser';
@@ -148,9 +161,17 @@ export function useColorEraserTool(controller: CanvasController, suspended: bool
   };
 
   const render = useCallback(() => {
-    const s = sessionRef.current;
     const canvas = controllerRef.current.getCanvas();
-    if (!s || !canvas) return;
+    if (!canvas) return;
+    const layer = layerRef.current;
+    if (layer) {
+      const message = layer.render({ ...settingsRef.current }) ? null : NO_MATCH;
+      setUi((prev) => (prev.message === message ? prev : { ...prev, message }));
+      canvas.requestRenderAll();
+      return;
+    }
+    const s = sessionRef.current;
+    if (!s) return;
     const p = settingsRef.current;
     const params: ColorOpParams = { ...p };
     applyColorOp(s.base, s.out.data, s.width, s.height, s.seedX, s.seedY, params);
@@ -168,11 +189,17 @@ export function useColorEraserTool(controller: CanvasController, suspended: bool
     });
   }, [render]);
 
-  /** Drops the preview and puts the untouched original element back. */
+  /** Drops the preview and puts the untouched original layer back. */
   const discard = useCallback((restore: boolean) => {
     cancelRaf();
     const s = sessionRef.current;
     sessionRef.current = null;
+    const layer = layerRef.current;
+    layerRef.current = null;
+    if (layer) {
+      layer.restore();
+      controllerRef.current.getCanvas()?.requestRenderAll();
+    }
     if (s && restore) {
       const canvas = controllerRef.current.getCanvas();
       if (canvas && canvas.getObjects().includes(s.img)) {
@@ -188,7 +215,7 @@ export function useColorEraserTool(controller: CanvasController, suspended: bool
     const canvas = controllerRef.current.getCanvas();
     if (!canvas) return;
     let s = sessionRef.current;
-    if (s && s.img !== img) {
+    if (layerRef.current || (s && s.img !== img)) {
       discard(true);
       s = null;
     }
@@ -254,33 +281,63 @@ export function useColorEraserTool(controller: CanvasController, suspended: bool
     render();
   }, [discard, render]);
 
+  const startLayer = useCallback((obj: FabricObject, sample: LayerSample) => {
+    const canvas = controllerRef.current.getCanvas();
+    if (!canvas) return;
+    if (sessionRef.current || (layerRef.current && layerRef.current.root !== obj)) discard(true);
+    const text = obj as FabricObject & { isEditing?: boolean; exitEditing?: () => void };
+    if (text.isEditing) text.exitEditing?.();
+    if (canvas.getActiveObject() !== obj) canvas.setActiveObject(obj);
+    if (layerRef.current) layerRef.current.retarget(sample);
+    else layerRef.current = createLayerColorSession(obj, sample);
+    setUi({ target: { hex: rgbToHex(...sample.rgb) }, dirty: true, message: null });
+    render();
+  }, [discard, render]);
+
   const handleTap = useCallback((e: PointerEvent) => {
     const canvas = controllerRef.current.getCanvas();
     if (!canvas) return;
     const scene = canvas.getScenePoint(e);
-    const active = imageOf(canvas.getActiveObject());
-    const candidates: FabricImage[] = [];
-    if (active) candidates.push(active);
+    const usable = (o: FabricObject) => {
+      const flags = o as FabricObject & { _isPenAux?: boolean; _isAuxLayer?: boolean };
+      return o.visible && o.selectable !== false && !flags._isPenAux && !flags._isAuxLayer;
+    };
+    const active = canvas.getActiveObject();
     const objs = canvas.getObjects();
-    for (let i = objs.length - 1; i >= 0; i--) {
-      const im = imageOf(objs[i]);
-      if (im && im !== active) candidates.push(im);
+    const candidates = [...objs].reverse().filter((o) => o !== active);
+    if (active && objs.includes(active)) candidates.unshift(active);
+
+    // Sample original colours, not the live preview.
+    layerRef.current?.suspend();
+
+    // Exact hits first; then allow a near miss on thin glyphs and strokes.
+    for (const radius of [0, NEAR_MISS_PX]) {
+      for (const obj of candidates) {
+        if (!usable(obj)) continue;
+        const img = imageOf(obj);
+        if (!img) {
+          const sample = sampleLayer(canvas, obj, scene, radius);
+          if (!sample) continue;
+          startLayer(obj, sample);
+          return;
+        }
+        if (radius) continue;
+        const el = elementOf(img);
+        if (!el) continue;
+        const hit = pointToPixel(img, scene, el);
+        if (!hit) continue;
+        // Sample the untouched bitmap; transparent pixels fall through to the layer below.
+        const s = sessionRef.current;
+        const alpha = s && s.img === img ? s.base[(hit.py * s.width + hit.px) * 4 + 3] : pixelAlpha(el, hit.px, hit.py);
+        if (alpha <= 8) continue;
+        startOrRetarget(img, s && s.img === img ? s.originalElement : el, hit.px, hit.py);
+        return;
+      }
     }
-    for (const img of candidates) {
-      if (!img.visible || img.selectable === false) continue;
-      const el = elementOf(img);
-      if (!el) continue;
-      const hit = pointToPixel(img, scene, el);
-      if (!hit) continue;
-      // Sample the untouched bitmap; transparent pixels fall through to the layer below.
-      const s = sessionRef.current;
-      const alpha = s && s.img === img ? s.base[(hit.py * s.width + hit.px) * 4 + 3] : pixelAlpha(el, hit.px, hit.py);
-      if (alpha <= 8) continue;
-      startOrRetarget(img, s && s.img === img ? s.originalElement : el, hit.px, hit.py);
-      return;
-    }
-    setUi((p) => ({ ...p, message: 'Tap a colored area of an image layer.' }));
-  }, [startOrRetarget]);
+
+    // Empty space: keep whatever preview was showing.
+    if (layerRef.current) render();
+  }, [startOrRetarget, startLayer, render]);
 
   // Tap interception: while the tool is armed the canvas belongs to it.
   useEffect(() => {
@@ -326,7 +383,7 @@ export function useColorEraserTool(controller: CanvasController, suspended: bool
     };
     const onRemoved = (opt: { target?: FabricObject }) => {
       const s = sessionRef.current;
-      if (s && opt.target === s.img) discard(false);
+      if ((s && opt.target === s.img) || opt.target === layerRef.current?.root) discard(false);
     };
 
     wrapper.addEventListener('pointerdown', onDown, true);
@@ -357,13 +414,15 @@ export function useColorEraserTool(controller: CanvasController, suspended: bool
 
   // Deselecting / selecting something else also ends the pending preview.
   useEffect(() => {
-    const s = sessionRef.current;
-    if (s && selected !== s.img) discard(true);
+    const previewed = sessionRef.current?.img ?? layerRef.current?.root;
+    if (previewed && selected !== previewed) discard(true);
   }, [selected, discard]);
 
   // Editor unmount: never leave a working canvas behind.
   useEffect(() => () => {
     cancelRaf();
+    layerRef.current?.restore();
+    layerRef.current = null;
     const s = sessionRef.current;
     sessionRef.current = null;
     const canvas = controllerRef.current.getCanvas();
@@ -376,7 +435,7 @@ export function useColorEraserTool(controller: CanvasController, suspended: bool
     const next = { ...settingsRef.current, ...patch };
     settingsRef.current = next;
     setSettings(next);
-    if (sessionRef.current) scheduleRender();
+    if (sessionRef.current || layerRef.current) scheduleRender();
   }, [scheduleRender]);
 
   const reset = useCallback(() => {
@@ -386,12 +445,26 @@ export function useColorEraserTool(controller: CanvasController, suspended: bool
 
   const apply = useCallback(() => {
     const s = sessionRef.current;
+    const layer = layerRef.current;
     const canvas = controllerRef.current.getCanvas();
-    if (!s || !canvas || !canvas.getObjects().includes(s.img)) return;
+    const previewed = s?.img ?? layer?.root;
+    if (!canvas || !previewed || !canvas.getObjects().includes(previewed)) return;
     cancelRaf();
-    render();
-    delete (s.work as unknown as { toDataURL?: unknown }).toDataURL; // real pixels from now on
-    sessionRef.current = null;
+    if (layer) {
+      // Nothing matched: keep the session so Tolerance can still be adjusted.
+      const changed = layer.render({ ...settingsRef.current });
+      canvas.requestRenderAll();
+      if (!changed) {
+        setUi((p) => ({ ...p, message: NO_MATCH }));
+        return;
+      }
+      layer.commit();
+      layerRef.current = null;
+    } else if (s) {
+      render();
+      delete (s.work as unknown as { toDataURL?: unknown }).toDataURL; // real pixels from now on
+      sessionRef.current = null;
+    }
     controllerRef.current.pushUndoNow();
     controllerRef.current.syncObjects();
     setUi({ target: null, dirty: false, message: 'Applied. Tap another color to keep going.' });

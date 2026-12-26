@@ -56,14 +56,112 @@ function backing(o: any, ctx: CanvasRenderingContext2D, i: TextEffectItem) {
   ctx.restore();
 }
 
+export const LAYER_PRESETS: Record<string, () => TextEffectItem[]> = {
+  Sticker: () => [makeFx('hard-shadow', { distance: 8, opacity: 0.35 }), makeFx('outline', { width: 8, color: '#ffffff' })],
+  'Offset Shadow': () => [makeFx('hard-shadow', { distance: 16 })],
+  '3D Slab': () => [makeFx('extrude-3d', { depth: 20, steps: 20 })],
+  'Neon Glow': () => [makeFx('neon', { spread: 40 })],
+  'Cyan Outline': () => [makeFx('outline', { color: '#22d3ee' })],
+  'Backing Card': () => [makeFx('backing-box', { color: '#0f172a', paddingY: 14 }), makeFx('hard-shadow')],
+};
+
+const pool: HTMLCanvasElement[] = [];
+
+/** Shapes, vectors, images and groups: effects are built from the layer's own alpha silhouette. */
+function paintLayer(o: any, ctx: CanvasRenderingContext2D, stack: TextEffectItem[], inner: (c: CanvasRenderingContext2D) => void) {
+  const m = ctx.getTransform();
+  const scale = Math.hypot(m.a, m.b);
+  const { width, height } = ctx.canvas;
+  const dragging = Boolean(o.canvas?._currentTransform);
+  const used: HTMLCanvasElement[] = [];
+  const layer = () => {
+    const c = pool.pop() ?? document.createElement('canvas');
+    c.width = width; c.height = height; // also clears
+    used.push(c);
+    return [c, c.getContext('2d')!] as const;
+  };
+  const draw = (img: CanvasImageSource, alpha: number, dx = 0, dy = 0) => {
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha *= alpha;
+    ctx.drawImage(img, dx, dy);
+    ctx.restore();
+  };
+  try {
+    const [sil, sctx] = layer();
+    sctx.setTransform(m);
+    const shadow = o.shadow;
+    o.shadow = null;
+    try { inner.call(o, sctx); } finally { o.shadow = shadow; }
+    const edge = Math.max(0, ...stack.filter((i) => i.type === 'outline').map((i) => i.width));
+    const spreadTo = (src: HTMLCanvasElement, r: number) => {
+      const [c, x] = layer();
+      x.drawImage(src, 0, 0);
+      const n = dragging ? 8 : 32;
+      if (r > 0) for (let k = 0; k < n; k++) x.drawImage(src, Math.cos((k / n) * 2 * Math.PI) * r * scale, Math.sin((k / n) * 2 * Math.PI) * r * scale);
+      return [c, x] as const;
+    };
+    const tint = (color: string, grow = 0) => {
+      const [c, x] = spreadTo(sil, grow);
+      x.globalCompositeOperation = 'source-in';
+      x.fillStyle = color;
+      x.fillRect(0, 0, width, height);
+      return c;
+    };
+    let hollow = false;
+    const front: TextEffectItem[] = [];
+    for (const i of stack) {
+      const a = ((i.angle ?? 0) * Math.PI) / 180;
+      const x = Math.cos(a) * scale;
+      const y = Math.sin(a) * scale;
+      if (i.type === 'backing-box') backing(o, ctx, i);
+      else if (i.type === 'hard-shadow') {
+        const img = tint(i.color, edge);
+        for (const k of i.doubleStep ? [2, 1] : [1]) draw(img, i.opacity * (k === 2 ? 0.5 : 1), x * i.distance * k, y * i.distance * k);
+      } else if (i.type === 'extrude-3d') {
+        const img = tint(i.color, edge);
+        const n = Math.max(1, Math.min(dragging ? 6 : 64, i.steps));
+        for (let k = n; k > 0; k--) draw(img, i.opacity, (x * i.depth * k) / n, (y * i.depth * k) / n);
+      } else if (i.type === 'outline') {
+        const img = tint(i.color, i.width);
+        if (i.knockout) {
+          const c = img.getContext('2d')!;
+          c.globalCompositeOperation = 'destination-out';
+          c.drawImage(sil, 0, 0);
+        }
+        draw(img, i.opacity);
+      } else if (i.type === 'neon') {
+        const img = tint(i.color, edge);
+        const n = dragging ? 2 : i.passes;
+        for (let r = 0; r < Math.ceil(i.intensity); r++)
+          for (let k = n; k > 0; k--) {
+            ctx.save();
+            ctx.shadowColor = i.color;
+            ctx.shadowBlur = (i.spread * scale * k) / n;
+            draw(img, i.opacity * Math.min(1, i.intensity - r));
+            ctx.restore();
+          }
+      } else {
+        if (i.knockout) hollow = true;
+        else if (i.color) front.push(i);
+      }
+    }
+    if (!hollow) inner.call(o, ctx);
+    for (const i of front) draw(tint(i.color), i.opacity);
+  } finally {
+    pool.push(...used);
+  }
+}
+
 export function installTextEffectsHook(object: object): void {
   const obj = object as any;
-  if (obj.__spxFxHooked || !/text/i.test(String(obj.type))) return;
+  if (obj.__spxFxHooked) return;
   obj.__spxFxHooked = true;
   const inner = obj.render;
   obj.render = function (this: any, ctx: CanvasRenderingContext2D) {
     const stack = active(this);
     if (!stack.length) return inner.call(this, ctx);
+    if (!/text/i.test(String(this.type))) return paintLayer(this, ctx, stack, inner);
     const saved = KEYS.map((k) => this[k]);
     const centre = this.getCenterPoint();
     const dragging = Boolean(this.canvas?._currentTransform);

@@ -221,7 +221,7 @@ export default function SettingsTab({ settings, onUpdate, onReset, projects, onP
                     v{APP_VERSION}
                   </span>
                 </div>
-                <p className="mt-0.5 text-[11.5px] leading-snug" style={{ color: HOME_COLORS.muted }}>Shape your vision. Fully offline, always on this device.</p>
+                <p className="mt-0.5 text-[11.5px] leading-snug" style={{ color: HOME_COLORS.muted }}>Shape your vision.</p>
               </div>
             </div>
 

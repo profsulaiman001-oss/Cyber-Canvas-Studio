@@ -521,10 +521,10 @@ export const GUIDE_CATEGORIES: GuideCategory[] = [
         id: 'color-eraser',
         name: 'Color Eraser & Replacer',
         icon: ColorEraserIcon,
-        summary: 'Remove or swap one color across an image.',
+        summary: 'Remove or swap one color on an image, shape, vector or text layer.',
         steps: [
-          'Select an image and open Color Eraser / Replacer.',
-          'Tap a color on the image to target it.',
+          'Select a layer and open Color Eraser / Replacer.',
+          'Tap a color on the layer to target it.',
           'Choose Erase Color or Replace Color, then set tolerance and softness.',
           'Press Apply.',
         ],

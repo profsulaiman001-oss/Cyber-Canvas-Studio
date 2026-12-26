@@ -21,7 +21,8 @@ import {
  * size / angle jitter, scatter, follow-stroke rotation and symmetry.
  *
  * While drawing, dabs are stamped incrementally into an off-screen buffer that
- * is blitted onto Fabric's top context. On pointer release the stroke is baked
+ * is blitted onto Fabric's top context once per animation frame (Fabric's
+ * `requestRenderAll` never paints that layer in drawing mode). On pointer release the stroke is baked
  * into one cropped bitmap `FabricImage` and `path:created` is fired with it, so
  * the existing layer tagging and the debounced Undo/Redo commit run exactly
  * once per stroke (on release), the same as the old PencilBrush path.
@@ -140,6 +141,27 @@ export function resetBrushPreviewBlend(canvas: Canvas | null | undefined) {
   if (wrapper) wrapper.style.isolation = '';
 }
 
+const boundCanvases = new WeakSet<Canvas>();
+
+/**
+ * Pointer capture and cancel handling for brush strokes. Bound once per canvas;
+ * does nothing unless a StampBrush is the active drawing tool.
+ */
+function bindStrokePointer(canvas: Canvas) {
+  const el = canvas.upperCanvasEl as HTMLCanvasElement | undefined;
+  if (!el || boundCanvases.has(canvas)) return;
+  boundCanvases.add(canvas);
+  const activeBrush = () =>
+    canvas.isDrawingMode && canvas.freeDrawingBrush instanceof StampBrush ? canvas.freeDrawingBrush : null;
+  el.addEventListener('pointerdown', (e) => {
+    if (!activeBrush() || !e.isPrimary || e.button !== 0) return;
+    try { el.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
+  });
+  el.addEventListener('pointercancel', (e) => {
+    if (e.isPrimary) activeBrush()?.abortStroke();
+  });
+}
+
 interface SpriteSet {
   sprites: TipSprite[];
   /** Scene units per sprite pixel. */
@@ -203,12 +225,16 @@ export class StampBrush extends PencilBrush {
   private sbHasDir = false;
   private sbFirstCount = 0;
   private sbCenter: Pt = { x: 0, y: 0 };
+  private sbFrame: number | null = null;
+  /** Painted area of the preview buffer, in device pixels. */
+  private sbBox = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
 
   constructor(canvas: Canvas, options: StampBrushOptions) {
     super(canvas);
     this.sbOpts = options;
     this.color = options.color;
     this.width = options.size;
+    bindStrokePointer(canvas);
   }
 
   /* ───────── pointer handling ───────── */
@@ -216,6 +242,7 @@ export class StampBrush extends PencilBrush {
   onMouseDown(pointer: Pt, _ev?: unknown): void {
     const canvas = this.canvas;
     if (!canvas) return;
+    (canvas.upperCanvasEl as HTMLCanvasElement).style.touchAction = 'none';
     this.sbReset();
     this.sbDrawing = true;
     this.sbRand = mulberry32((Math.random() * 0xffffffff) >>> 0);
@@ -272,8 +299,19 @@ export class StampBrush extends PencilBrush {
       if (this.sbRaw) this.sbWalkLine(this.sbLastPoint, this.sbRaw);
     }
     this.sbPaintNewDabs();
+    // Show the finished tail now; it stays up until the layer replaces it.
+    this.sbCancelFrame();
+    this.sbPaintOverlay();
     this.sbFinalize();
     return false;
+  }
+
+  /** Drops an interrupted stroke (pointer cancelled by the system). */
+  abortStroke() {
+    this.sbCancelFrame();
+    this.sbReset();
+    this.sbDrawing = false;
+    this.sbClearOverlay();
   }
 
   /* Fabric calls this on every top-layer render while drawing. */
@@ -290,10 +328,20 @@ export class StampBrush extends PencilBrush {
       ctx.shadowOffsetX = 0;
       ctx.shadowOffsetY = 0;
       ctx.shadowBlur = bloom * 0.5 * zoom * r;
-      ctx.drawImage(this.sbBuffer, 0, 0);
-      ctx.shadowBlur = bloom * zoom * r;
     }
-    ctx.drawImage(this.sbBuffer, 0, 0);
+    // Blit only the painted area: a full-surface shadow blur is too slow on phones.
+    const sx = Math.max(0, Math.floor(this.sbBox.x0));
+    const sy = Math.max(0, Math.floor(this.sbBox.y0));
+    const sw = Math.min(this.sbBuffer.width, Math.ceil(this.sbBox.x1)) - sx;
+    const sh = Math.min(this.sbBuffer.height, Math.ceil(this.sbBox.y1)) - sy;
+    if (sw > 0 && sh > 0) {
+      const blit = () => ctx.drawImage(this.sbBuffer!, sx, sy, sw, sh, sx, sy, sw, sh);
+      if (bloom > 0) {
+        blit();
+        ctx.shadowBlur = bloom * zoom * r;
+      }
+      blit();
+    }
     ctx.restore();
     this.sbDrawSymmetryGuides(ctx);
   }
@@ -344,6 +392,7 @@ export class StampBrush extends PencilBrush {
     this.sbDir = 0;
     this.sbHasDir = false;
     this.sbFirstCount = 0;
+    this.sbBox = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
   }
 
   /** Adds the dab(s) for one stamp position, applying scatter and jitter. */
@@ -440,11 +489,13 @@ export class StampBrush extends PencilBrush {
     const canvas = this.canvas;
     if (!canvas) return;
     const blend = deriveTip(this.sbOpts).blend;
-    if (blend.composite === 'source-over') {
+    // Neon layers are committed with `screen` unless a blend mode was chosen.
+    const css = blend.composite !== 'source-over' ? blend.css : this.sbOpts.preset === 'glow' ? 'screen' : '';
+    if (!css) {
       resetBrushPreviewBlend(canvas);
       return;
     }
-    (canvas.upperCanvasEl as HTMLCanvasElement).style.mixBlendMode = blend.css;
+    (canvas.upperCanvasEl as HTMLCanvasElement).style.mixBlendMode = css;
     (canvas.wrapperEl as HTMLElement).style.isolation = 'isolate';
   }
 
@@ -461,18 +512,60 @@ export class StampBrush extends PencilBrush {
     ctx.setTransform(vpt[0] * r, vpt[1] * r, vpt[2] * r, vpt[3] * r, vpt[4] * r, vpt[5] * r);
     ctx.imageSmoothingQuality = 'high';
     ctx.globalAlpha = d.dabAlpha;
+    // Half-diagonal of the largest sprite, so rotated dabs stay inside the box.
+    const reach = Math.max(...set.sprites.map((sp) => sp.side)) * set.unit * 0.75;
+    const box = this.sbBox;
     for (; this.sbPainted < this.sbDabs.length; this.sbPainted++) {
       const dab = this.sbDabs[this.sbPainted];
-      for (const mirror of t.mirrors) drawDab(ctx, set, dab, mirror, this.sbCenter, t.follow, t.angle);
+      for (const mirror of t.mirrors) {
+        drawDab(ctx, set, dab, mirror, this.sbCenter, t.follow, t.angle);
+        const x = ((mirror[0] ? 2 * this.sbCenter.x - dab.x : dab.x) * vpt[0] + vpt[4]) * r;
+        const y = ((mirror[1] ? 2 * this.sbCenter.y - dab.y : dab.y) * vpt[3] + vpt[5]) * r;
+        const hx = reach * vpt[0] * r;
+        const hy = reach * vpt[3] * r;
+        box.x0 = Math.min(box.x0, x - hx);
+        box.y0 = Math.min(box.y0, y - hy);
+        box.x1 = Math.max(box.x1, x + hx);
+        box.y1 = Math.max(box.y1, y + hy);
+      }
     }
     ctx.restore();
   }
 
+  /** Schedules one preview paint for the next frame, however many moves arrive. */
   private sbRefresh() {
+    if (this.sbFrame !== null) return;
+    this.sbFrame = requestAnimationFrame(() => {
+      this.sbFrame = null;
+      // Fabric's flag is cleared when the app interrupts a gesture (app paused, etc.).
+      const live = (this.canvas as unknown as { _isCurrentlyDrawing?: boolean })._isCurrentlyDrawing;
+      if (this.sbDrawing && live) this.sbPaintOverlay();
+    });
+  }
+
+  private sbCancelFrame() {
+    if (this.sbFrame !== null) cancelAnimationFrame(this.sbFrame);
+    this.sbFrame = null;
+  }
+
+  /** Repaints only the top canvas; artwork layers are not re-rendered. */
+  private sbPaintOverlay() {
     const canvas = this.canvas;
-    if (!canvas) return;
+    const ctx = canvas?.contextTop;
+    if (!canvas || !ctx) return;
+    canvas.clearContext(ctx);
+    this._render(ctx);
     canvas.contextTopDirty = true;
-    canvas.requestRenderAll();
+  }
+
+  /** Removes the preview, unless a newer stroke now owns the top canvas. */
+  private sbClearOverlay() {
+    const canvas = this.canvas;
+    if (!canvas?.getElement()) return;
+    const current = canvas.freeDrawingBrush;
+    if (current instanceof StampBrush && current.sbDrawing) return;
+    resetBrushPreviewBlend(canvas);
+    if (canvas.contextTop) canvas.clearContext(canvas.contextTop);
   }
 
   /* ───────── bake into one bitmap layer ───────── */
@@ -486,9 +579,8 @@ export class StampBrush extends PencilBrush {
     this.sbBuffer = null;
     this.sbBufferCtx = null;
     this.sbLive = null;
-    resetBrushPreviewBlend(canvas);
     if (!canvas || !dabs.length || d.opacity <= 0) {
-      canvas?.requestRenderAll();
+      this.sbClearOverlay();
       return;
     }
 
@@ -517,7 +609,7 @@ export class StampBrush extends PencilBrush {
     layer.width = Math.max(1, Math.ceil(w * q));
     layer.height = Math.max(1, Math.ceil(h * q));
     const lctx = layer.getContext('2d');
-    if (!lctx) return;
+    if (!lctx) { this.sbClearOverlay(); return; }
 
     const set = buildSpriteSet(opts, d.radius, d.softness, q);
     lctx.setTransform(q, 0, 0, q, -left * q, -top * q);
@@ -532,7 +624,7 @@ export class StampBrush extends PencilBrush {
     out.width = layer.width;
     out.height = layer.height;
     const octx = out.getContext('2d');
-    if (!octx) return;
+    if (!octx) { this.sbClearOverlay(); return; }
     octx.globalAlpha = d.opacity;
     if (d.bloom > 0) {
       octx.shadowColor = opts.color;
@@ -553,14 +645,15 @@ export class StampBrush extends PencilBrush {
         if (t.blend.composite !== 'source-over') img.set({ globalCompositeOperation: t.blend.composite });
         canvas.add(img);
         img.setCoords();
-        canvas.contextTopDirty = true;
-        canvas.requestRenderAll();
         // Same event the PencilBrush fired: layer tagging + one Undo/Redo commit.
         canvas.fire('path:created', { path: img } as never);
+        // Paint the layer before removing the preview, so the stroke never blinks.
+        canvas.renderAll();
+        this.sbClearOverlay();
       })
       .catch((error) => {
         console.error('[brush] Unable to commit stroke', error);
-        canvas.requestRenderAll();
+        this.sbClearOverlay();
       });
   }
 }

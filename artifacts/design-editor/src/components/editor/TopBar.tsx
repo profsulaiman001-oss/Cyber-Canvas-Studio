@@ -4,7 +4,6 @@ import {
   ClipboardPaste,
   ChevronLeft,
   Copy,
-  Download,
   Grid3x3,
   LayoutTemplate,
   Magnet,
@@ -131,7 +130,7 @@ export default function TopBar({
       </div>
 
       <div
-        className="flex items-center gap-0.5 px-1 min-w-0 flex-1"
+        className="flex items-center gap-0.5 pl-1 pr-2 min-w-0 flex-1 [&>*:first-child]:ml-auto"
         style={{ overflowX: 'auto', scrollbarWidth: 'none', msOverflowStyle: 'none' }}
       >
         <Tooltip>
@@ -260,25 +259,6 @@ export default function TopBar({
           </TooltipTrigger>
           <TooltipContent>Canvas Size</TooltipContent>
         </Tooltip>
-      </div>
-
-      <div className="flex items-center shrink-0 pl-1 pr-2">
-        <Button
-          size="sm"
-          onClick={() => dispatch({ type: 'TOGGLE_PANEL', payload: 'export' })}
-          className="h-8 gap-1.5 rounded-lg px-2.5 text-xs font-semibold"
-          style={{
-            background: 'rgba(0,242,254,0.12)',
-            color: '#00f2fe',
-            border: '1px solid rgba(0,242,254,0.45)',
-            boxShadow: '0 0 8px rgba(0,242,254,0.18)',
-          }}
-          aria-label="Export design"
-          data-testid="button-export-top"
-        >
-          <Download size={14} />
-          <span className="hidden min-[380px]:inline">Export</span>
-        </Button>
       </div>
 
       <GridSettingsSheet open={gridSettingsOpen} onOpenChange={onGridSettingsOpenChange} />

@@ -1,6 +1,6 @@
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { CsLogoMark } from '@/components/CyberStudioLogo';
-import { APP_CREATOR, APP_CREATOR_NOTE, APP_NAME, APP_TAGLINE, APP_VERSION } from '@/lib/appInfo';
+import { APP_CREATOR, APP_NAME, APP_TAGLINE, APP_VERSION } from '@/lib/appInfo';
 
 interface AboutSpiexelDialogProps {
   open: boolean;
@@ -36,7 +36,6 @@ export default function AboutSpiexelDialog({ open, onOpenChange }: AboutSpiexelD
         <div className="mt-5 h-px w-full" style={{ background: 'rgba(255,255,255,0.08)' }} />
         <p className="mt-4 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Created by</p>
         <p className="mt-1 text-sm font-medium">{APP_CREATOR}</p>
-        <p className="mt-1 text-xs text-slate-400">{APP_CREATOR_NOTE}</p>
       </DialogContent>
     </Dialog>
   );

@@ -1,5 +1,11 @@
 import { useState, useMemo, useEffect, useLayoutEffect, useRef } from 'react';
-import { Search, Trash2, Type, Check, ChevronDown, Pencil } from 'lucide-react';
+import { Search, Trash2, Type, Check, ChevronDown, Pencil, MoreVertical } from 'lucide-react';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import {
   AlertDialog,
   AlertDialogContent,
@@ -62,6 +68,13 @@ export default function FontPicker({ value, onChange, systemFonts, customFonts, 
   const [renameValue, setRenameValue] = useState('');
   const [hoveredFont, setHoveredFont] = useState<string | null>(null);
   const [listMaxHeight, setListMaxHeight] = useState(() => getTargetListHeight(docked));
+  const [menuFont, setMenuFont] = useState<string | null>(null);
+  /* The row menu is portalled outside this picker, so its presses and Escape
+     must not count as "outside" and close the font list. */
+  const menuOpenRef = useRef(false);
+  const touchPressRef = useRef(false);
+  /* Dialog to open once the row menu has fully closed (avoids focus fights). */
+  const menuActionRef = useRef<(() => void) | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -120,7 +133,13 @@ export default function FontPicker({ value, onChange, systemFonts, customFonts, 
     setRenamingFont(null);
   };
 
+  const setRowMenu = (font: string | null) => {
+    menuOpenRef.current = font !== null;
+    setMenuFont(font);
+  };
+
   const closeDropdown = () => {
+    setRowMenu(null);
     setOpen(false);
     setQuery('');
     setHoveredFont(null);
@@ -149,12 +168,13 @@ export default function FontPicker({ value, onChange, systemFonts, customFonts, 
   useEffect(() => {
     if (!open) return;
     const onPointerDown = (event: PointerEvent) => {
+      if (menuOpenRef.current) return;
       if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
         closeDropdown();
       }
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
+      if (event.key === 'Escape' && !menuOpenRef.current) {
         event.stopPropagation();
         closeDropdown();
         triggerRef.current?.focus();
@@ -187,7 +207,7 @@ export default function FontPicker({ value, onChange, systemFonts, customFonts, 
           aria-haspopup="listbox"
           aria-expanded={open}
           onClick={() => (open ? closeDropdown() : setOpen(true))}
-          className="w-full h-9 px-3 rounded-md text-xs flex items-center justify-between gap-2 border border-input bg-transparent"
+          className="w-full h-9 px-3 rounded-lg text-xs flex items-center justify-between gap-2 border border-white/10 bg-white/[0.03] transition-colors hover:border-primary/40"
           style={{ fontFamily: value }}
         >
           <span className="truncate">{value || 'Select font'}</span>
@@ -198,11 +218,11 @@ export default function FontPicker({ value, onChange, systemFonts, customFonts, 
           <div
             ref={dropdownRef}
             role="listbox"
-            className={`absolute left-0 right-0 overflow-hidden rounded-md border border-white/10 text-popover-foreground shadow-2xl top-full mt-1`}
-            style={{ zIndex: 10050, background: '#0d1117', minWidth: 0 }}
+            className={`absolute left-0 right-0 overflow-hidden rounded-xl border border-cyan-400/25 text-popover-foreground shadow-2xl top-full mt-1`}
+            style={{ zIndex: 10050, background: '#11141A', minWidth: 0 }}
             data-testid="font-picker-dropdown"
           >
-          <div ref={headerRef} className="sticky top-0 z-10 p-2.5 border-b border-border bg-[#0d1117] space-y-2">
+          <div ref={headerRef} className="sticky top-0 z-10 p-2.5 border-b border-white/10 bg-[#11141A] space-y-2">
             <div className="relative">
               <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
               <input
@@ -251,8 +271,8 @@ export default function FontPicker({ value, onChange, systemFonts, customFonts, 
 
             {filteredCustom.length > 0 && (
               <>
-                <div className="px-3 py-1.5 text-[10px] text-muted-foreground uppercase tracking-wider font-medium sticky top-0 z-[1] bg-[#0d1117]">
-                  Custom
+                <div className="px-3 py-1.5 text-[10px] text-muted-foreground font-medium sticky top-0 z-[1] border-t border-white/10 bg-[#11141A]">
+                  Custom fonts
                 </div>
                 {filteredCustom.map((f) => (
                   <div
@@ -271,24 +291,56 @@ export default function FontPicker({ value, onChange, systemFonts, customFonts, 
                       <span className="truncate">{f}</span>
                       {value === f && <Check size={13} className="text-primary flex-shrink-0" />}
                     </button>
-                    <button
-                      type="button"
-                      onClick={(e) => { e.stopPropagation(); setRenamingFont(f); }}
-                      className="text-muted-foreground hover:text-foreground h-10 w-10 inline-flex items-center justify-center rounded-md hover:bg-white/5 flex-shrink-0"
-                      title={`Rename ${f}`}
-                      data-testid={`button-rename-font-${f}`}
-                    >
-                      <Pencil size={14} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={(e) => { e.stopPropagation(); setPendingDelete(f); }}
-                      className="text-destructive hover:text-red-400 h-10 w-10 inline-flex items-center justify-center rounded-md hover:bg-white/5 flex-shrink-0"
-                      title={`Delete ${f}`}
-                      data-testid={`button-delete-font-${f}`}
-                    >
-                      <Trash2 size={14} />
-                    </button>
+                    <DropdownMenu open={menuFont === f} onOpenChange={(o) => setRowMenu(o ? f : null)}>
+                      <DropdownMenuTrigger asChild>
+                        <button
+                          type="button"
+                          /* Touch opens on tap, not press, so scrolling the list never opens a menu. */
+                          onPointerDown={(e) => {
+                            touchPressRef.current = e.pointerType === 'touch';
+                            if (touchPressRef.current) e.preventDefault();
+                          }}
+                          onClick={() => {
+                            if (touchPressRef.current) setRowMenu(f);
+                            touchPressRef.current = false;
+                          }}
+                          className="text-muted-foreground hover:text-primary h-10 w-10 inline-flex items-center justify-center rounded-lg hover:bg-primary/10 flex-shrink-0"
+                          aria-label={`Actions for ${f}`}
+                          data-testid={`button-font-actions-${f}`}
+                        >
+                          <MoreVertical size={14} aria-hidden="true" />
+                        </button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent
+                        align="end"
+                        sideOffset={4}
+                        className="z-[10060] w-40 border-cyan-400/20 bg-[#11141A] text-foreground"
+                        onCloseAutoFocus={(e) => {
+                          const action = menuActionRef.current;
+                          if (!action) return;
+                          menuActionRef.current = null;
+                          e.preventDefault();
+                          action();
+                        }}
+                      >
+                        <DropdownMenuItem
+                          className="min-h-10 gap-2 text-xs"
+                          onSelect={() => { menuActionRef.current = () => setRenamingFont(f); }}
+                          data-testid={`button-rename-font-${f}`}
+                        >
+                          <Pencil size={14} className="text-primary" aria-hidden="true" />
+                          Edit name
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          className="min-h-10 gap-2 text-xs text-destructive focus:text-red-400"
+                          onSelect={() => { menuActionRef.current = () => setPendingDelete(f); }}
+                          data-testid={`button-delete-font-${f}`}
+                        >
+                          <Trash2 size={14} aria-hidden="true" />
+                          Delete
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
                   </div>
                 ))}
               </>

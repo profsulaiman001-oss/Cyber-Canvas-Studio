@@ -1,9 +1,9 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
-import { Sheet, SheetHeader, SheetTitle } from '@/components/ui/sheet';
-import { Separator } from '@/components/ui/separator';
+import { useState, useEffect, useCallback, useRef, useId } from 'react';
+import { Sheet, SheetClose, SheetTitle } from '@/components/ui/sheet';
+import { Label } from '@/components/ui/label';
+import { useDock } from '@/components/layout/DockContext';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import { AlignLeft, AlignCenter, AlignRight, AlignJustify, Bold, Italic, Underline, Plus, ChevronDown } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { AlignLeft, AlignCenter, AlignRight, AlignJustify, Bold, Italic, Underline, Plus, ChevronDown, X } from 'lucide-react';
 import { useEditor } from '@/store/editorStore';
 import { CanvasController } from '@/hooks/useFabricCanvas';
 import { IText, Textbox } from 'fabric';
@@ -11,7 +11,7 @@ import { Type } from 'lucide-react';
 import { ResponsiveDrawerWrapper } from './ResponsiveDrawerWrapper';
 import ColorPicker from './ColorPicker';
 import FontPicker, { SYSTEM_FONTS } from './FontPicker';
-import FontUploader from './FontUploader';
+import FontUploadMenu from './FontUploader';
 import { formatRgba, parseColor } from './colorUtils';
 import {
   applyCharacterRangeStyle,
@@ -59,7 +59,7 @@ function TextColorField({
         aria-label="Choose text color"
         data-testid="button-text-color"
       >
-        <span className="pointer-events-none text-[11px] text-muted-foreground">Text Color</span>
+        <span className="pointer-events-none text-[11px] text-muted-foreground">Text color</span>
         <span className="flex items-center gap-2">
           <span
             className="h-5 w-5 rounded-md border border-white/20"
@@ -81,8 +81,34 @@ function TextColorField({
   );
 }
 
-function SectionLabel({ children }: { children: React.ReactNode }) {
-  return <p className="text-xs font-semibold text-primary uppercase tracking-wider pt-1">{children}</p>;
+function SectionLabel({ children, htmlFor }: { children: React.ReactNode; htmlFor?: string }) {
+  return <Label htmlFor={htmlFor} className="block text-[11px] text-muted-foreground">{children}</Label>;
+}
+
+const SEGMENT_GROUP = 'grid w-full gap-1 rounded-xl border border-white/10 bg-white/[0.03] p-1';
+const SEGMENT = 'flex h-9 w-full min-w-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-white/5 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-40';
+const SEGMENT_ON = 'bg-primary/15 text-primary';
+
+const ALIGNMENTS = [
+  { value: 'left', label: 'Align left', Icon: AlignLeft },
+  { value: 'center', label: 'Align center', Icon: AlignCenter },
+  { value: 'right', label: 'Align right', Icon: AlignRight },
+  { value: 'justify', label: 'Justify', Icon: AlignJustify },
+];
+
+function AlignmentField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  return (
+    <div className="space-y-1.5">
+      <SectionLabel>Alignment</SectionLabel>
+      <ToggleGroup type="single" value={value} onValueChange={(v) => v && onChange(v)} className={`${SEGMENT_GROUP} grid-cols-4`}>
+        {ALIGNMENTS.map(({ value: key, label, Icon }) => (
+          <ToggleGroupItem key={key} value={key} aria-label={label} className={`${SEGMENT} p-0 data-[state=on]:bg-primary/15 data-[state=on]:text-primary`}>
+            <Icon size={14} />
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
+    </div>
+  );
 }
 
 interface CharacterRangeSelection {
@@ -94,6 +120,8 @@ export default function TextPanel({ controller }: TextPanelProps) {
   const { state, dispatch } = useEditor();
   const isOpen = state.activePanel === 'text';
   const obj = controller.selectedObject;
+  const { docked } = useDock();
+  const contentId = useId();
   const isText = obj?.type === 'i-text' || obj?.type === 'text' || obj?.type === 'textbox';
   const textObj = isText ? (obj as IText) : null;
 
@@ -311,7 +339,7 @@ export default function TextPanel({ controller }: TextPanelProps) {
   ]);
 
   const fontSection = (value: string, onChange: (font: string) => void) => (
-    <div className="space-y-2" data-testid="text-font-section">
+    <div className="space-y-1.5 border-t border-white/10 pt-3" data-testid="text-font-section">
       <SectionLabel>Font</SectionLabel>
       <FontPicker
         value={value}
@@ -323,62 +351,65 @@ export default function TextPanel({ controller }: TextPanelProps) {
     </div>
   );
 
-  return (
-    <Sheet open={isOpen} onOpenChange={(open) => !open && dispatch({ type: 'CLOSE_PANEL' })}>
-      <ResponsiveDrawerWrapper
-        className="rounded-t-2xl p-0"
-        style={{ maxHeight: '88dvh', background: '#11141A', border: 'none', overflowY: 'auto' }}
-        data-testid="text-panel"
-      >
-        <SheetHeader className="px-4 pt-4 pb-2">
-          <SheetTitle className="text-sm font-semibold flex items-center gap-2">
-            <Type size={15} className="text-primary" />
-            {isText ? 'Edit Text' : 'Add Text'}
-          </SheetTitle>
-        </SheetHeader>
+  /* Same header / hairline-section anatomy as the 3D, Shadow and Texture studios. */
+  const panel = (
+    <>
+      <div className="flex shrink-0 items-center gap-2 border-b border-white/10 px-4 py-2" data-testid="text-panel-header">
+        <Type size={14} className="shrink-0 text-primary" aria-hidden="true" />
+        <SheetTitle className="min-w-0 flex-1 truncate text-left text-xs font-semibold text-primary">
+          {isText ? 'Edit Text' : 'Add Text'}
+        </SheetTitle>
+        <FontUploadMenu />
+        <SheetClose className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-white/5 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+          <X size={14} aria-hidden="true" />
+          <span className="sr-only">Close</span>
+        </SheetClose>
+      </div>
 
-        {/* ════ ADD MODE ════ */}
+      <div
+        className={`space-y-3 px-4 pt-3 ${docked ? '' : 'min-h-0 flex-1 overflow-y-auto overscroll-contain'}`}
+        style={{ paddingBottom: docked ? 14 : 'max(20px, env(safe-area-inset-bottom))' }}
+      >
         {!isText ? (
-          <div className="px-4 space-y-4" style={{ paddingBottom: 'max(24px, env(safe-area-inset-bottom))' }}>
-            <SectionLabel>Text Content</SectionLabel>
-            <textarea
-              value={addContent}
-              onChange={(e) => setAddContent(e.target.value)}
-              rows={3}
-              className="w-full rounded-lg px-3 py-2 text-sm resize-none focus:outline-none focus:ring-1 focus:ring-primary"
-              style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', color: 'inherit', fontFamily: 'Inter' }}
-              placeholder="Enter text…"
-            />
+          /* ════ ADD MODE ════ */
+          <>
+            <div className="space-y-1.5">
+              <SectionLabel htmlFor={contentId}>Text content</SectionLabel>
+              <textarea
+                id={contentId}
+                value={addContent}
+                onChange={(e) => setAddContent(e.target.value)}
+                rows={3}
+                className="w-full rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-sm resize-none focus:outline-none focus:ring-1 focus:ring-primary"
+                style={{ fontFamily: 'Inter' }}
+                placeholder="Enter text…"
+              />
+            </div>
 
             {fontSection(addFontFamily, applyAddFontFamily)}
 
-            <TextColorField value={addFill} onChange={setAddFill} />
+            <div className="space-y-3 border-t border-white/10 pt-3">
+              <TextColorField value={addFill} onChange={setAddFill} />
+              <AlignmentField value={addTextAlign} onChange={setAddTextAlign} />
+            </div>
 
-            <ToggleGroup type="single" value={addTextAlign} onValueChange={(v) => v && setAddTextAlign(v)} className="justify-start gap-1">
-              <ToggleGroupItem value="left" className="h-9 w-9 p-0"><AlignLeft size={14} /></ToggleGroupItem>
-              <ToggleGroupItem value="center" className="h-9 w-9 p-0"><AlignCenter size={14} /></ToggleGroupItem>
-              <ToggleGroupItem value="right" className="h-9 w-9 p-0"><AlignRight size={14} /></ToggleGroupItem>
-              <ToggleGroupItem value="justify" className="h-9 w-9 p-0"><AlignJustify size={14} /></ToggleGroupItem>
-            </ToggleGroup>
-
-            <Button type="button" className="w-full h-10 gap-2 font-semibold"
-              style={{ background: 'linear-gradient(135deg, rgba(0,242,254,0.2) 0%, rgba(0,242,254,0.1) 100%)', border: '1px solid rgba(0,242,254,0.5)', color: '#00F2FE' }}
-              onClick={handleAddToCanvas}>
-              <Plus size={15} />Add to Canvas
-            </Button>
-
-            <FontUploader />
-
-            <div className="h-2" />
-          </div>
-
+            <button
+              type="button"
+              className="flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-primary/45 bg-primary/10 text-xs font-semibold text-primary transition-colors hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              onClick={handleAddToCanvas}
+              data-testid="button-add-to-canvas"
+            >
+              <Plus size={14} aria-hidden="true" />Add to Canvas
+            </button>
+          </>
         ) : (
-
-        /* ════ EDIT MODE ════ */
-          <div className="px-4 space-y-4" style={{ paddingBottom: 'max(24px, env(safe-area-inset-bottom))' }}>
-            <SectionLabel>Content</SectionLabel>
-            <textarea
-              value={textContent}
+          /* ════ EDIT MODE ════ */
+          <>
+            <div className="space-y-1.5">
+              <SectionLabel htmlFor={contentId}>Content</SectionLabel>
+              <textarea
+                id={contentId}
+                value={textContent}
               onChange={(e) => {
                 const nextText = e.target.value;
                 setTextContent(nextText);
@@ -392,102 +423,107 @@ export default function TextPanel({ controller }: TextPanelProps) {
               onSelect={(e) => updateRangeFromTextarea(e.currentTarget)}
               onKeyUp={(e) => updateRangeFromTextarea(e.currentTarget)}
               onMouseUp={(e) => updateRangeFromTextarea(e.currentTarget)}
-              rows={3}
-              className="w-full rounded-lg px-3 py-2 text-sm resize-none focus:outline-none focus:ring-1 focus:ring-primary"
-              style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', color: 'inherit', fontFamily: textObj?.fontFamily || 'Inter' }}
-              placeholder="Enter text…"
-            />
+                rows={3}
+                className="w-full rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-sm resize-none focus:outline-none focus:ring-1 focus:ring-primary"
+                style={{ fontFamily: textObj?.fontFamily || 'Inter' }}
+                placeholder="Enter text…"
+              />
+            </div>
 
             {fontSection(fontFamily, applyFontFamily)}
 
-            <Separator />
-            <div className="flex items-start justify-between gap-3">
-              <div className="space-y-1">
-                <SectionLabel>Highlight Styling</SectionLabel>
-                <p className="text-[10px] text-muted-foreground">
-                  Select text here or directly on the canvas.
-                </p>
+            <div className="space-y-2 border-t border-white/10 pt-3">
+              <div className="flex items-center justify-between gap-3">
+                <SectionLabel>Highlight styling</SectionLabel>
+                {selectedRange && (
+                  <span className="max-w-[55%] truncate rounded-md border border-primary/25 bg-primary/10 px-2 py-0.5 text-[10px] text-primary" title={selectedText}>
+                    “{selectedText}”
+                  </span>
+                )}
               </div>
-              {selectedRange && (
-                <span className="max-w-[55%] truncate rounded-md border border-primary/25 bg-primary/10 px-2 py-1 text-[10px] text-primary"
-                  title={selectedText}>
-                  “{selectedText}”
-                </span>
-              )}
-            </div>
-            <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] p-2">
-              <Button
-                type="button"
-                variant={rangeBold ? 'default' : 'secondary'}
-                size="sm"
-                className="h-9 min-w-9 font-bold"
-                onClick={() => {
-                  const next = !rangeBold;
-                  setRangeBold(next);
-                  applyRangeStyle({ fontWeight: next ? 'bold' : 'normal' });
-                }}
-                disabled={!hasCharacterSelection}
-                aria-label="Toggle bold for character range"
-                aria-pressed={rangeBold}
-                data-testid="button-character-range-bold"
-              >
-                <Bold size={14} />
-              </Button>
-              <Button
-                type="button"
-                variant={rangeItalic ? 'default' : 'secondary'}
-                size="sm"
-                className="h-9 min-w-9 italic"
-                onClick={() => {
-                  const next = !rangeItalic;
-                  setRangeItalic(next);
-                  applyRangeStyle({ fontStyle: next ? 'italic' : 'normal' });
-                }}
-                disabled={!hasCharacterSelection}
-                aria-label="Toggle italic for character range"
-                aria-pressed={rangeItalic}
-                data-testid="button-character-range-italic"
-              >
-                <Italic size={14} />
-              </Button>
-              <Button
-                type="button"
-                variant={rangeUnderline ? 'default' : 'secondary'}
-                size="sm"
-                className="h-9 min-w-9 underline"
-                onClick={() => {
-                  const next = !rangeUnderline;
-                  setRangeUnderline(next);
-                  applyRangeStyle({ underline: next });
-                }}
-                disabled={!hasCharacterSelection}
-                aria-label="Toggle underline for character range"
-                aria-pressed={rangeUnderline}
-                data-testid="button-character-range-underline"
-              >
-                <Underline size={14} />
-              </Button>
+              <div className={`${SEGMENT_GROUP} grid-cols-3`}>
+                <button
+                  type="button"
+                  className={`${SEGMENT} ${rangeBold ? SEGMENT_ON : ''}`}
+                  onClick={() => {
+                    const next = !rangeBold;
+                    setRangeBold(next);
+                    applyRangeStyle({ fontWeight: next ? 'bold' : 'normal' });
+                  }}
+                  disabled={!hasCharacterSelection}
+                  aria-label="Toggle bold for character range"
+                  aria-pressed={rangeBold}
+                  data-testid="button-character-range-bold"
+                >
+                  <Bold size={14} />
+                </button>
+                <button
+                  type="button"
+                  className={`${SEGMENT} ${rangeItalic ? SEGMENT_ON : ''}`}
+                  onClick={() => {
+                    const next = !rangeItalic;
+                    setRangeItalic(next);
+                    applyRangeStyle({ fontStyle: next ? 'italic' : 'normal' });
+                  }}
+                  disabled={!hasCharacterSelection}
+                  aria-label="Toggle italic for character range"
+                  aria-pressed={rangeItalic}
+                  data-testid="button-character-range-italic"
+                >
+                  <Italic size={14} />
+                </button>
+                <button
+                  type="button"
+                  className={`${SEGMENT} ${rangeUnderline ? SEGMENT_ON : ''}`}
+                  onClick={() => {
+                    const next = !rangeUnderline;
+                    setRangeUnderline(next);
+                    applyRangeStyle({ underline: next });
+                  }}
+                  disabled={!hasCharacterSelection}
+                  aria-label="Toggle underline for character range"
+                  aria-pressed={rangeUnderline}
+                  data-testid="button-character-range-underline"
+                >
+                  <Underline size={14} />
+                </button>
+              </div>
+              <p className="text-[10px] text-muted-foreground">
+                Select text here or directly on the canvas.
+              </p>
             </div>
 
-            <TextColorField
-              value={textFill}
-              onChange={applyTextColor}
-              hint={hasCharacterSelection ? 'Applies to the highlighted text.' : 'Applies to the whole text. Highlight characters to color only those.'}
-            />
-
-            <ToggleGroup type="single" value={textAlign} onValueChange={applyTextAlign} className="justify-start gap-1">
-              <ToggleGroupItem value="left" className="h-9 w-9 p-0"><AlignLeft size={14} /></ToggleGroupItem>
-              <ToggleGroupItem value="center" className="h-9 w-9 p-0"><AlignCenter size={14} /></ToggleGroupItem>
-              <ToggleGroupItem value="right" className="h-9 w-9 p-0"><AlignRight size={14} /></ToggleGroupItem>
-              <ToggleGroupItem value="justify" className="h-9 w-9 p-0"><AlignJustify size={14} /></ToggleGroupItem>
-            </ToggleGroup>
-
-            <Separator />
-            <FontUploader />
-
-            <div className="h-2" />
-          </div>
+            <div className="space-y-3 border-t border-white/10 pt-3">
+              <TextColorField
+                value={textFill}
+                onChange={applyTextColor}
+                hint={hasCharacterSelection ? 'Applies to the highlighted text.' : 'Applies to the whole text. Highlight characters to color only those.'}
+              />
+              <AlignmentField value={textAlign} onChange={applyTextAlign} />
+            </div>
+          </>
         )}
+      </div>
+    </>
+  );
+
+  const surface = {
+    background: '#11141A',
+    border: '1px solid rgba(0,245,255,0.25)',
+  };
+
+  return (
+    <Sheet open={isOpen} onOpenChange={(open) => !open && dispatch({ type: 'CLOSE_PANEL' })}>
+      <ResponsiveDrawerWrapper
+        className={docked ? 'p-2' : 'flex flex-col gap-0 overflow-hidden rounded-t-2xl p-0'}
+        style={docked
+          ? { overflow: 'visible' }
+          : { ...surface, maxHeight: '88dvh', boxShadow: '0 -8px 30px rgba(0,0,0,0.45)' }}
+        showCloseButton={false}
+        aria-describedby={undefined}
+        data-testid="text-panel"
+      >
+        {docked ? <div className="rounded-2xl" style={surface}>{panel}</div> : panel}
       </ResponsiveDrawerWrapper>
     </Sheet>
   );

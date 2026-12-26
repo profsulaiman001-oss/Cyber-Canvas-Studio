@@ -1,6 +1,11 @@
 import { useRef, useSyncExternalStore } from 'react';
-import { Upload } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { MoreVertical, Upload } from 'lucide-react';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { useEditor } from '@/store/editorStore';
 import { useToast } from '@/hooks/use-toast';
 import { deleteStoredFont, getStoredFonts, putStoredFont, withFontLock } from '@/lib/fontStore';
@@ -67,7 +72,7 @@ export async function removeStoredFont(
 
 /**
  * Register font files (.ttf / .otf / .woff / .woff2). Shared by the "Upload Font"
- * button and desktop drag-and-drop so there is exactly one font loader.
+ * menu item and desktop drag-and-drop so there is exactly one font loader.
  */
 export async function installFontFiles(
   files: File[],
@@ -98,7 +103,9 @@ export async function installFontFiles(
   return { loaded, failed: failed.length };
 }
 
-export default function FontUploader({ disabled = false }: { disabled?: boolean }) {
+/** Panel-header overflow (⋮) menu that hosts "Upload Font". The file input
+ *  stays outside the menu so it survives the menu closing. */
+export default function FontUploadMenu() {
   const { dispatch } = useEditor();
   const { toast } = useToast();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -114,14 +121,8 @@ export default function FontUploader({ disabled = false }: { disabled?: boolean 
     await installFontFiles(files, dispatch, toast);
   };
 
-  const handleButtonClick = (e: React.MouseEvent<HTMLButtonElement>) => {
-    e.preventDefault();
-    e.stopPropagation();
-    inputRef.current?.click();
-  };
-
   return (
-    <div className="space-y-2">
+    <>
       <input
         ref={inputRef}
         type="file"
@@ -131,18 +132,34 @@ export default function FontUploader({ disabled = false }: { disabled?: boolean 
         className="hidden"
         data-testid="input-font-upload"
       />
-      <Button
-        type="button"
-        variant="outline"
-        className="h-9 w-full gap-2 rounded-lg text-xs font-medium hover:bg-[rgba(0,242,254,0.12)] hover:text-[#00F5FF]"
-        style={{ background: 'rgba(0,242,254,0.06)', border: '1px solid rgba(0,242,254,0.35)', color: '#00F5FF' }}
-        onClick={handleButtonClick}
-        disabled={disabled || progress !== null}
-        data-testid="button-upload-font"
-      >
-        <Upload size={14} style={{ color: '#00F5FF' }} />
-        {progress ? `Importing ${progress.done}/${progress.total}` : 'Upload Font'}
-      </Button>
-    </div>
+      {progress && (
+        <span className="font-mono text-[10px] text-primary" role="status">
+          Importing {progress.done}/{progress.total}
+        </span>
+      )}
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-primary transition-colors hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            aria-label="Text panel options"
+            data-testid="button-text-panel-menu"
+          >
+            <MoreVertical size={14} aria-hidden="true" />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" sideOffset={6} className="z-[10060] w-44 border-cyan-400/20 bg-[#11141A] text-foreground">
+          <DropdownMenuItem
+            className="min-h-10 gap-2 text-xs"
+            disabled={progress !== null}
+            onSelect={() => inputRef.current?.click()}
+            data-testid="button-upload-font"
+          >
+            <Upload size={14} className="text-primary" aria-hidden="true" />
+            Upload Font
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </>
   );
 }

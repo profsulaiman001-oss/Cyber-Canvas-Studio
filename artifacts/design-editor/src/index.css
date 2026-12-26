@@ -400,20 +400,23 @@
    Variables published at runtime:
      --app-height   window.innerHeight        (useViewportMetrics)
      --vv-height    visualViewport.height     (useViewportMetrics)
-     --overlay-top  distance from the viewport top to the toolbar wrapper
-                    (useOverlayAnchor) = room available above the toolbar.
+     --overlay-room canvas height above the bottom toolbar (useOverlayAnchor).
 
    Floating tool panels / quick-strips are anchored `bottom-full` above the
-   bottom toolbar. They are capped to the room above the toolbar so a tall panel
-   (3D, Typography, Stroke, ...) scrolls internally instead of clipping at the
-   top of the screen. Scoped to [data-testid="toolbar-overlays"], which only
+   bottom toolbar. They may grow to the full canvas height, and only scroll
+   internally beyond that. Scoped to [data-testid="toolbar-overlays"], which only
    exists in the mobile layout, so the desktop right dock is unaffected.
    ─────────────────────────────────────────────────────────────────────────── */
 :root {
   --app-height: 100dvh;
   --vv-height: 100dvh;
-  --overlay-top: 60vh;
-  --overlay-avail: calc(var(--overlay-top) - env(safe-area-inset-top, 0px) - 12px);
+}
+
+/* Must be declared on the element that carries --overlay-room. A var() inside a
+   custom property resolves where the property is declared, so declaring this on
+   :root ignored the measured value and pinned every panel to the 60vh fallback. */
+[data-testid="toolbar-overlays"] {
+  --overlay-avail: calc(var(--overlay-room, 60vh) - 8px);
 }
 
 [data-testid="toolbar-overlays"] [class*="bottom-full"][class*="absolute"] {
@@ -429,7 +432,8 @@
   min-height: 0;
 }
 [data-testid="toolbar-overlays"] [class*="max-h-[min("]:not([class*="max-h-0"]),
-[data-testid="toolbar-overlays"] [class*="max-h-[6"]:not([class*="max-h-0"]) {
+[data-testid="toolbar-overlays"] [class*="max-h-[6"]:not([class*="max-h-0"]),
+[data-testid="toolbar-overlays"] [class*="max-h-[40vh]"] {
   max-height: max(120px, calc(var(--overlay-avail) - 76px)) !important;
   overflow-y: auto !important;
   overscroll-behavior: contain;

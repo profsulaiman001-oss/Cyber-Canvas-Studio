@@ -19,6 +19,7 @@ export interface PreparedDesign {
   canvasBg: Partial<CanvasBgConfig> | null;
   /** Custom fonts installed while preparing; add them to the font list. */
   fonts: string[];
+  notes?: string;
 }
 
 /** Longest side of a photo project; larger photos are scaled down to stay editable. */
@@ -94,6 +95,7 @@ export async function prepareSpxDesign(bytes: ArrayBuffer | Uint8Array): Promise
   const config = spx.background as CanvasBgConfig | null;
   return {
     name: spx.name,
+    notes: spx.notes,
     width: spx.width,
     height: spx.height,
     canvasJSON: renameFontFamilies(spx.canvasData, renames) as Record<string, unknown>,

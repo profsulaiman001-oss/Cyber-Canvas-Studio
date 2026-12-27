@@ -67,6 +67,7 @@ export async function exportAllProjects(onProgress?: (done: number, total: numbe
       const canvasData = project.canvasJSON as Json;
       const bytes = await buildSpx({
         name: project.name,
+        notes: project.notes,
         width: project.canvasWidth,
         height: project.canvasHeight,
         background: backgroundConfig(canvasData),
@@ -147,6 +148,7 @@ export async function importProjectFiles(
       try {
         const design = await prepareSpxDesign(item.bytes);
         await createProject({
+          notes: design.notes,
           name: design.name,
           canvasJSON: design.canvasJSON,
           thumbnail: design.thumbnail,

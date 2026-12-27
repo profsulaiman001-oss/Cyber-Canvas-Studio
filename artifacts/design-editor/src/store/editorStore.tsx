@@ -1,6 +1,7 @@
 import { createContext, useContext, useReducer, ReactNode } from 'react';
 import type { BrushPreset } from '@/hooks/useFabricCanvas';
 import { getBrushTip, type BrushBlend, type BrushSymmetry, type BrushTip } from '@/lib/brushTips';
+import { colorToHexInput, isValidColorInput, parseColor } from '@/components/editor/colorUtils';
 import { DEFAULT_DPI, DEFAULT_UNIT, normalizeDpi, type CanvasUnit } from '@/lib/units';
 
 export type ActivePanel =
@@ -369,7 +370,9 @@ function reducer(state: EditorState, action: EditorAction): EditorState {
     case 'SET_GRID_GAP_UNIT':
       return { ...state, gridGapUnit: action.payload, gridColumnPositions: [], gridRowPositions: [] };
     case 'SET_GRID_COLOR':
-      return { ...state, gridColor: action.payload };
+      // Canonical form is opaque #RRGGBB (the picker emits rgba()). Line alpha is gridOpacity.
+      if (!isValidColorInput(action.payload)) return state;
+      return { ...state, gridColor: colorToHexInput({ ...parseColor(action.payload), alpha: 1 }) };
     case 'SET_GRID_OPACITY':
       return { ...state, gridOpacity: Math.max(0.05, Math.min(1, action.payload)) };
     case 'SET_GRID_LINE_WEIGHT':

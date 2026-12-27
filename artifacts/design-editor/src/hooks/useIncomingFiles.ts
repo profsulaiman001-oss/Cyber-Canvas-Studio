@@ -74,6 +74,7 @@ export function useIncomingFiles(view: 'home' | 'editor', openFromHome: OpenFrom
           } else if (viewRef.current === 'home' && !launchingRef.current) {
             design.fonts.forEach((name) => dispatch({ type: 'ADD_CUSTOM_FONT', payload: name }));
             const project = await createProject({
+              notes: design.notes,
               name: design.name,
               canvasJSON: design.canvasJSON,
               thumbnail: design.thumbnail,

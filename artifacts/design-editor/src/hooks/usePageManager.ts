@@ -73,7 +73,7 @@ export interface PageManagerApi {
   goTo: (index: number) => Promise<void>;
   addBlank: () => Promise<void>;
   duplicate: (index?: number) => Promise<void>;
-  remove: (index?: number) => Promise<void>;
+  remove: (index?: number, confirmed?: boolean) => Promise<void>;
   move: (index: number, direction: -1 | 1) => void;
   rename: (index: number, name: string) => void;
   /** Playback length of the open page in seconds. */
@@ -328,7 +328,7 @@ export function usePageManager({ controller, resetTools, onStructureChanged }: U
     guides: { h: [], v: [] },
   }))), [guardBusy, insertPage]);
 
-  const duplicate = useCallback((index?: number) => guardBusy(async () => {
+  const duplicate = useCallback((index?: number, confirmed?: boolean) => guardBusy(async () => {
     ensureInit();
     const from = index ?? activeRef.current;
     if (from < 0 || from >= pagesRef.current.length) return;
@@ -359,7 +359,7 @@ export function usePageManager({ controller, resetTools, onStructureChanged }: U
     const content = isActive
       ? (controllerRef.current.getCanvas()?.getObjects().length ?? 0) > 0
       : hasContent(pages[at].json);
-    if (content && !window.confirm(`Delete "${pages[at].name}"? This cannot be undone.`)) return;
+    if (content && !confirmed && !window.confirm(`Delete "${pages[at].name}"? This cannot be undone.`)) return;
 
     const next = pages.filter((_, i) => i !== at);
     if (isActive) {

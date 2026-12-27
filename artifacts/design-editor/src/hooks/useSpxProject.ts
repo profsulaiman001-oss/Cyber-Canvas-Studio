@@ -1,6 +1,6 @@
 import { createElement, useCallback, useRef, type MutableRefObject } from 'react';
 import type { CanvasController } from '@/hooks/useFabricCanvas';
-import { createProject, deleteProjectById, setActiveProjectId, type Project } from '@/hooks/useProjects';
+import { createProject, loadProjectById, deleteProjectById, setActiveProjectId, type Project } from '@/hooks/useProjects';
 import { useEditor, type CanvasBgConfig } from '@/store/editorStore';
 import { resolveCanvasBackground } from '@/lib/canvasBackground';
 import { useToast } from '@/hooks/use-toast';
@@ -47,6 +47,7 @@ export function useSpxProject(params: UseSpxProjectParams) {
     const canvas = controller.getCanvas();
     if (!canvas) throw new Error('The canvas is not ready yet.');
     resetTools();
+    const currentId = paramsRef.current.currentProjectIdRef.current;
     // Commit in-progress text editing before serializing.
     canvas.discardActiveObject();
     canvas.requestRenderAll();
@@ -61,6 +62,7 @@ export function useSpxProject(params: UseSpxProjectParams) {
       previewDataUrl: controller.exportCanvas('png', 1, Math.min(1, 512 / Math.max(canvasSize.width, canvasSize.height))),
       fonts: await getStoredFonts(),
       author: getCreatorAuthor(),
+      notes: currentId ? (await loadProjectById(currentId))?.notes : undefined,
     });
     return { bytes, name: projectName };
   }, []);
@@ -108,6 +110,7 @@ export function useSpxProject(params: UseSpxProjectParams) {
         background: canvasBg ?? resolveCanvasBackground(base, project.canvasJSON),
         canvasData: project.canvasJSON,
         previewDataUrl: project.thumbnail,
+        notes: project.notes,
         fonts: await getStoredFonts(),
         author: getCreatorAuthor(),
       });
@@ -160,6 +163,7 @@ export function useSpxProject(params: UseSpxProjectParams) {
 
       // 2. Register it as a new project.
       const record = await createProject({
+        notes: design.notes,
         name: design.name,
         canvasJSON,
         thumbnail: design.thumbnail,

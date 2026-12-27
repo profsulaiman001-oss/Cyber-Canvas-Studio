@@ -10,6 +10,9 @@ export interface Project {
   canvasWidth: number;
   canvasHeight: number;
   updatedAt: number;
+  createdAt?: number;
+  /** Project notes / brief. */
+  notes?: string;
   /** Resolution generation of `thumbnail`; older/missing values are re-rendered on Home. */
   thumbVersion?: number;
 }
@@ -97,6 +100,8 @@ export function normalizeProject(raw: unknown): Project | null {
     canvasWidth: positive(raw.canvasWidth, 1080),
     canvasHeight: positive(raw.canvasHeight, 1080),
     updatedAt: typeof raw.updatedAt === 'number' && Number.isFinite(raw.updatedAt) ? raw.updatedAt : 0,
+    ...(typeof raw.createdAt === 'number' && Number.isFinite(raw.createdAt) ? { createdAt: raw.createdAt } : {}),
+    ...(typeof raw.notes === 'string' && raw.notes ? { notes: raw.notes } : {}),
     ...(typeof raw.thumbVersion === 'number' ? { thumbVersion: raw.thumbVersion } : {}),
   };
 }
@@ -119,6 +124,29 @@ async function getAll(): Promise<Project[]> {
 
 async function saveAll(projects: Project[]): Promise<void> {
   await localforage.setItem(PROJECTS_KEY, projects);
+}
+
+/** Read-modify-write operations run one at a time so none overwrites another. */
+let writes: Promise<unknown> = Promise.resolve();
+function queued<T>(task: () => Promise<T>): Promise<T> {
+  const next = writes.then(task, task);
+  writes = next.catch(() => undefined);
+  return next;
+}
+
+export function updateProjectNotes(id: string, notes: string): Promise<void> {
+  return queued(async () => {
+    const projects = await getAll();
+    const idx = projects.findIndex((p) => p.id === id);
+    if (idx < 0) throw new Error('Project not found');
+    projects[idx] = { ...projects[idx], notes, updatedAt: Date.now() };
+    await saveAll(projects);
+  });
+}
+
+/** Older records have no createdAt; their id embeds the creation time. */
+export function projectCreatedAt(project: Project): number | null {
+  return project.createdAt ?? (Number(/^proj_(\d{12,})_/.exec(project.id)?.[1]) || null);
 }
 
 function newProjectId(): string {
@@ -146,6 +174,7 @@ export async function listAllProjects(): Promise<Project[]> {
 
 /** Load a single project by ID without requiring the hook. */
 export async function loadProjectById(id: string): Promise<Project | null> {
+  await writes;
   const projects = await getAll();
   return projects.find((p) => p.id === id) ?? null;
 }
@@ -157,9 +186,10 @@ export async function createProject(input: {
   thumbnail: string;
   canvasWidth: number;
   canvasHeight: number;
+  notes?: string;
 }): Promise<Project> {
   const projects = await getAll();
-  const project: Project = { id: newProjectId(), ...input, updatedAt: Date.now() };
+  const project: Project = { id: newProjectId(), ...input, createdAt: Date.now(), updatedAt: Date.now() };
   projects.unshift(project);
   await saveAll(projects);
   await setActiveProjectId(project.id);
@@ -212,6 +242,7 @@ export async function duplicateProject(project: Project): Promise<Project> {
     ...project,
     id: newProjectId(),
     name: `${project.name} (Copy)`,
+    createdAt: Date.now(),
     updatedAt: Date.now(),
   };
   projects.unshift(copy);
@@ -227,13 +258,15 @@ export async function deleteProjectById(id: string): Promise<void> {
 }
 
 /** Rename a project by ID without requiring the hook. */
-export async function renameProjectById(id: string, newName: string): Promise<void> {
-  const projects = await getAll();
-  const idx = projects.findIndex((p) => p.id === id);
-  if (idx >= 0) {
-    projects[idx] = { ...projects[idx], name: newName, updatedAt: Date.now() };
-    await saveAll(projects);
-  }
+export function renameProjectById(id: string, newName: string): Promise<void> {
+  return queued(async () => {
+    const projects = await getAll();
+    const idx = projects.findIndex((p) => p.id === id);
+    if (idx >= 0) {
+      projects[idx] = { ...projects[idx], name: newName, updatedAt: Date.now() };
+      await saveAll(projects);
+    }
+  });
 }
 
 export function useProjects() {
@@ -249,11 +282,15 @@ export function useProjects() {
       thumbnail: string,
       canvasWidth: number,
       canvasHeight: number
-    ): Promise<Project> => {
+    ): Promise<Project> => queued(async () => {
       const projects = await getAll();
       const projectId = id || newProjectId();
       const existing = projects.findIndex((p) => p.id === projectId);
+      const previous = existing >= 0 ? projects[existing] : null;
+      const createdAt = previous ? projectCreatedAt(previous) : Date.now();
       const project: Project = {
+        ...(createdAt ? { createdAt } : {}),
+        ...(previous?.notes ? { notes: previous.notes } : {}),
         id: projectId,
         name,
         canvasJSON,
@@ -271,7 +308,7 @@ export function useProjects() {
       await saveAll(projects);
       await setActiveProjectId(projectId);
       return project;
-    },
+    }),
     []
   );
 

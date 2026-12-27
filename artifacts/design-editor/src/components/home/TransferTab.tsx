@@ -38,6 +38,7 @@ export default function TransferTab({ projects, onOpen }: Props) {
     name: p.name,
     bytes: await buildSpx({
       name: p.name,
+      notes: p.notes,
       width: p.canvasWidth,
       height: p.canvasHeight,
       background: resolveCanvasBackground(state.canvasBg, p.canvasJSON),
@@ -71,6 +72,7 @@ export default function TransferTab({ projects, onOpen }: Props) {
       const design = await prepareSpxDesign(picked.bytes);
       design.fonts.forEach((name) => dispatch({ type: 'ADD_CUSTOM_FONT', payload: name }));
       const record = await createProject({
+        notes: design.notes,
         name: design.name,
         canvasJSON: design.canvasJSON,
         thumbnail: design.thumbnail,

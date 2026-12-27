@@ -34,6 +34,7 @@ export const DOCKABLE_PANELS = [
   'alignment',
   'canvasBg',
   'add',
+  'grid',
 ] as const;
 
 export type DockablePanel = (typeof DOCKABLE_PANELS)[number];

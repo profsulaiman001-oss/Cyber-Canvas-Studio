@@ -25,7 +25,6 @@ import {
   MenubarTrigger,
 } from '@/components/ui/menubar';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import GridSettingsSheet from '@/components/editor/GridSettingsSheet';
 import HistoryDropdown from './HistoryDropdown';
 import { useAnimation } from '@/components/animation/AnimationContext';
 import { DOCK_TABS, type DockTabId } from './DesktopRightDock';
@@ -61,7 +60,6 @@ interface DesktopMenuBarProps {
   onResetWorkspace: () => void;
   onShowWhatsNew: () => void;
   onShowAbout: () => void;
-  gridSettingsOpen: boolean;
   onGridSettingsOpenChange: (open: boolean) => void;
   dockOpen: boolean;
   onToggleDock: () => void;
@@ -196,7 +194,6 @@ export default function DesktopMenuBar({
   onResetWorkspace,
   onShowWhatsNew,
   onShowAbout,
-  gridSettingsOpen,
   onGridSettingsOpenChange,
   dockOpen,
   onToggleDock,
@@ -510,7 +507,6 @@ export default function DesktopMenuBar({
         </Button>
       </div>
 
-      <GridSettingsSheet open={gridSettingsOpen} onOpenChange={onGridSettingsOpenChange} />
     </div>
   );
 }

@@ -78,7 +78,7 @@ const EXTRA_TITLES: Partial<Record<DockTabId, string>> = {
   export: 'Export',
   project: 'Projects',
   canvasSize: 'Canvas Size',
-  grid: 'Grid & Guides',
+  grid: 'Grid Studio',
 };
 
 interface DesktopRightDockProps {

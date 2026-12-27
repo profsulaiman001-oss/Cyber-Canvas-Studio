@@ -1,4 +1,3 @@
-import { useRef, useState } from 'react';
 import {
   AlignCenter,
   ClipboardPaste,
@@ -41,29 +40,6 @@ export default function TopBar({
   onGridSettingsOpenChange,
 }: TopBarProps) {
   const { state, dispatch } = useEditor();
-  const [editing, setEditing] = useState(false);
-  const [name, setName] = useState(state.projectName);
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  const handleNameClick = () => {
-    setName(state.projectName);
-    setEditing(true);
-    setTimeout(() => inputRef.current?.select(), 50);
-  };
-
-  const handleNameBlur = () => {
-    dispatch({ type: 'SET_PROJECT_NAME', payload: name.trim() || 'Untitled Design' });
-    setEditing(false);
-  };
-
-  const handleNameKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter') inputRef.current?.blur();
-    if (e.key === 'Escape') {
-      setName(state.projectName);
-      setEditing(false);
-    }
-  };
-
   const iconBtn = (active: boolean) => ({
     color: active ? '#00F5FF' : undefined,
     filter: active ? 'drop-shadow(0 0 4px #00F5FF80)' : undefined,
@@ -113,20 +89,9 @@ export default function TopBar({
       </div>
 
       <div className="flex justify-center items-center shrink-0 min-w-[72px] max-w-[132px]">
-        {editing ? (
-          <input
-            ref={inputRef}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            onBlur={handleNameBlur}
-            onKeyDown={handleNameKeyDown}
-            className="text-sm font-medium text-center bg-transparent border-b border-primary outline-none w-28 text-foreground"
-          />
-        ) : (
-          <button onClick={handleNameClick} className="text-sm font-medium text-foreground/80 hover:text-foreground transition-colors px-2 truncate max-w-[128px]">
-            {state.projectName}{state.isDirty && <span className="text-primary ml-1">•</span>}
-          </button>
-        )}
+        <span className="text-sm font-medium text-foreground/80 px-2 truncate max-w-[128px]">
+          {state.projectName}{state.isDirty && <span className="text-primary ml-1">•</span>}
+        </span>
       </div>
 
       <div

@@ -43,6 +43,7 @@ import { useBackgroundRemoverTool } from '@/hooks/useBackgroundRemoverTool';
 import StrokePanel from '@/components/editor/StrokePanel';
 import ShadowsPanel from '@/components/editor/ShadowsPanel';
 import ThreeDPanel from '@/components/editor/ThreeDPanel';
+import GridSettingsSheet from '@/components/editor/GridSettingsSheet';
 import OpacityQuickStrip from '@/components/editor/OpacityQuickStrip';
 import TexturePanel from '@/components/editor/TexturePanel';
 import TypographyPanel from '@/components/editor/TypographyPanel';
@@ -1855,8 +1856,11 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
             onResetWorkspace={handleResetWorkspace}
             onShowWhatsNew={openWhatsNewDialog}
             onShowAbout={openAboutDialog}
-            gridSettingsOpen={state.activePanel === 'grid'}
-            onGridSettingsOpenChange={handleGridSettingsOpenChange}
+            onGridSettingsOpenChange={(open) => {
+              if (!open) handleGridSettingsOpenChange(false);
+              else if (state.activePanel === 'grid') setDockOpen(true);
+              else openDockPanel('grid');
+            }}
             dockOpen={dockOpen}
             onToggleDock={() => setDockOpen((open) => !open)}
             toolRailOpen={toolRailOpen}
@@ -2074,6 +2078,7 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
         <TextPanel controller={controller} />
         <ShapeModifiersPanel controller={controller} />
         <VectorsPanel controller={controller} onPenStart={handleVectorsPenStart} onEditVector={handleEditVector} />
+        <GridSettingsSheet open={state.activePanel === 'grid'} onOpenChange={handleGridSettingsOpenChange} />
       </DockContext.Provider>
       <ExportDialog controller={controller} />
       {handoffDialog && (

@@ -14,7 +14,8 @@ import {
 import { useEditor } from '@/store/editorStore';
 import { useDock } from '@/components/layout/DockContext';
 import DockableTray from '@/components/layout/DockableTray';
-import type { useFabricCanvas } from '@/hooks/useFabricCanvas';
+import { install3DRenderHooks, type useFabricCanvas } from '@/hooks/useFabricCanvas';
+import { bakeAbsoluteClip, carryLayerState } from '@/lib/sliceLayerState';
 
 type XY = [number, number];
 type Node = { p: XY; i: XY; o: XY };
@@ -186,11 +187,11 @@ export function CutoutPanel({ controller }: { controller: ReturnType<typeof useF
   const { docked: desktop } = useDock();
   const tool = state.activePanel === 'slice' || state.activePanel === 'eraser' ? state.activePanel : null;
   const selected = state.selectedObjectIds.join();
-  const [mode, setMode] = useState<Mode>('out');
+  const [mode, setMode] = useState<Mode>('split');
   const [v, setV] = useState<Vals>(DEFAULTS);
   const [restore, setRestore] = useState(false);
   const [param, setParam] = useState<Param>('feather');
-  const [preset, setPreset] = useState('Arch');
+  const [preset, setPreset] = useState('Knife');
   const [expandedLocal, setExpanded] = useState(false);
   const [ready, setReady] = useState(false);
   const [round, setRound] = useState(0);
@@ -213,10 +214,10 @@ export function CutoutPanel({ controller }: { controller: ReturnType<typeof useF
   const params = tool === 'eraser' ? ERASER_PARAMS : KIND_PARAMS[shapeKind];
   const activeParam: Param = params.includes(param) ? param : params[0];
 
-  /* Fresh session every time the tool opens: collapsed strip, default values, Arch preset. */
+  /* Fresh session every time the tool opens: collapsed strip, default values, Knife (no cut drawn yet). */
   useEffect(() => {
     setExpanded(false);
-    if (tool === 'slice') { setV((cur) => ({ ...cur, ...SLICE_DEFAULTS })); setPreset('Arch'); setParam('feather'); setInvert(false); setHasShape(true); }
+    if (tool === 'slice') { setV((cur) => ({ ...cur, ...SLICE_DEFAULTS })); setMode('split'); setPreset('Knife'); setParam('feather'); setInvert(false); setHasShape(false); }
     if (tool === 'eraser') setParam('size');
   }, [tool]);
 
@@ -235,7 +236,8 @@ export function CutoutPanel({ controller }: { controller: ReturnType<typeof useF
       const ux = isImage ? 1 : sx, uy = isImage ? 1 : sy, mult = isImage ? 1 : 2;
       const copy = await target.clone();
       if (dead) return;
-      copy.set({ angle: 0, flipX: false, flipY: false, scaleX: ux, scaleY: uy, opacity: 1, shadow: null });
+      bakeAbsoluteClip(target, copy);
+      copy.set({ angle: 0, flipX: false, flipY: false, scaleX: ux, scaleY: uy, opacity: 1, shadow: null, globalCompositeOperation: 'source-over' });
       const src = copy.toCanvasElement({ multiplier: mult, enableRetinaScaling: false });
       const W = src.width, H = src.height;
       const center = target.getCenterPoint();
@@ -250,7 +252,7 @@ export function CutoutPanel({ controller }: { controller: ReturnType<typeof useF
       const work = make(W, H), wc = work.getContext('2d')!;
       let base = PRESETS.Arch(), dirty = false;
       /* Active cutting tool + the shape drawn for it (all in 0..1 object space). */
-      let kind: Kind = 'bezier';
+      let kind: Kind = 'knife';
       let lasso: { pts: XY[]; open: boolean } | null = null;
       let knife: [XY, XY] | null = null;
       let poly: { pts: XY[]; closed: boolean } = { pts: [], closed: false };
@@ -272,36 +274,90 @@ export function CutoutPanel({ controller }: { controller: ReturnType<typeof useF
       fill();
 
       const el = document.createElement('canvas');
-      el.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;touch-action:none;z-index:20';
+      el.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;touch-action:none;z-index:20;cursor:crosshair';
       fc.wrapperEl.appendChild(el);
-      /* Instance-only override: hides the original without touching saved data. */
-      target.render = () => {};
+      /* The original is never edited before Apply. While a preview replaces it, only its on-screen
+         paint is skipped (exports and thumbnails still see it). Its own `render` carries the 3D,
+         shadow and effect hooks, so it is put back exactly as found, never just deleted. */
+      const hadOwnRender = Object.prototype.hasOwnProperty.call(target, 'render');
+      const originalRender = target.render;
+      let hidden = false;
+      target.render = function (this: FabricObject, ctx: CanvasRenderingContext2D) {
+        if (hidden && ctx === fc.getContext()) return;
+        originalRender.call(this, ctx);
+      };
+      const setHidden = (next: boolean) => {
+        if (hidden === next) return;
+        hidden = next;
+        fc.requestRenderAll();
+      };
       const total = () => util.multiplyTransformMatrices(fc.viewportTransform, matrix);
+
+      /* The layers a cut produces. Preview and Apply both use this, so what is shown is what is saved. */
+      const layer = (canvas: HTMLCanvasElement, dx: number, dy: number, split: boolean) => {
+        const at = new Point(dx, dy).transform(matrix);
+        const img = new FabricImage(canvas, { ...place, left: at.x, top: at.y });
+        carryLayerState(target, img, { fx: ux * mult, fy: uy * mult, split });
+        return img;
+      };
+      const slice = (region: Region, forApply: boolean): FabricImage[] | null => {
+        const { mode, v, invert } = live.current;
+        if (mode !== 'split') return [layer(cut(src, region, v.feather, (mode === 'out') !== invert), 0, 0, false)];
+        const m = total(), gap = (v.gap / Math.hypot(m[0], m[1])) * (invert ? -1 : 1); // Invert swaps the push direction
+        const parts = [false, true].map((keep) => {
+          const half = cut(src, region, v.feather, keep);
+          // Cropping scans every pixel, so only Apply does it (and uses it to reject a missed cut).
+          return forApply ? trim(half) : { canvas: half, dx: 0, dy: 0 };
+        });
+        if (parts.some((p) => !p)) return null;
+        return parts.map((p, k) => layer(p!.canvas, p!.dx + (k ? gap : -gap), p!.dy + (k ? gap : -gap), true));
+      };
+      let cache: { key: string; layers: FabricImage[] } | null = null;
+      const previewLayers = (region: Region) => {
+        const { mode, v, invert } = live.current;
+        const key = JSON.stringify([region, mode, v.feather, invert, mode === 'split' ? [v.gap, total()[0], total()[1]] : 0]);
+        if (cache?.key !== key) {
+          const layers = slice(region, false) ?? [];
+          install3DRenderHooks(layers);
+          layers.forEach((img) => { Object.assign(img, { canvas: fc }); img.setCoords(); });
+          cache = { key, layers };
+        }
+        return cache.layers;
+      };
 
       const draw = () => {
         if (!fc.getObjects().includes(target)) return; // e.g. undo reloaded the canvas
-        if (el.width !== fc.getWidth()) el.width = fc.getWidth();
-        if (el.height !== fc.getHeight()) el.height = fc.getHeight();
-        const c = el.getContext('2d')!, m = total(), { mode, v, invert } = live.current;
+        const dpr = fc.getRetinaScaling();
+        const pw = Math.round(fc.getWidth() * dpr), ph = Math.round(fc.getHeight() * dpr);
+        if (el.width !== pw) el.width = pw;
+        if (el.height !== ph) el.height = ph;
+        const c = el.getContext('2d')!, m = total();
         const unit = 1 / Math.hypot(m[0], m[1]);
+        const toObjectSpace = () => {
+          c.setTransform(m[0] * dpr, m[1] * dpr, m[2] * dpr, m[3] * dpr, m[4] * dpr, m[5] * dpr);
+          c.translate(-W / 2, -H / 2);
+        };
         c.setTransform(1, 0, 0, 1, 0, 0);
         c.clearRect(0, 0, el.width, el.height);
-        c.setTransform(m[0], m[1], m[2], m[3], m[4], m[5]);
-        c.translate(-W / 2, -H / 2);
-        c.globalAlpha = target.opacity;
         if (tool === 'eraser') {
+          setHidden(true);
+          toObjectSpace();
+          c.globalAlpha = target.opacity;
           wc.globalCompositeOperation = 'copy'; wc.drawImage(src, 0, 0);
           wc.globalCompositeOperation = 'destination-in'; wc.drawImage(mask, 0, 0);
           c.drawImage(work, 0, 0);
           return;
         }
+        // With no cut defined the real layer stays on screen, untouched.
         const region = regionNow();
-        if (mode === 'split' && region) {
-          // Invert swaps which half is pushed which way.
-          const gap = v.gap * unit * (invert ? -1 : 1);
-          c.drawImage(cut(src, region, v.feather, false), -gap, -gap);
-          c.drawImage(cut(src, region, v.feather, true), gap, gap);
-        } else c.drawImage(cut(src, region, v.feather, (mode === 'out') !== invert), 0, 0);
+        const layers = region ? previewLayers(region) : [];
+        setHidden(layers.length > 0);
+        const vt = fc.viewportTransform;
+        for (const img of layers) {
+          c.setTransform(vt[0] * dpr, vt[1] * dpr, vt[2] * dpr, vt[3] * dpr, vt[4] * dpr, vt[5] * dpr);
+          c.save(); img.render(c); c.restore();
+        }
+        toObjectSpace();
         c.globalAlpha = 1;
         c.strokeStyle = c.fillStyle = '#00F5FF';
         c.lineWidth = 2 * unit;
@@ -351,7 +407,7 @@ export function CutoutPanel({ controller }: { controller: ReturnType<typeof useF
 
       const local = (e: PointerEvent): XY => {
         const r = el.getBoundingClientRect();
-        const p = new Point((e.clientX - r.left) * el.width / r.width, (e.clientY - r.top) * el.height / r.height)
+        const p = new Point((e.clientX - r.left) * fc.getWidth() / r.width, (e.clientY - r.top) * fc.getHeight() / r.height)
           .transform(util.invertTransform(total()));
         return [p.x + W / 2, p.y + H / 2];
       };
@@ -519,33 +575,30 @@ export function CutoutPanel({ controller }: { controller: ReturnType<typeof useF
         syncShape(); draw();
       };
 
-      const add = (canvas: HTMLCanvasElement, index: number, dx = 0, dy = 0) => {
-        const at = new Point(dx, dy).transform(matrix);
-        const img = new FabricImage(canvas, { ...place, left: at.x, top: at.y });
-        Object.assign(img, { id: crypto.randomUUID(), name: (target as { name?: string }).name });
-        fc.insertAt(index, img);
-        return img;
-      };
       const apply = () => {
-        const { mode, v, invert } = live.current;
         if (tool === 'eraser' && !dirty) return;
         const region = tool === 'slice' ? regionNow() : null;
-        if (tool === 'slice' && !region) return; // a drawn cut tool with no valid shape yet
-        const parts = tool === 'slice' && mode === 'split'
-          ? [trim(cut(src, region, v.feather, false)), trim(cut(src, region, v.feather, true))]
-          : [];
-        if (parts.length && parts.some((p) => !p)) { window.alert('Move the path so it crosses the object.'); return; }
+        if (tool === 'slice' && !region) return; // no valid cut drawn yet
+        const made = region ? slice(region, true) : [new FabricImage(work, { ...place })];
+        if (!made) { window.alert('Move the path so it crosses the object.'); return; }
         const index = fc.getObjects().indexOf(target);
         if (index < 0) return;
-        draw();
-        const result = tool === 'eraser' ? work : cut(src, region, v.feather, (mode === 'out') !== invert);
+        if (!region) Object.assign(made[0], { name: (target as { name?: string }).name });
+        controller.pushUndoNow(); // flush any pending edit so Undo lands on the exact pre-slice state
         cleanup();
         fc.discardActiveObject();
         fc.remove(target);
-        const mm = total(), gap = (v.gap / Math.hypot(mm[0], mm[1])) * (invert ? -1 : 1); // same offset the preview shows
-        const made = parts.length
-          ? parts.map((p, k) => add(p!.canvas, index + k, p!.dx + (k ? gap : -gap), p!.dy + (k ? gap : -gap)))
-          : [add(result, index)];
+        made.forEach((img, k) => {
+          // The first result keeps the source layer's identity; extra pieces get their own.
+          const t = target as FabricObject & { id?: string; _uid?: string };
+          const keep = tool === 'slice' && k === 0;
+          Object.assign(img, {
+            id: (keep && t.id) || crypto.randomUUID(),
+            ...(tool === 'slice' ? { _uid: (keep && t._uid) || `obj_${crypto.randomUUID()}` } : {}),
+          });
+          fc.insertAt(index + k, img);
+        });
+        install3DRenderHooks(made);
         fc.setActiveObject(made[made.length - 1]);
         fc.requestRenderAll();
         controller.pushUndoNow();
@@ -556,7 +609,10 @@ export function CutoutPanel({ controller }: { controller: ReturnType<typeof useF
       cleanup = () => {
         fc.off('after:render', draw);
         el.remove();
-        delete (target as { render?: unknown }).render;
+        if (hadOwnRender) target.render = originalRender;
+        else delete (target as { render?: unknown }).render;
+        hidden = false;
+        target.dirty = true;
         api.current = null;
         setReady(false);
         fc.requestRenderAll();
@@ -572,17 +628,17 @@ export function CutoutPanel({ controller }: { controller: ReturnType<typeof useF
           draw();
         },
         reset: () => {
-          base = PRESETS.Arch(); kind = 'bezier';
+          base = PRESETS.Arch(); kind = 'knife';
           lasso = null; knife = null; poly = { pts: [], closed: false }; hover = null;
-          el.style.cursor = '';
+          el.style.cursor = 'crosshair';
           syncShape(); fill(); dirty = false; setErased(false); draw();
         },
       };
       fc.on('after:render', draw);
       fc.requestRenderAll();
-      // Every (re)start of the engine begins on the Arch preset, so keep the panel controls in step with it.
-      if (tool === 'slice') { setPreset('Arch'); setInvert(false); }
-      setHasShape(true);
+      // Every (re)start of the engine begins on the Knife, so keep the panel controls in step with it.
+      if (tool === 'slice') { setPreset('Knife'); setInvert(false); }
+      syncShape();
       setReady(true);
     })().catch(() => cleanup());
 
@@ -600,7 +656,7 @@ export function CutoutPanel({ controller }: { controller: ReturnType<typeof useF
   const cancel = () => { setRound(round + 1); dispatch({ type: 'CLOSE_PANEL' }); };
   const reset = () => {
     api.current?.reset();
-    if (tool === 'slice') { setV((cur) => ({ ...cur, ...SLICE_DEFAULTS })); setPreset('Arch'); setInvert(false); }
+    if (tool === 'slice') { setV((cur) => ({ ...cur, ...SLICE_DEFAULTS })); setMode('split'); setPreset('Knife'); setParam('feather'); setInvert(false); }
   };
   const chip = (on = false) => `shrink-0 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition-colors ${on
     ? 'border-[#00F5FF] bg-[#00F5FF]/15 text-[#00F5FF]' : 'border-white/10 bg-white/[0.04] text-slate-300 hover:border-[#00F5FF]/40 hover:text-[#00F5FF]'} disabled:cursor-not-allowed disabled:opacity-40`;

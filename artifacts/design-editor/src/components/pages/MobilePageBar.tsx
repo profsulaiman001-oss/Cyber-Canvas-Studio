@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, Copy, Plus, Trash2, X } from 'lucide-react';
 import { useEditor } from '@/store/editorStore';
 import { usePageManagerApi } from '@/components/pages/PageManagerContext';
@@ -19,6 +20,8 @@ export function MobilePagesCard({ onOpenPages }: { onOpenPages: () => void }) {
   const api = usePageManagerApi();
   const { pages, activePageIndex: active, busy } = api;
   const full = pages.length >= api.maxPages;
+  const [armed, setArmed] = useState<number | null>(null);
+  const confirming = armed === active && pages.length > 1;
 
   return (
     <div
@@ -52,6 +55,22 @@ export function MobilePagesCard({ onOpenPages }: { onOpenPages: () => void }) {
           <Copy size={15} /> <span className="text-slate-200">Duplicate</span>
         </button>
       </div>
+      <button
+        type="button"
+        className={`mt-2 flex h-10 w-full items-center justify-center gap-2 rounded-xl text-xs font-medium disabled:opacity-40 ${confirming ? 'bg-red-500/20 text-red-200' : 'text-red-300 active:bg-red-500/10'}`}
+        disabled={busy || pages.length <= 1}
+        onClick={() => {
+          if (!confirming) return setArmed(active);
+          setArmed(null);
+          void api.remove(active, true);
+        }}
+        data-testid="mobile-delete-page"
+      >
+        <Trash2 size={15} /> {confirming ? `Tap again to delete page ${active + 1}` : 'Delete Page'}
+      </button>
+      {confirming && (
+        <button type="button" className="h-9 w-full text-xs text-muted-foreground" onClick={() => setArmed(null)}>Cancel</button>
+      )}
     </div>
   );
 }

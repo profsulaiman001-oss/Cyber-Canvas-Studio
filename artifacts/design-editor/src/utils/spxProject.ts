@@ -102,6 +102,7 @@ export interface SpxBuildInput {
   previewDataUrl: string;
   /** All locally stored custom fonts; only the ones the design uses are packed. */
   fonts: SpxFont[];
+  notes?: string;
   /** Creator details from Settings → Creator Profile (optional, display only). */
   author?: { name?: string; studio?: string };
 }
@@ -121,6 +122,7 @@ export interface SpxContents {
   activePageIndex: number;
   previewDataUrl: string;
   fonts: SpxFont[];
+  notes?: string;
 }
 
 type Json = Record<string, unknown>;
@@ -365,6 +367,7 @@ export async function buildSpx(input: SpxBuildInput): Promise<Uint8Array> {
       ...(multi ? { pages, activePageIndex: activeIndex } : { canvasData }),
       layerMetadata: layerMetadata((pageList[activeIndex]?.canvasData ?? mainCanvas).objects),
       exportedAt: new Date().toISOString(),
+      ...(input.notes ? { notes: input.notes } : {}),
       ...(input.author && (input.author.name || input.author.studio)
         ? { author: { ...(input.author.name ? { name: input.author.name.slice(0, 80) } : {}), ...(input.author.studio ? { studio: input.author.studio.slice(0, 80) } : {}) } }
         : {}),
@@ -539,6 +542,7 @@ export async function readSpx(bytes: ArrayBuffer | Uint8Array): Promise<SpxConte
     canvasData: attachStoredAudio(attachStoredUnits(canvasData, { unit, dpi }), audio),
     pages: restoredPages,
     activePageIndex,
+    ...(typeof manifest.notes === 'string' && manifest.notes ? { notes: manifest.notes.slice(0, 5000) } : {}),
     previewDataUrl: preview ? `data:image/png;base64,${await preview.async('base64')}` : '',
     fonts,
   };

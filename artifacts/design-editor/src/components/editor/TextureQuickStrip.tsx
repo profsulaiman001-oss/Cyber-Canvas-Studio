@@ -1,6 +1,15 @@
 import { useState } from 'react';
-import { ChevronDown, ChevronUp, Grip } from 'lucide-react';
+import { ChevronDown, ChevronUp, Grip, Scaling } from 'lucide-react';
 import { Slider } from '@/components/ui/slider';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import TextureStudio, { type TextureStudioProps } from './TextureStudio';
 
 export type TextureQuickStripProps = Omit<TextureStudioProps, 'docked'> & {
@@ -12,13 +21,21 @@ export type TextureQuickStripProps = Omit<TextureStudioProps, 'docked'> & {
   alwaysExpanded?: boolean;
 };
 
+type TextureParam = 'strength' | 'scale';
+
+/** Compact-bar parameters. Bounds match the Texture Studio sliders. */
+const PARAMS = {
+  strength: { label: 'Blend Strength', icon: Grip, min: 0, max: 100, step: 1 },
+  scale: { label: 'Scale', icon: Scaling, min: 10, max: 400, step: 5 },
+} as const;
+
 /**
  * Texture quick-strip.
  *
  * Same capsule container as the 3D, Opacity and Typography quick-strips (same
  * outer positioning wrapper so the desktop right dock's `.dock-flow` rule
  * flattens it into the dock, same border / surface / glow / padding):
- *   [texture pill] ── blend strength slider ── NN% ── [expand chevron]
+ *   [parameter selector] ── parameter slider ── NN% ── [expand chevron]
  * The chevron opens the full Texture Studio directly above the capsule.
  *
  * With `alwaysExpanded` (desktop right dock) the capsule is skipped and the full
@@ -28,7 +45,11 @@ export default function TextureQuickStrip({ alwaysExpanded = false, ...props }: 
   const [expanded, setExpanded] = useState(false);
   const hasTexture = props.textureKey !== null;
   const disabled = !props.hasSelection || !hasTexture;
-  const strength = Number.isFinite(props.strength) ? Math.max(0, Math.min(100, Math.round(props.strength))) : 0;
+  const [param, setParam] = useState<TextureParam>('strength');
+  const control = PARAMS[param];
+  const ParamIcon = control.icon;
+  const raw = props[param];
+  const value = Number.isFinite(raw) ? Math.max(control.min, Math.min(control.max, Math.round(raw))) : control.min;
 
   if (alwaysExpanded) {
     return (
@@ -62,26 +83,48 @@ export default function TextureQuickStrip({ alwaysExpanded = false, ...props }: 
         }}
         data-testid="texture-compact-pill"
       >
-        <div
-          className="flex h-8 w-12 max-w-[48px] shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] px-1.5 text-primary"
-          title={hasTexture ? 'Texture' : 'Texture — open the studio to pick one'}
-          role="img"
-          aria-label="Texture"
-        >
-          <Grip size={14} aria-hidden="true" />
-        </div>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              className="flex h-8 w-12 max-w-[48px] shrink-0 items-center justify-center gap-0.5 rounded-lg border border-white/10 bg-white/[0.04] px-1.5 text-primary hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              aria-label={`Texture parameter: ${control.label}`}
+              title={control.label}
+              data-testid="texture-param-trigger"
+            >
+              <ParamIcon size={14} aria-hidden="true" />
+              <ChevronDown size={11} className="shrink-0" aria-hidden="true" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent side="top" align="start" sideOffset={8} className="z-[10001] w-52 border-cyan-400/20 bg-[#11141A] text-foreground">
+            <DropdownMenuLabel className="text-[10px] uppercase tracking-wider text-cyan-300">Texture parameter</DropdownMenuLabel>
+            <DropdownMenuSeparator />
+            <DropdownMenuRadioGroup value={param} onValueChange={(next) => setParam(next as TextureParam)}>
+              {(Object.keys(PARAMS) as TextureParam[]).map((key) => {
+                const ItemIcon = PARAMS[key].icon;
+                return (
+                  <DropdownMenuRadioItem key={key} value={key} className="gap-2 text-xs data-[state=checked]:text-primary">
+                    <ItemIcon size={14} className="text-primary" aria-hidden="true" />
+                    <span>{PARAMS[key].label}</span>
+                  </DropdownMenuRadioItem>
+                );
+              })}
+            </DropdownMenuRadioGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
 
         <div className="min-w-0 w-full flex-1 px-1">
           <Slider
-            min={0}
-            max={100}
-            step={1}
-            value={[strength]}
-            onValueChange={([next]) => props.onStrengthChange(next)}
-            onValueCommit={() => props.onStrengthCommit()}
+            key={param}
+            min={control.min}
+            max={control.max}
+            step={control.step}
+            value={[value]}
+            onValueChange={([next]) => (param === 'scale' ? props.onScaleChange : props.onStrengthChange)(next)}
+            onValueCommit={() => (param === 'scale' ? props.onScaleCommit : props.onStrengthCommit)()}
             disabled={disabled}
             className="w-full py-1"
-            aria-label="Texture blend strength"
+            aria-label={`Texture ${control.label.toLowerCase()}`}
           />
         </div>
 
@@ -90,7 +133,7 @@ export default function TextureQuickStrip({ alwaysExpanded = false, ...props }: 
           aria-live="off"
           data-testid="texture-value"
         >
-          {strength}%
+          {value}%
         </span>
 
         <button

@@ -1,5 +1,4 @@
 import {
-  AlignCenter,
   ClipboardPaste,
   ChevronLeft,
   Copy,
@@ -9,7 +8,7 @@ import {
   Menu,
   Palette,
   Redo2,
-  Settings2,
+  Ruler,
   Undo2,
 } from 'lucide-react';
 import { useEditor } from '@/store/editorStore';
@@ -39,6 +38,8 @@ export default function TopBar({
   onGridSettingsOpenChange,
 }: TopBarProps) {
   const { state, dispatch } = useEditor();
+  // Narrow buttons on phones so every utility icon fits beside the project name.
+  const btnSize = 'h-8 w-7 shrink-0 max-[339px]:w-6 min-[430px]:w-8';
   const iconBtn = (active: boolean) => ({
     color: active ? '#00F5FF' : undefined,
     filter: active ? 'drop-shadow(0 0 4px #00F5FF80)' : undefined,
@@ -50,14 +51,14 @@ export default function TopBar({
       style={{ height: '52px', background: '#11141A', borderBottom: '1px solid rgba(0,245,255,0.1)' }}
       data-testid="top-bar"
     >
-      <div className="flex items-center px-1 shrink-0">
+      <div className="flex items-center pl-0.5 shrink-0">
         {onGoHome && (
           <Tooltip>
             <TooltipTrigger asChild>
               <Button
                 variant="ghost"
                 size="icon"
-                className="h-8 w-8 shrink-0"
+                className={btnSize}
                 onClick={onGoHome}
                 aria-label="Back to Home"
                 data-testid="button-go-home"
@@ -73,7 +74,7 @@ export default function TopBar({
             <Button
               variant="ghost"
               size="icon"
-              className="h-8 w-8 shrink-0"
+              className={btnSize}
               onClick={() => {
                 if (onOpenProjects) onOpenProjects();
                 else dispatch({ type: 'TOGGLE_PANEL', payload: 'project' });
@@ -87,19 +88,20 @@ export default function TopBar({
         </Tooltip>
       </div>
 
-      <div className="flex justify-center items-center shrink-0 min-w-[72px] max-w-[132px]">
-        <span className="text-sm font-medium text-foreground/80 px-2 truncate max-w-[128px]">
+      <div className="flex min-w-[44px] flex-1 items-center justify-center">
+        <span className="line-clamp-2 break-words px-0.5 text-center text-[11px] font-medium leading-tight text-foreground/80 min-[430px]:text-sm"
+          title={state.projectName}>
           {state.projectName}{state.isDirty && <span className="text-primary ml-1">•</span>}
         </span>
       </div>
 
       <div
-        className="flex items-center gap-0.5 pl-1 pr-2 min-w-0 flex-1 [&>*:first-child]:ml-auto"
+        className="flex min-w-0 items-center pr-0.5"
         style={{ overflowX: 'auto', scrollbarWidth: 'none', msOverflowStyle: 'none' }}
       >
         <Tooltip>
           <TooltipTrigger asChild>
-            <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" onClick={onUndo} disabled={!state.canUndo}>
+            <Button variant="ghost" size="icon" className={btnSize} onClick={onUndo} disabled={!state.canUndo}>
               <Undo2 size={15} />
             </Button>
           </TooltipTrigger>
@@ -107,18 +109,18 @@ export default function TopBar({
         </Tooltip>
         <Tooltip>
           <TooltipTrigger asChild>
-            <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" onClick={onRedo} disabled={!state.canRedo}>
+            <Button variant="ghost" size="icon" className={btnSize} onClick={onRedo} disabled={!state.canRedo}>
               <Redo2 size={15} />
             </Button>
           </TooltipTrigger>
           <TooltipContent>Redo</TooltipContent>
         </Tooltip>
 
-        <div className="w-px h-5 mx-0.5 shrink-0" style={{ background: 'rgba(255,255,255,0.1)' }} />
+        <div className="hidden h-5 w-px shrink-0 min-[480px]:mx-0.5 min-[480px]:block" style={{ background: 'rgba(255,255,255,0.1)' }} />
 
         <Tooltip>
           <TooltipTrigger asChild>
-            <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" onClick={onCopy}>
+            <Button variant="ghost" size="icon" className={btnSize} onClick={onCopy}>
               <Copy size={14} />
             </Button>
           </TooltipTrigger>
@@ -126,23 +128,23 @@ export default function TopBar({
         </Tooltip>
         <Tooltip>
           <TooltipTrigger asChild>
-            <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" onClick={onPaste}>
+            <Button variant="ghost" size="icon" className={btnSize} onClick={onPaste}>
               <ClipboardPaste size={14} />
             </Button>
           </TooltipTrigger>
           <TooltipContent>Paste (Ctrl+V)</TooltipContent>
         </Tooltip>
 
-        <div className="w-px h-5 mx-0.5 shrink-0" style={{ background: 'rgba(255,255,255,0.1)' }} />
+        <div className="hidden h-5 w-px shrink-0 min-[480px]:mx-0.5 min-[480px]:block" style={{ background: 'rgba(255,255,255,0.1)' }} />
 
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
               variant="ghost"
               size="icon"
-              className="h-8 w-8 shrink-0"
+              className={btnSize}
               onClick={() => onGridSettingsOpenChange(true)}
-              style={iconBtn(state.gridEnabled)}
+              style={iconBtn(state.gridEnabled || gridSettingsOpen)}
               data-testid="button-grid"
             >
               <Grid3x3 size={15} />
@@ -156,15 +158,17 @@ export default function TopBar({
             <Button
               variant="ghost"
               size="icon"
-              className="h-8 w-8 shrink-0"
-              style={iconBtn(gridSettingsOpen)}
-              onClick={() => onGridSettingsOpenChange(true)}
-              data-testid="button-grid-settings"
+              className={btnSize}
+              onClick={() => dispatch({ type: 'TOGGLE_RULERS' })}
+              style={iconBtn(state.showRulers)}
+              aria-label={state.showRulers ? 'Hide rulers' : 'Show rulers'}
+              aria-pressed={state.showRulers}
+              data-testid="button-rulers"
             >
-              <Settings2 size={13} />
+              <Ruler size={15} />
             </Button>
           </TooltipTrigger>
-          <TooltipContent>Grid Settings</TooltipContent>
+          <TooltipContent>Rulers</TooltipContent>
         </Tooltip>
 
         <Tooltip>
@@ -172,7 +176,7 @@ export default function TopBar({
             <Button
               variant="ghost"
               size="icon"
-              className="h-8 w-8 shrink-0"
+              className={btnSize}
               onClick={() => dispatch({ type: 'TOGGLE_SNAP' })}
               style={iconBtn(state.snapToGrid)}
               aria-label={state.snapToGrid ? 'Disable smart snapping' : 'Enable smart snapping'}
@@ -190,22 +194,7 @@ export default function TopBar({
             <Button
               variant="ghost"
               size="icon"
-              className="h-8 w-8 shrink-0"
-              onClick={() => dispatch({ type: 'TOGGLE_PANEL', payload: 'alignment' })}
-              style={iconBtn(state.activePanel === 'alignment')}
-            >
-              <AlignCenter size={15} />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>Align &amp; Position</TooltipContent>
-        </Tooltip>
-
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-8 w-8 shrink-0"
+              className={btnSize}
               onClick={() => dispatch({ type: 'TOGGLE_PANEL', payload: 'canvasBg' })}
               style={iconBtn(state.activePanel === 'canvasBg')}
             >
@@ -217,7 +206,7 @@ export default function TopBar({
 
         <Tooltip>
           <TooltipTrigger asChild>
-            <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" onClick={() => dispatch({ type: 'TOGGLE_PANEL', payload: 'canvasSize' })}>
+            <Button variant="ghost" size="icon" className={btnSize} onClick={() => dispatch({ type: 'TOGGLE_PANEL', payload: 'canvasSize' })}>
               <LayoutTemplate size={15} />
             </Button>
           </TooltipTrigger>

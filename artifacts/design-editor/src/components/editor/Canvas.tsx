@@ -1,3 +1,4 @@
+import { isValidColorInput } from './colorUtils';
 import { Fragment, RefObject, useRef, useEffect, useLayoutEffect, useState, type MouseEventHandler, type PointerEvent as ReactPointerEvent } from 'react';
 import { PenPoint, SmartGuide, VectorAnchor } from '@/hooks/useFabricCanvas';
 import { useLongPress, type LongPressPosition } from '@/hooks/useContextMenu';
@@ -189,7 +190,7 @@ export default function CanvasWorkspace({
   const gridCoverage = Math.hypot(canvasWidth, canvasHeight);
   const gridHandleY = Math.max(8, Math.min(24, canvasHeight * 0.1));
   const gridHandleX = Math.max(8, Math.min(24, canvasWidth * 0.1));
-  const safeGridColor = /^#[\da-f]{3}([\da-f]{3})?$/i.test(gridColor) ? gridColor : '#00F5FF';
+  const safeGridColor = isValidColorInput(gridColor) ? gridColor : '#00F5FF';
 
   const canvasCursor = eyedropperActive ? 'crosshair' : penActive ? 'crosshair' : brushActive ? 'none' : panActive ? 'grab' : 'default';
   const [eyedropperPoint, setEyedropperPoint] = useState<{ x: number; y: number } | null>(null);

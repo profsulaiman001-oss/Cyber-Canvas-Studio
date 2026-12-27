@@ -78,8 +78,11 @@ export default function ColorPicker({ value, onChange, showAlpha = false }: Colo
   /* Sync external value → internal state (but not when we're the source of change) */
   const lastEmittedRef = useRef('');
   useEffect(() => {
-    if (value === lastEmittedRef.current) return;
+    // Compare colors, not strings: a parent may store our rgba() as hex.
     const color = parseColor(value);
+    const incoming = formatRgba(color);
+    if (incoming === lastEmittedRef.current) return;
+    lastEmittedRef.current = incoming;
     const a = effAlpha(color.alpha);
     setHsb(rgbToHsb(color.red, color.green, color.blue));
     setAlpha(a);

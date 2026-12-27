@@ -15,7 +15,6 @@ import {
 import { useEditor } from '@/store/editorStore';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import GridSettingsSheet from './GridSettingsSheet';
 
 interface TopBarProps {
   onUndo: () => void;
@@ -226,7 +225,6 @@ export default function TopBar({
         </Tooltip>
       </div>
 
-      <GridSettingsSheet open={gridSettingsOpen} onOpenChange={onGridSettingsOpenChange} />
     </div>
   );
 }

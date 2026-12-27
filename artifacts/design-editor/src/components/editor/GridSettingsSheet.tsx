@@ -1,9 +1,12 @@
-import { useEffect, useState } from 'react';
-import { Sheet, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Sheet, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Slider } from '@/components/ui/slider';
+import { Switch } from '@/components/ui/switch';
 import { useEditor } from '@/store/editorStore';
-import { Lock, Unlock, RotateCcw } from 'lucide-react';
+import { useDock } from '@/components/layout/DockContext';
+import { ChevronDown, Grid3x3, LayoutGrid, Lock, Palette, RotateCcw, Ruler, Slash, Unlock, X } from 'lucide-react';
 import { ResponsiveDrawerWrapper } from './ResponsiveDrawerWrapper';
 import ColorPicker from './ColorPicker';
 
@@ -14,16 +17,100 @@ interface GridSettingsSheetProps {
 
 const GRID_SWATCHES = ['#00F5FF', '#FFFFFF', '#111827', '#FF4D6D', '#FFD166', '#94A3B8'];
 
+const chip = (on: boolean) => `inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors ${on
+  ? 'border-primary/40 bg-primary/10 text-primary'
+  : 'border-white/10 bg-white/[0.035] text-muted-foreground hover:text-foreground'}`;
+
+function Section({ icon, title, action, children }: { icon: ReactNode; title: string; action?: ReactNode; children: ReactNode }) {
+  return (
+    <section className="space-y-2.5 border-t border-border pt-3">
+      <div className="flex min-h-6 items-center justify-between gap-2">
+        <h3 className="flex items-center gap-2 text-[11px] font-semibold text-foreground">
+          <span className="text-primary">{icon}</span>{title}
+        </h3>
+        {action}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function SliderRow({ label, display, value, min, max, step = 1, disabled, onChange }: {
+  label: string; display: string; value: number; min: number; max: number; step?: number; disabled?: boolean; onChange: (value: number) => void;
+}) {
+  return (
+    <div className={`space-y-1.5 ${disabled ? 'opacity-45' : ''}`}>
+      <div className="flex items-center justify-between">
+        <Label className="text-[11px] text-muted-foreground">{label}</Label>
+        <span className="font-mono text-[11px] text-primary">{display}</span>
+      </div>
+      <Slider aria-label={label} min={min} max={max} step={step} value={[value]} disabled={disabled} onValueChange={([next]) => onChange(next)} />
+    </div>
+  );
+}
+
+function NumberField({ label, value, min, max, step, onChange }: {
+  label: string; value: number; min: number; max: number; step?: number; onChange: (value: string) => void;
+}) {
+  return (
+    <label className="block min-w-0 space-y-1">
+      <span className="block truncate text-[11px] text-muted-foreground">{label}</span>
+      <Input
+        type="number"
+        inputMode="decimal"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        onFocus={(e) => e.currentTarget.select()}
+        onChange={(e) => onChange(e.target.value)}
+        className="h-8 border-white/10 bg-white/[0.035] px-2 font-mono text-xs"
+      />
+    </label>
+  );
+}
+
+function Swatches({ label, colors, active, onPick }: { label: string; colors: string[]; active: string; onPick: (color: string) => void }) {
+  return (
+    <div className="flex items-start gap-2">
+      <span className="w-12 shrink-0 pt-1 text-[11px] text-muted-foreground">{label}</span>
+      {/* Padding keeps the selected ring from being clipped. */}
+      <div className="flex min-w-0 flex-1 flex-wrap gap-2 p-0.5">
+        {colors.map((color) => {
+          const selected = color.toLowerCase() === active.toLowerCase();
+          return (
+            <button
+              key={color}
+              type="button"
+              aria-label={`Use ${label.toLowerCase()} color ${color}`}
+              aria-pressed={selected}
+              onClick={() => onPick(color)}
+              className={`h-5 w-5 shrink-0 rounded-md border border-white/25 ${selected ? 'ring-2 ring-primary ring-offset-1 ring-offset-[#11141A]' : ''}`}
+              style={{ background: color }}
+            />
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 export default function GridSettingsSheet({ open, onOpenChange }: GridSettingsSheetProps) {
   const { state, dispatch } = useEditor();
+  const { docked } = useDock();
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [recentGridColors, setRecentGridColors] = useState<string[]>(() => [state.gridColor]);
 
+  // Record a color once it settles, so dragging in the picker doesn't flood the list.
   useEffect(() => {
-    if (!/^#[\da-f]{3}([\da-f]{3})?$/i.test(state.gridColor)) return;
-    setRecentGridColors((previous) => [
-      state.gridColor,
-      ...previous.filter((color) => color.toLowerCase() !== state.gridColor.toLowerCase()),
-    ].slice(0, 6));
+    const color = state.gridColor;
+    const timer = window.setTimeout(() => {
+      setRecentGridColors((previous) => [
+        color,
+        ...previous.filter((item) => item.toLowerCase() !== color.toLowerCase()),
+      ].slice(0, 6));
+    }, 400);
+    return () => window.clearTimeout(timer);
   }, [state.gridColor]);
 
   const setGridColor = (color: string) => {
@@ -35,292 +122,152 @@ export default function GridSettingsSheet({ open, onOpenChange }: GridSettingsSh
     if (Number.isFinite(parsed)) dispatch({ type, payload: parsed });
   };
 
+  const gapMax = state.gridGapUnit === 'percent' ? 40 : 500;
+  const gapStep = state.gridGapUnit === 'percent' ? 0.5 : 1;
+  const setGap = (axis: 'x' | 'y', value: string) =>
+    dispatch({ type: 'SET_GRID_GAP', payload: { axis, value: Number(value) || 0 } });
+
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <ResponsiveDrawerWrapper
-        className="rounded-t-2xl p-0"
+        className="flex flex-col gap-0 rounded-t-2xl p-0"
+        showCloseButton={false}
         style={{
-          maxHeight: 'min(78vh, 720px)',
+          maxHeight: 'min(82vh, 720px)',
           background: '#11141A',
-          border: '1px solid rgba(0,245,255,0.18)',
-          overflowY: 'auto',
+          backdropFilter: 'blur(18px)',
+          border: docked ? 'none' : '1px solid rgba(0,245,255,0.25)',
+          boxShadow: docked ? 'none' : '0 -8px 30px rgba(0,0,0,0.45)',
         }}
         data-testid="grid-settings-sheet"
       >
-        <SheetHeader className="px-4 pt-4 pb-3 pr-14">
-          <div className="space-y-3">
-            <div className="min-w-0">
-              <SheetTitle className="text-sm font-semibold" style={{ color: '#00F5FF' }}>
-                Grid Studio
-              </SheetTitle>
-              <p className="text-[10px] text-muted-foreground mt-1">
-                {state.gridColumns} × {state.gridRows} alignment mesh
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => dispatch({ type: 'TOGGLE_GRID' })}
-                className="rounded-md px-2.5 py-1.5 text-[10px] font-medium"
-                style={{
-                  background: state.gridEnabled ? 'rgba(0,245,255,0.14)' : 'rgba(255,255,255,0.06)',
-                  color: state.gridEnabled ? '#00F5FF' : '#94a3b8',
-                  border: `1px solid ${state.gridEnabled ? 'rgba(0,245,255,0.4)' : 'rgba(255,255,255,0.14)'}`,
-                }}
-              >
-                {state.gridEnabled ? 'Grid visible' : 'Show grid'}
-              </button>
+        <SheetHeader className="shrink-0 space-y-0 px-4 pb-2.5 pt-3 text-left">
+          <div className="flex items-center justify-between gap-2">
+            <SheetTitle className="flex items-center gap-2 text-xs font-semibold text-primary">
+              <Grid3x3 size={14} />Grid Studio
+            </SheetTitle>
+            <button type="button" onClick={() => onOpenChange(false)} aria-label="Close Grid Studio" className="rounded-md p-1 text-muted-foreground hover:bg-white/5 hover:text-foreground">
+              <X size={15} />
+            </button>
+          </div>
+          <SheetDescription className="text-[10px] text-muted-foreground">
+            {state.gridColumns} × {state.gridRows} alignment mesh
+          </SheetDescription>
+        </SheetHeader>
+
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4" style={{ paddingBottom: 'max(16px, env(safe-area-inset-bottom))' }}>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
+            <label className="flex items-center gap-2 text-[11px] text-foreground">
+              <Switch checked={state.gridEnabled} onCheckedChange={() => dispatch({ type: 'TOGGLE_GRID' })} />
+              Show grid
+            </label>
+            <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 aria-label={state.gridLocked ? 'Unlock grid dividers' : 'Lock grid dividers'}
                 onClick={() => dispatch({ type: 'TOGGLE_GRID_LOCKED' })}
-                className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[10px] font-medium"
-                style={{
-                  background: state.gridLocked ? 'rgba(255,255,255,0.06)' : 'rgba(0,245,255,0.12)',
-                  color: state.gridLocked ? '#cbd5e1' : '#00F5FF',
-                  border: `1px solid ${state.gridLocked ? 'rgba(255,255,255,0.14)' : 'rgba(0,245,255,0.35)'}`,
-                }}
+                className={chip(!state.gridLocked)}
               >
                 {state.gridLocked ? <Lock size={11} /> : <Unlock size={11} />}
                 {state.gridLocked ? 'Locked' : 'Unlocked'}
               </button>
-            </div>
-          </div>
-        </SheetHeader>
-
-        <div className="px-4 space-y-3" style={{ paddingBottom: 'max(24px, env(safe-area-inset-bottom))' }}>
-          <section className="rounded-xl p-3 space-y-3" style={{ background: 'rgba(255,255,255,0.035)', border: '1px solid rgba(255,255,255,0.07)' }}>
-            <div className="flex items-center justify-between">
-              <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Layout</p>
               <button
                 type="button"
                 onClick={() => dispatch({ type: 'RESET_GRID_POSITIONS' })}
-                className="inline-flex items-center gap-1 text-[10px] text-muted-foreground hover:text-foreground"
-                title="Reset custom divider positions"
+                className="inline-flex items-center gap-1 rounded-lg px-1.5 py-1 text-[11px] text-muted-foreground hover:bg-white/5 hover:text-foreground"
               >
-                <RotateCcw size={10} /> Reset dividers
+                <RotateCcw size={11} />Reset dividers
               </button>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-1">
-                <Label className="text-[10px] text-muted-foreground">Columns</Label>
-                <Input
-                  type="number"
-                  min={1}
-                  max={200}
-                  value={state.gridColumns}
-                  onChange={(e) => setGridNumber('SET_GRID_COLUMNS', e.target.value)}
-                  className="h-8 text-xs"
-                />
-              </div>
-              <div className="space-y-1">
-                <Label className="text-[10px] text-muted-foreground">Rows</Label>
-                <Input
-                  type="number"
-                  min={1}
-                  max={200}
-                  value={state.gridRows}
-                  onChange={(e) => setGridNumber('SET_GRID_ROWS', e.target.value)}
-                  className="h-8 text-xs"
-                />
-              </div>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-1">
-                <Label className="text-[10px] text-muted-foreground">Column spacing ({state.gridGapUnit})</Label>
-                <Input
-                  type="number"
-                  min={0}
-                  max={state.gridGapUnit === 'percent' ? 40 : 500}
-                  step={state.gridGapUnit === 'percent' ? 0.5 : 1}
-                  value={state.gridColumnGap}
-                  onChange={(e) => dispatch({ type: 'SET_GRID_GAP', payload: { axis: 'x', value: Number(e.target.value) || 0 } })}
-                  className="h-8 text-xs"
-                />
-              </div>
-              <div className="space-y-1">
-                <Label className="text-[10px] text-muted-foreground">Row spacing ({state.gridGapUnit})</Label>
-                <Input
-                  type="number"
-                  min={0}
-                  max={state.gridGapUnit === 'percent' ? 40 : 500}
-                  step={state.gridGapUnit === 'percent' ? 0.5 : 1}
-                  value={state.gridRowGap}
-                  onChange={(e) => dispatch({ type: 'SET_GRID_GAP', payload: { axis: 'y', value: Number(e.target.value) || 0 } })}
-                  className="h-8 text-xs"
-                />
-              </div>
-            </div>
-            <div className="flex items-center gap-1">
-              {(['px', 'percent'] as const).map((unit) => (
-                <button
-                  key={unit}
-                  type="button"
-                  onClick={() => dispatch({ type: 'SET_GRID_GAP_UNIT', payload: unit })}
-                  className="flex-1 rounded py-1.5 text-[10px] uppercase"
-                  style={{
-                    background: state.gridGapUnit === unit ? 'rgba(0,245,255,0.14)' : 'rgba(255,255,255,0.04)',
-                    color: state.gridGapUnit === unit ? '#00F5FF' : '#94a3b8',
-                    border: `1px solid ${state.gridGapUnit === unit ? 'rgba(0,245,255,0.4)' : 'rgba(255,255,255,0.08)'}`,
-                  }}
-                >
-                  {unit === 'percent' ? '%' : 'px'}
-                </button>
-              ))}
-            </div>
-          </section>
+          </div>
 
-          <section className="rounded-xl p-3 space-y-3" style={{ background: 'rgba(255,255,255,0.035)', border: '1px solid rgba(255,255,255,0.07)' }}>
-            <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Appearance</p>
-            <ColorPicker value={state.gridColor} onChange={setGridColor} />
-            <div className="space-y-1.5">
-              <Label className="text-[10px] text-muted-foreground">Palette</Label>
-              <div className="flex flex-wrap gap-1.5">
-              {GRID_SWATCHES.map((swatch) => (
-                <button
-                  key={swatch}
-                  type="button"
-                  aria-label={`Use ${swatch} grid color`}
-                  onClick={() => setGridColor(swatch)}
-                  className="h-6 w-6 rounded-full border transition-transform hover:scale-110"
-                  style={{
-                    background: swatch,
-                    borderColor: state.gridColor.toLowerCase() === swatch.toLowerCase() ? '#00F5FF' : 'rgba(255,255,255,0.35)',
-                    boxShadow: state.gridColor.toLowerCase() === swatch.toLowerCase() ? '0 0 0 1px #00F5FF' : 'none',
-                  }}
-                />
-              ))}
-              </div>
-            </div>
-            {recentGridColors.length > 0 && (
-              <div className="space-y-1.5">
-                <Label className="text-[10px] text-muted-foreground">Recent</Label>
-                <div className="flex flex-wrap gap-1.5">
-                  {recentGridColors.map((swatch) => (
-                    <button
-                      key={`recent-${swatch}`}
-                      type="button"
-                      aria-label={`Use recent ${swatch} grid color`}
-                      onClick={() => setGridColor(swatch)}
-                      className="h-6 w-6 rounded-full border transition-transform hover:scale-110"
-                      style={{
-                        background: swatch,
-                        borderColor: state.gridColor.toLowerCase() === swatch.toLowerCase() ? '#00F5FF' : 'rgba(255,255,255,0.35)',
-                        boxShadow: state.gridColor.toLowerCase() === swatch.toLowerCase() ? '0 0 0 1px #00F5FF' : 'none',
-                      }}
-                    />
-                  ))}
-                </div>
+          <Section
+            icon={<LayoutGrid size={13} />}
+            title="Layout"
+            action={(
+              <div className="flex gap-1" role="group" aria-label="Spacing unit">
+                {(['px', 'percent'] as const).map((unit) => (
+                  <button
+                    key={unit}
+                    type="button"
+                    aria-pressed={state.gridGapUnit === unit}
+                    onClick={() => dispatch({ type: 'SET_GRID_GAP_UNIT', payload: unit })}
+                    className={`${chip(state.gridGapUnit === unit)} min-w-9 justify-center`}
+                  >
+                    {unit === 'percent' ? '%' : 'PX'}
+                  </button>
+                ))}
               </div>
             )}
-            <div className="space-y-1">
-              <div className="flex items-center justify-between">
-                <Label className="text-[10px] text-muted-foreground">Opacity</Label>
-                <span className="text-[10px] font-mono text-foreground/70">{Math.round(state.gridOpacity * 100)}%</span>
-              </div>
-              <input
-                type="range"
-                min={5}
-                max={100}
-                value={Math.round(state.gridOpacity * 100)}
-                onChange={(e) => dispatch({ type: 'SET_GRID_OPACITY', payload: Number(e.target.value) / 100 })}
-                className="w-full accent-cyan-400"
-              />
+          >
+            <div className="grid grid-cols-2 gap-2">
+              <NumberField label="Columns" value={state.gridColumns} min={1} max={200} onChange={(v) => setGridNumber('SET_GRID_COLUMNS', v)} />
+              <NumberField label="Rows" value={state.gridRows} min={1} max={200} onChange={(v) => setGridNumber('SET_GRID_ROWS', v)} />
+              <NumberField label={`Column spacing (${state.gridGapUnit === 'percent' ? '%' : 'px'})`} value={state.gridColumnGap} min={0} max={gapMax} step={gapStep} onChange={(v) => setGap('x', v)} />
+              <NumberField label={`Row spacing (${state.gridGapUnit === 'percent' ? '%' : 'px'})`} value={state.gridRowGap} min={0} max={gapMax} step={gapStep} onChange={(v) => setGap('y', v)} />
             </div>
-            <div className="space-y-1">
-              <div className="flex items-center justify-between">
-                <Label className="text-[10px] text-muted-foreground">Line weight</Label>
-                <span className="text-[10px] font-mono text-foreground/70">{state.gridLineWeight}px</span>
-              </div>
-              <input
-                type="range"
-                min={0.5}
-                max={6}
-                step={0.5}
-                value={state.gridLineWeight}
-                onChange={(e) => dispatch({ type: 'SET_GRID_LINE_WEIGHT', payload: Number(e.target.value) })}
-                className="w-full accent-cyan-400"
-              />
-            </div>
-          </section>
+          </Section>
 
-          <section className="rounded-xl p-3 space-y-3" style={{ background: 'rgba(255,255,255,0.035)', border: '1px solid rgba(255,255,255,0.07)' }}>
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Perspective</p>
-                <p className="text-[10px] text-muted-foreground/70 mt-1">Angle the mesh for perspective guides</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => dispatch({ type: 'TOGGLE_GRID_SLANT' })}
-                className="rounded px-2.5 py-1.5 text-[10px]"
-                style={{
-                  background: state.gridSlanted ? 'rgba(0,245,255,0.14)' : 'rgba(255,255,255,0.05)',
-                  color: state.gridSlanted ? '#00F5FF' : '#94a3b8',
-                  border: `1px solid ${state.gridSlanted ? 'rgba(0,245,255,0.4)' : 'rgba(255,255,255,0.1)'}`,
-                }}
-              >
-                {state.gridSlanted ? 'Slant on' : 'Straight'}
-              </button>
-            </div>
-            <div className="space-y-1" style={{ opacity: state.gridSlanted ? 1 : 0.45 }}>
-              <div className="flex items-center justify-between">
-                <Label className="text-[10px] text-muted-foreground">Slant angle</Label>
-                <span className="text-[10px] font-mono text-foreground/70">{state.gridSlantAngle}°</span>
-              </div>
-              <input
-                aria-label="Grid slant angle"
-                type="range"
-                min={-60}
-                max={60}
-                value={state.gridSlantAngle}
-                disabled={!state.gridSlanted}
-                onChange={(e) => dispatch({ type: 'SET_GRID_SLANT_ANGLE', payload: Number(e.target.value) })}
-                className="w-full accent-cyan-400"
-              />
-              <div className="flex justify-between text-[9px] text-muted-foreground"><span>-60°</span><span>0°</span><span>+60°</span></div>
-            </div>
-          </section>
+          <Section icon={<Palette size={13} />} title="Appearance">
+            <button
+              type="button"
+              aria-expanded={pickerOpen}
+              onClick={() => setPickerOpen((current) => !current)}
+              className="flex w-full items-center justify-between rounded-lg px-1 py-1 hover:bg-white/5"
+            >
+              <span className="text-[11px] text-muted-foreground">Line color</span>
+              <span className="flex items-center gap-2">
+                <span className="h-5 w-5 rounded-md border border-white/20" style={{ background: state.gridColor }} />
+                <span className="font-mono text-[10px] text-muted-foreground">{state.gridColor.toUpperCase()}</span>
+                <ChevronDown size={12} className={`text-primary ${pickerOpen ? 'rotate-180' : ''}`} />
+              </span>
+            </button>
+            {pickerOpen && <ColorPicker value={state.gridColor} onChange={setGridColor} />}
+            <Swatches label="Palette" colors={GRID_SWATCHES} active={state.gridColor} onPick={setGridColor} />
+            <Swatches label="Recent" colors={recentGridColors} active={state.gridColor} onPick={setGridColor} />
+            <SliderRow label="Opacity" display={`${Math.round(state.gridOpacity * 100)}%`} value={Math.round(state.gridOpacity * 100)} min={5} max={100} onChange={(v) => dispatch({ type: 'SET_GRID_OPACITY', payload: v / 100 })} />
+            <SliderRow label="Line weight" display={`${state.gridLineWeight}px`} value={state.gridLineWeight} min={0.5} max={6} step={0.5} onChange={(v) => dispatch({ type: 'SET_GRID_LINE_WEIGHT', payload: v })} />
+          </Section>
 
-          <section className="grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-xl p-3" style={{ background: 'rgba(255,255,255,0.035)', border: '1px solid rgba(255,255,255,0.07)' }}>
-            {(['h', 'v'] as const).map((axis) => {
-              const label = axis === 'h' ? 'H Guides' : 'V Guides';
-              const guidePositions = state.guides[axis];
-              const max = axis === 'h' ? state.canvasSize.height : state.canvasSize.width;
-              return (
-                <div key={axis} className="space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <Label className="text-[10px] text-muted-foreground">{label}</Label>
-                    <button
-                      type="button"
-                      onClick={() => dispatch({ type: 'ADD_GUIDE', payload: { axis, pos: Math.round(max / 2) } })}
-                      className="rounded px-1.5 py-0.5 text-[10px]"
-                      style={{ background: 'rgba(0,245,255,0.1)', color: '#00F5FF', border: '1px solid rgba(0,245,255,0.3)' }}
-                    >
-                      + {axis.toUpperCase()}
-                    </button>
+          <Section
+            icon={<Slash size={13} />}
+            title="Perspective"
+            action={<Switch aria-label="Slant the grid" checked={state.gridSlanted} onCheckedChange={() => dispatch({ type: 'TOGGLE_GRID_SLANT' })} />}
+          >
+            <SliderRow label="Slant angle" display={`${state.gridSlantAngle}°`} value={state.gridSlantAngle} min={-60} max={60} disabled={!state.gridSlanted} onChange={(v) => dispatch({ type: 'SET_GRID_SLANT_ANGLE', payload: v })} />
+          </Section>
+
+          <Section icon={<Ruler size={13} />} title="Guides">
+            <div className="grid grid-cols-2 gap-3">
+              {(['h', 'v'] as const).map((axis) => {
+                const label = axis === 'h' ? 'H Guides' : 'V Guides';
+                const guidePositions = state.guides[axis];
+                const max = axis === 'h' ? state.canvasSize.height : state.canvasSize.width;
+                return (
+                  <div key={axis} className="min-w-0 space-y-1">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[11px] text-muted-foreground">{label}</span>
+                      <button type="button" aria-label={`Add ${label} guide`} onClick={() => dispatch({ type: 'ADD_GUIDE', payload: { axis, pos: Math.round(max / 2) } })} className={chip(true)}>
+                        + {axis.toUpperCase()}
+                      </button>
+                    </div>
+                    {guidePositions.length === 0 ? (
+                      <p className="text-[10px] text-muted-foreground/60">None</p>
+                    ) : (
+                      guidePositions.map((pos, index) => (
+                        <div key={`${axis}-${index}`} className="flex items-center justify-between border-b border-white/5 text-[10px]">
+                          <span className="font-mono text-muted-foreground">{pos}px</span>
+                          <button type="button" onClick={() => dispatch({ type: 'REMOVE_GUIDE', payload: { axis, idx: index } })} className="px-2 py-0.5 text-red-400 hover:text-red-300" aria-label={`Remove ${label} guide at ${pos}px`}>
+                            ×
+                          </button>
+                        </div>
+                      ))
+                    )}
                   </div>
-                  {guidePositions.length === 0 ? (
-                    <p className="text-[10px] text-muted-foreground/60">None</p>
-                  ) : (
-                    guidePositions.map((pos, index) => (
-                      <div key={`${axis}-${index}`} className="flex items-center justify-between pl-1 text-[10px] text-muted-foreground">
-                        <span>{pos}px</span>
-                        <button
-                          type="button"
-                          onClick={() => dispatch({ type: 'REMOVE_GUIDE', payload: { axis, idx: index } })}
-                          className="px-1 text-red-400 hover:text-red-300"
-                          aria-label={`Remove ${label} guide at ${pos}px`}
-                        >
-                          ×
-                        </button>
-                      </div>
-                    ))
-                  )}
-                </div>
-              );
-            })}
-          </section>
+                );
+              })}
+            </div>
+          </Section>
         </div>
       </ResponsiveDrawerWrapper>
     </Sheet>

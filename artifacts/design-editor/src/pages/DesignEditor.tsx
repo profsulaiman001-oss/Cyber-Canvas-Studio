@@ -2099,6 +2099,8 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
         />
       ) : (
         <MobileEditorDrawer
+          getProjectId={() => currentProjectIdRef.current}
+          getCanvasData={() => controller.getJSON()}
           onSave={async () => {
             try {
               await saveCurrentProject();

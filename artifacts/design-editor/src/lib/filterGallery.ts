@@ -23,6 +23,18 @@ export const GALLERY: GalleryFilter[] = [
   def('Stylize', 'neon', 'Neon Glow', 'Glow,Glow size,Hue', [65, 40, 52]),
   def('Stylize', 'plastic', 'Plastic Wrap', 'Highlight,Smoothness,Relief', [60, 45, 50]),
   def('Stylize', 'halftone', 'Halftone', 'Dot size,Contrast,Color amount', [35, 50, 60]),
+  def('Distort', 'pinch', 'Pinch', 'Strength,Radius,Softness', [55, 60, 30]),
+  def('Distort', 'swirl', 'Swirl', 'Twist,Radius,Direction', [50, 60, 20]),
+  def('Distort', 'chromatic', 'Chromatic Shift', 'Offset,Angle,Radial', [45, 0, 30]),
+  def('Artistic', 'oil', 'Oil Paint', 'Brush size,Detail,Shine', [55, 45, 45]),
+  def('Artistic', 'gouache', 'Gouache', 'Paint size,Matte,Paper', [45, 50, 35]),
+  def('Artistic', 'comic', 'Comic Ink', 'Ink,Flat color,Dot shading', [60, 55, 45]),
+  def('Brush Strokes', 'hatchFine', 'Hatch Fine', 'Spacing,Density,Color', [30, 60, 35]),
+  def('Brush Strokes', 'stipple', 'Stipple', 'Dot size,Density,Color', [25, 60, 30]),
+  def('Stylize', 'solarize', 'Solarize', 'Threshold,Amount,Contrast', [50, 100, 25]),
+  def('Stylize', 'emboss', 'Edge Emboss', 'Depth,Direction,Color', [55, 40, 15]),
+  def('Color/Mood', 'vintage', 'Vintage Film', 'Sepia,Fade,Grain', [60, 45, 30]),
+  def('Color/Mood', 'noir', 'Noir Contrast', 'Contrast,Grain,Vignette', [65, 20, 50]),
 ];
 
 type Px = Uint8ClampedArray;
@@ -130,11 +142,101 @@ export function runFilter(img: ImageData, id: string, p: Params) {
       map(src, (v, _ch, i) => level(v, n) - Math.max(0, e[i / 4] - 30) * a * 2.5);
       break;
     }
+    case 'pinch':
+    case 'swirl': {
+      const cx = w / 2, cy = h / 2, R = (Math.min(w, h) / 2) * (0.4 + b);
+      d.set(warp(src, w, h, (x, y) => {
+        const dx = x - cx, dy = y - cy, t = Math.hypot(dx, dy) / R;
+        if (t >= 1 || t === 0) return [x, y];
+        if (id === 'pinch') {
+          const f = 1 + (Math.pow(t, -a * 0.65) - 1) * (1 - t * c);
+          return [cx + dx * f, cy + dy * f];
+        }
+        const q = (c < 0.5 ? 1 : -1) * a * Math.PI * 3 * (1 - t) ** 2, cos = Math.cos(q), sin = Math.sin(q);
+        return [cx + dx * cos - dy * sin, cy + dx * sin + dy * cos];
+      }));
+      break;
+    }
+    case 'chromatic': {
+      const amp = a * 22 * k, ox = Math.cos(b * Math.PI * 2) * amp, oy = Math.sin(b * Math.PI * 2) * amp;
+      map(src, (v, ch, i, x, y) => {
+        if (ch === 1) return v;
+        const s = ch === 0 ? 1 : -1;
+        const ux = ox * (1 - c) + ((x - w / 2) / w) * amp * 3 * c, uy = oy * (1 - c) + ((y - h / 2) / h) * amp * 3 * c;
+        const j = (clamp(y + s * uy, h - 1) * w + clamp(x + s * ux, w - 1)) * 4;
+        return src[j + 3] ? src[j + ch] : src[i + ch];
+      });
+      break;
+    }
+    case 'gouache': {
+      const soft = blur(src, w, h, rad(1 + a * 6));
+      map(soft, (v, _ch, _i, x, y) => level(v, 7) * (1 - b * 0.18) + b * 30 + (noise(x / (1.5 * k), y / (1.5 * k)) - 0.5) * c * 70);
+      break;
+    }
+    case 'comic': {
+      const soft = blur(src, w, h, rad(2)), e = sobel(soft, w, h), n = Math.round(8 - b * 5), cell = 6 * k;
+      map(soft, (v, _ch, i, x, y) => {
+        if (e[i / 4] > 85 - a * 65) return 12;
+        const dot = lum(soft, i) < 130 && Math.hypot((x % cell) - cell / 2, (y % cell) - cell / 2) < cell * 0.32;
+        return level(v, n) * (dot ? 1 - c * 0.6 : 1) * 1.08;
+      });
+      break;
+    }
+    case 'hatchFine': {
+      const gap = Math.max(3, (3 + a * 8) * k);
+      const line = (t: number) => (((t % gap) + gap) % gap) < gap * 0.35;
+      map(src, (v, _ch, i, x, y) => {
+        const dark = (1 - lum(src, i) / 255) * (0.5 + b);
+        const on = (dark > 0.25 && line(x + y)) || (dark > 0.55 && line(x - y)) || (dark > 0.85 && line(y));
+        const tone = 250 + (v - 250) * c;
+        return on ? tone * 0.3 : tone;
+      });
+      break;
+    }
+    case 'stipple': {
+      const cell = Math.max(2, (2 + a * 6) * k);
+      map(src, (v, ch, _i, x, y) => {
+        const gx = Math.floor(x / cell), gy = Math.floor(y / cell);
+        const j = (clamp((gy + 0.5) * cell, h - 1) * w + clamp((gx + 0.5) * cell, w - 1)) * 4;
+        const on = hash(gx, gy) < (1 - lum(src, j) / 255) * (0.5 + b)
+          && Math.hypot(x - (gx + 0.5) * cell, y - (gy + 0.5) * cell) < cell * 0.6;
+        return on ? src[j + ch] * c : 248;
+      });
+      break;
+    }
+    case 'solarize':
+      map(src, (v) => {
+        const s = v > 64 + a * 128 ? 255 - v : v;
+        return (v + (s - v) * b - 128) * (1 + c) + 128;
+      });
+      break;
+    case 'emboss': {
+      const q = b * Math.PI * 2, step = Math.max(1, rad(1 + a * 3));
+      const dx = Math.round(Math.cos(q) * step), dy = Math.round(Math.sin(q) * step);
+      map(src, (v, _ch, i, x, y) => {
+        const at = (s: number) => lum(src, (clamp(y + s * dy, h - 1) * w + clamp(x + s * dx, w - 1)) * 4);
+        return 128 + (v - 128) * c + (at(1) - at(-1)) * (0.5 + a * 2);
+      });
+      break;
+    }
+    case 'vintage':
+    case 'noir': {
+      const noir = id === 'noir';
+      map(src, (v, ch, i, x, y) => {
+        const l = lum(src, i);
+        const edge = ((x / w - 0.5) ** 2 + (y / h - 0.5) ** 2) * 2;
+        if (noir) return ((l - 128) * (1 + a * 1.6) + 128 + grainAt(x, y) * b * 100) * (1 - edge * c);
+        const tone = v + (l * [1.12, 0.96, 0.74][ch] - v) * a;
+        return (tone * (1 - b * 0.3) + b * 50 + grainAt(x, y) * c * 90) * (1 - edge * 0.35);
+      });
+      break;
+    }
+    case 'oil':
     case 'dryBrush':
     case 'watercolor': {
       // Oil-style: take the mean of the most common luminance bucket in the neighbourhood.
-      const wet = id === 'watercolor';
-      const r = Math.max(1, rad(wet ? 2 + a * 5 : 1 + a * 6)), step = Math.max(1, r >> 2);
+      const wet = id === 'watercolor', oil = id === 'oil';
+      const r = Math.max(1, rad(wet ? 2 + a * 5 : oil ? 3 + a * 6 : 1 + a * 6)), step = Math.max(1, r >> 2);
       const n = new Uint16Array(24), sum = new Float32Array(72);
       const bins = Math.round(6 + b * 17);
       const paint = new Uint8ClampedArray(src.length);
@@ -151,9 +253,12 @@ export function runFilter(img: ImageData, id: string, p: Params) {
         paint[i + 3] = src[i + 3];
       }
       const e = wet ? sobel(paint, w, h) : null;
-      map(paint, (v, _ch, i, x, y) => (e
-        ? v + 12 - e[i / 4] * c
-        : v + (noise(x / (2 * k), y / (7 * k)) - 0.5) * c * 80));
+      map(paint, (v, _ch, i, x, y) => {
+        if (e) return v + 12 - e[i / 4] * c;
+        if (!oil) return v + (noise(x / (2 * k), y / (7 * k)) - 0.5) * c * 80;
+        const up = (clamp(y - 2, h - 1) * w + clamp(x - 2, w - 1)) * 4;
+        return (v - 128) * 1.1 + 128 + (lum(paint, i) - lum(paint, up)) * c * 1.4;
+      });
       break;
     }
     case 'grain':

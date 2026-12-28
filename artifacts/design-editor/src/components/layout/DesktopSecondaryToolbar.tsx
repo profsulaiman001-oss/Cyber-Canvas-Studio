@@ -640,7 +640,7 @@ export default function DesktopSecondaryToolbar({ controller, onFocusPanel, onCr
         ) : null}
         <Divider />
         {button('Snapping', <Magnet size={15} />, () => dispatch({ type: 'TOGGLE_SNAP' }), 'toolbar-snap', { pressed: state.snapToGrid })}
-        {button('Grid', <Grid3x3 size={15} />, () => dispatch({ type: 'TOGGLE_GRID' }), 'toolbar-grid', { pressed: state.gridEnabled, shortcut: 'G' })}
+        {button('Grid', <Grid3x3 size={15} />, () => dispatch({ type: 'TOGGLE_GRID' }), 'toolbar-grid', { pressed: state.gridEnabled, shortcut: 'Shift+G' })}
         {button('Guides', <SquareDashed size={15} />, () => dispatch({ type: 'TOGGLE_GUIDES' }), 'toolbar-guides', { pressed: state.showGuides })}
         {button('Rulers', <Ruler size={15} />, () => dispatch({ type: 'TOGGLE_RULERS' }), 'toolbar-rulers', { pressed: state.showRulers })}
       </>

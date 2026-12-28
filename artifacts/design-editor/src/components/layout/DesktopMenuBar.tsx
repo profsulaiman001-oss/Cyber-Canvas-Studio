@@ -357,7 +357,7 @@ export default function DesktopMenuBar({
             <MenubarSeparator />
             <Toggle label="Rulers" checked={state.showRulers} onSelect={() => dispatch({ type: 'TOGGLE_RULERS' })} />
             <Toggle label="Guides" checked={state.showGuides} onSelect={() => dispatch({ type: 'TOGGLE_GUIDES' })} />
-            <Toggle label="Grid" shortcut="G" checked={state.gridEnabled} onSelect={() => dispatch({ type: 'TOGGLE_GRID' })} />
+            <Toggle label="Grid" shortcut="Shift+G" checked={state.gridEnabled} onSelect={() => dispatch({ type: 'TOGGLE_GRID' })} />
             <Toggle label="Smart Snapping" checked={state.snapToGrid} onSelect={() => dispatch({ type: 'TOGGLE_SNAP' })} />
             <Entry label="Grid Settings…" onSelect={() => onGridSettingsOpenChange(true)} />
             <MenubarSeparator />

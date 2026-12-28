@@ -1,5 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Bandage,
+  Blend,
+  PaintBucket,
   ChevronsLeft,
   ChevronsRight,
   Crop,
@@ -15,6 +17,7 @@ import { Bandage,
   ZoomIn,
 } from 'lucide-react';
 import { useEditor } from '@/store/editorStore';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuShortcut, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { WORKSPACE_RESET_EVENT } from '@/lib/workspaceReset';
 import SelectionQuickStrip from '@/components/editor/SelectionQuickStrip';
 import ColorEraserIcon from '@/components/icons/ColorEraserIcon';
@@ -34,6 +37,8 @@ interface DesktopToolPaletteProps {
   selectedIsText: boolean;
   /** Opens (or toggles) a dock panel exactly like the mobile toolbar does. */
   onSelectPanel: (panel: DockTabId) => void;
+  fillKind: 'gradient' | 'bucket';
+  onFillTool: (kind: 'gradient' | 'bucket') => void;
 }
 
 interface PaletteTool {
@@ -82,6 +87,8 @@ export default function DesktopToolPalette({
   hasSelection,
   selectedIsText,
   onSelectPanel,
+  fillKind,
+  onFillTool,
 }: DesktopToolPaletteProps) {
   const { state, dispatch } = useEditor();
   const [selectAnchor, setSelectAnchor] = useState<HTMLButtonElement | null>(null);
@@ -223,6 +230,14 @@ export default function DesktopToolPalette({
         onClick: () => onSelectPanel('retouch'),
       },
       {
+        id: 'fill',
+        label: fillKind === 'gradient' ? 'Gradient Tool' : 'Paint Bucket Tool',
+        shortcut: 'G',
+        icon: fillKind === 'gradient' ? <Blend size={18} /> : <PaintBucket size={18} />,
+        active: state.activePanel === 'fill',
+        onClick: () => {},
+      },
+      {
         id: 'blur',
         label: 'Blur / Lens Blur',
         icon: <BlurIcon size={18} />,
@@ -290,6 +305,45 @@ export default function DesktopToolPalette({
             }`}
           >
           {group.map((tool) => (
+            tool.id === 'fill' ? (
+              <DropdownMenu key={tool.id}>
+                <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  
+                  disabled={tool.disabled}
+                  aria-label={tool.label}
+                  title={`${tool.label} (G)`}
+                  aria-pressed={tool.active}
+                  data-testid={tool.id.startsWith('panel-') ? `dock-tab-${tool.id.slice(6)}` : `palette-${tool.id}`}
+                  className="relative flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg transition-colors hover:bg-white/[0.06] disabled:pointer-events-none disabled:opacity-30"
+                  style={{
+                    color: tool.active ? ACCENT : '#9ca3af',
+                    background: tool.active ? 'rgba(0,245,255,0.12)' : undefined,
+                    boxShadow: tool.active ? 'inset 0 0 0 1px rgba(0,245,255,0.35)' : undefined,
+                  }}
+                >
+                  {tool.icon}
+                  {tool.badge && (
+                    <span
+                      className="pointer-events-none absolute right-0.5 top-0.5 flex h-3 w-3 items-center justify-center rounded-full"
+                      style={{ background: '#00f2fe', color: '#0d1117' }}
+                      data-testid="palette-multi-badge"
+                    >
+                      <Plus size={8} strokeWidth={3.5} />
+                    </span>
+                  )}
+                </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent side="right" align="start" className="border-[#00F5FF]/25 bg-[#0d1117]/95 backdrop-blur-xl">
+                  {([['gradient', 'Gradient Tool', Blend], ['bucket', 'Paint Bucket Tool', PaintBucket]] as const).map(([kind, label, Icon]) => (
+                    <DropdownMenuItem key={kind} onSelect={() => onFillTool(kind)} className={fillKind === kind ? 'gap-2 text-[#00F5FF]' : 'gap-2'}>
+                      <Icon size={14} />{label}<DropdownMenuShortcut>G</DropdownMenuShortcut>
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            ) : (
             <Tooltip key={tool.id}>
               <TooltipTrigger asChild>
                 <button
@@ -324,6 +378,7 @@ export default function DesktopToolPalette({
                 {tool.shortcut ? ` (${tool.shortcut})` : ''}
               </TooltipContent>
             </Tooltip>
+            )
           ))}
           </div>
         </div>

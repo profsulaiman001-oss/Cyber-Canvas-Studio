@@ -70,6 +70,7 @@ const EXTRA_TITLES: Partial<Record<DockTabId, string>> = {
   zoom: 'Zoom',
   colorEraser: 'Color Eraser & Replacer',
   retouch: 'Retouch / Heal',
+  fill: 'Gradient & Paint Bucket',
   blur: 'Blur',
   eraser: 'Eraser Brush',
   slice: 'Slice / Curved Mask',

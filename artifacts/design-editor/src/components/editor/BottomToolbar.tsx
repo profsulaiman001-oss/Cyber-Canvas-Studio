@@ -352,14 +352,14 @@ export default function BottomToolbar({
     {
       id: 'retouch',
       icon: <Bandage size={22} />,
-      label: 'Retouch / Heal',
+      label: 'Retouch',
       action: () => { dispatch({ type: 'SET_TOOL', payload: 'select' }); dispatch({ type: 'TOGGLE_PANEL', payload: 'retouch' }); },
       accent: '#00F5FF',
     },
     {
       id: 'fill',
       icon: <PaintBucket size={22} />,
-      label: 'Gradient / Fill',
+      label: 'Gradient',
       action: () => { dispatch({ type: 'SET_TOOL', payload: 'select' }); dispatch({ type: 'TOGGLE_PANEL', payload: 'fill' }); },
       accent: '#00F5FF',
     },

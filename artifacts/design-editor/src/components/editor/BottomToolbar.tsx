@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import {
+import { Bandage,
   MousePointer2, Plus, Layers,
   PenTool, X, Paintbrush, Palette, Spline, Type, Layers2, SlidersVertical, Move,
   PenLine, Box, GitBranch, Hand, ZoomIn, Crop, ImagePlus, CaseSensitive,
@@ -347,6 +347,13 @@ export default function BottomToolbar({
       icon: <ColorEraserIcon size={22} />,
       label: 'Color Eraser',
       action: () => dispatch({ type: 'TOGGLE_PANEL', payload: 'colorEraser' }),
+      accent: '#00F5FF',
+    },
+    {
+      id: 'retouch',
+      icon: <Bandage size={22} />,
+      label: 'Retouch / Heal',
+      action: () => { dispatch({ type: 'SET_TOOL', payload: 'select' }); dispatch({ type: 'TOGGLE_PANEL', payload: 'retouch' }); },
       accent: '#00F5FF',
     },
     {

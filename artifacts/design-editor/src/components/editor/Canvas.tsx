@@ -971,8 +971,10 @@ export default function CanvasWorkspace({
                 <path
                   d={pathToString(drawPreview.path)}
                   transform={`translate(${vpX} ${vpY}) scale(${zoom})`}
-                  fill="none" stroke="#00F5FF" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"
-                  vectorEffect="non-scaling-stroke"
+                  fill={drawPreview.brush?.filled ? '#00F5FF' : 'none'}
+                  stroke={drawPreview.brush?.filled ? 'none' : '#00F5FF'}
+                  strokeWidth={drawPreview.brush?.width ?? 2} strokeLinecap="round" strokeLinejoin="round"
+                  vectorEffect={drawPreview.brush ? undefined : 'non-scaling-stroke'}
                 />
               )}
               {drawPreview.markers.map((p, i) => (

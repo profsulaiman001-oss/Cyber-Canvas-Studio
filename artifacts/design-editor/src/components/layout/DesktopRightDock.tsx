@@ -91,6 +91,8 @@ interface DesktopRightDockProps {
   penActive?: boolean;
   /** Freehand / Arc share the pen card; this changes its wording. */
   drawTool?: 'freehand' | 'arc' | null;
+  /** Freehand brush settings, shown inside the pen card. */
+  brushControls?: React.ReactNode;
   /** Pan tool is active (activeTool === 'pan'). */
   panActive?: boolean;
   /** Cancels the in-progress pen path and returns to the select tool. */
@@ -129,6 +131,7 @@ export default function DesktopRightDock({
   vectorEditActive,
   penActive = false,
   drawTool = null,
+  brushControls,
   panActive = false,
   onPenCancel,
   onToolDone,
@@ -227,6 +230,7 @@ export default function DesktopRightDock({
                   </p>
                 </div>
               </div>
+              {brushControls && <div className="mt-3 border-t border-white/[0.06] pt-1">{brushControls}</div>}
               <div className="mt-3 grid grid-cols-2 gap-2.5">
                 {penActive && (
                   <button

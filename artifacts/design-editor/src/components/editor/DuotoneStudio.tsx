@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { FabricImage } from 'fabric';
-import { ArrowLeftRight, Check, ChevronDown, ChevronUp, RotateCcw } from 'lucide-react';
+import { ArrowLeftRight, Check, ChevronDown, ChevronUp, RotateCcw, X } from 'lucide-react';
 import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { useEditor } from '@/store/editorStore';
 import { useDock } from '@/components/layout/DockContext';
 import type { CanvasController } from '@/hooks/useFabricCanvas';
 import ColorPicker from './ColorPicker';
@@ -50,6 +51,7 @@ function StopRow({ label, value, open, onToggle, onChange, testid }: {
 
 export default function DuotoneStudio({ controller, header }: { controller: CanvasController; header?: ReactNode }) {
   const { docked } = useDock();
+  const { dispatch } = useEditor();
   const selected = controller.selectedObject;
   const image = selected?.type === 'image' ? (selected as FabricImage) : null;
 
@@ -150,6 +152,9 @@ export default function DuotoneStudio({ controller, header }: { controller: Canv
     commit.current();
   };
 
+  /** Discards any unapplied preview and leaves the studio. */
+  const exit = () => { cancel(); dispatch({ type: 'CLOSE_PANEL' }); };
+
   const swap = () => update({ shadow: params.highlight, highlight: params.shadow });
 
   const rasterize = async () => {
@@ -165,10 +170,20 @@ export default function DuotoneStudio({ controller, header }: { controller: Canv
     commit.current();
   };
 
+  const top = (
+    <div className={header ? 'relative' : 'flex justify-end'}>
+      {header}
+      <button type="button" onClick={exit} data-testid="duotone-exit-top"
+        className={`${header ? 'absolute right-0 -top-1.5' : ''} flex h-7 items-center gap-1 rounded-lg border border-white/10 px-2 text-[11px] text-slate-300 hover:bg-white/[0.08]`}>
+        <X size={12} aria-hidden="true" />Cancel
+      </button>
+    </div>
+  );
+
   if (!image) {
     return (
       <div className={`${shell} space-y-2 text-center text-xs text-muted-foreground`} data-testid="duotone-studio">
-        {header}
+        {top}
         {selected && selected.type !== 'activeSelection' ? (
           <>
             <button type="button" className={`${button} w-full flex-none`} onClick={() => void rasterize()}>Convert to image</button>
@@ -240,6 +255,7 @@ export default function DuotoneStudio({ controller, header }: { controller: Canv
     return (
       <div data-testid="duotone-studio" className="w-full min-w-0 max-w-full space-y-2">
         <div className={`${shell} space-y-3`}>
+          {top}
           {ramp}
           <section className="min-w-0 space-y-1.5">
             <h3 className="text-[11px] font-semibold" style={{ color: ACCENT }}>Presets</h3>
@@ -275,7 +291,7 @@ export default function DuotoneStudio({ controller, header }: { controller: Canv
     <div data-testid="duotone-studio" className="w-full min-w-0 max-w-full space-y-2">
       {expanded && (
         <div className={`${shell} max-h-[40vh] space-y-3 overflow-y-auto`} data-testid="duotone-drawer">
-          {header}
+          {top}
           {ramp}
           {presets}
           <div className="border-t border-white/10 pt-2">{stops}</div>

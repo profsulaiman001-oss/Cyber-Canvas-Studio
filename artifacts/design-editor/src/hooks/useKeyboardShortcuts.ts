@@ -8,6 +8,7 @@ interface KeyboardShortcutOptions {
   activeTool: ActiveTool;
   setTool: (tool: ActiveTool) => void;
   toggleGrid: () => void;
+  onFillTool: () => void;
   onSave: () => void | Promise<void>;
   onNewProject: () => void | Promise<void>;
   onOpenProject: () => void;
@@ -321,7 +322,13 @@ export function useKeyboardShortcuts(options: KeyboardShortcutOptions): void {
         return;
       }
 
-      if (!modifier && !alt && !shift && key === 'g') {
+      if (!modifier && !alt && !shift && lowerKey === 'g') {
+        event.preventDefault();
+        if (!event.repeat) current.onFillTool();
+        return;
+      }
+
+      if (!modifier && !alt && shift && lowerKey === 'g') {
         event.preventDefault();
         current.toggleGrid();
         return;

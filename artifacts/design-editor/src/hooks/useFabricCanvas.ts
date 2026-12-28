@@ -44,7 +44,7 @@ import { computeBackgroundFit, loadImageElement, repaintCanvasSurface, type Canv
 import { buildGradientLut, gradientSignature, normalizeStops, smoothStops } from '@/lib/gradientUtils';
 import { describeNodeSmoothness, smoothNode, type PathCommand } from '@/lib/vectorSmooth';
 import {
-  arcFromDrag, arcThroughPoints, fitFreehandPath, pathToString, reversePath, reversedNodeIndex, splitPathAt,
+  arcFromDrag, arcThroughPoints, pathToString, reversePath, reversedNodeIndex, splitPathAt,
   type Pt,
 } from '@/lib/vectorDraw';
 import { getCardinalAngleSnap, resolveAxisSnap, type SnapAxisLock } from '@/lib/snapEngine';
@@ -556,12 +556,16 @@ export interface PenPoint {
 }
 
 /** Drag-to-draw creation tools that share the pen tool session. */
+import { buildBrushStroke, previewBrushStroke, DEFAULT_BRUSH, type BrushSettings } from '@/lib/brushStroke';
+
 export type VectorDrawTool = 'freehand' | 'arc';
 
 /** Live overlay for the Freehand / Arc tools, in design coordinates. */
 export interface DrawPreview {
   path: PathCommand[];
   markers: Pt[];
+  /** Freehand brush appearance; absent for Arc. */
+  brush?: { width: number; filled: boolean };
 }
 
 /**
@@ -1563,6 +1567,13 @@ export function useFabricCanvas(
   const [drawPreview, setDrawPreview] = useState<DrawPreview | null>(null);
   /** Bumps each time Freehand / Arc finishes a path, so the UI can leave the tool. */
   const [drawCommitCount, setDrawCommitCount] = useState(0);
+  const [brushSettings, setBrushSettings] = useState<BrushSettings>(DEFAULT_BRUSH);
+  // Canvas listeners are bound once, so they read the settings through a ref.
+  const brushSettingsRef = useRef(brushSettings);
+  const updateBrushSettings = useCallback((patch: Partial<BrushSettings>) => {
+    brushSettingsRef.current = { ...brushSettingsRef.current, ...patch };
+    setBrushSettings(brushSettingsRef.current);
+  }, []);
   /** Pointer gesture in progress for Freehand / Arc (null between presses). */
   const drawGestureRef = useRef<{ down: Pt; stroke: Pt[]; dragged: boolean } | null>(null);
   /** Points already placed by tapping with the Arc tool (start, then end). */
@@ -2039,7 +2050,13 @@ export function useFabricCanvas(
       const placed = arcPointsRef.current;
       let path: PathCommand[] = [];
       if (penModeRef.current === 'freehand') {
-        path = (gesture?.stroke ?? []).map((p, i) => [i ? 'L' : 'M', p.x, p.y] as PathCommand);
+        const brush = brushSettingsRef.current;
+        setDrawPreview({
+          path: previewBrushStroke(gesture?.stroke ?? [], brush),
+          markers: [],
+          brush: { width: brush.width, filled: brush.profile !== 'uniform' },
+        });
+        return;
       } else if (penModeRef.current === 'arc') {
         const tip = gesture ? gesture.stroke[gesture.stroke.length - 1] : hover;
         if (tip && placed.length === 2) path = arcThroughPoints(placed[0], placed[1], tip) ?? [];
@@ -2051,11 +2068,13 @@ export function useFabricCanvas(
   };
 
   /** Add the finished Freehand / Arc path and open it in the node editor. */
-  const commitDrawnPath = (commands: PathCommand[], closed: boolean) => {
+  const commitDrawnPath = (commands: PathCommand[], closed: boolean, width = 3, outlined = false) => {
     const c = canvasRef.current; if (!c) return;
     const path = new Path(pathToString(commands), {
-      stroke: '#00F5FF', strokeWidth: 3, strokeLineCap: 'round', strokeLineJoin: 'round',
-      fill: closed ? 'rgba(0,245,255,0.25)' : 'transparent',
+      // A brush outline is pure fill; a centreline is stroked at the brush width.
+      stroke: outlined ? '' : '#00F5FF', strokeWidth: outlined ? 0 : width,
+      strokeLineCap: 'round', strokeLineJoin: 'round',
+      fill: outlined ? '#00F5FF' : closed ? 'rgba(0,245,255,0.25)' : 'transparent',
     });
     tagObj(path, 'path');
     resetDrawTool();
@@ -2099,8 +2118,9 @@ export function useFabricCanvas(
       setDrawPreview(null);
       const extent = Math.max(...gesture.stroke.map((p) => Math.hypot(p.x - gesture.down.x, p.y - gesture.down.y)));
       if (extent < 6 / zoomLevel) return; // a tap, not a stroke
-      const fitted = fitFreehandPath(gesture.stroke, 2.5 / zoomLevel, 14 / zoomLevel);
-      if (fitted) commitDrawnPath(fitted.path, fitted.closed);
+      const brush = brushSettingsRef.current;
+      const built = buildBrushStroke(gesture.stroke, brush, zoomLevel);
+      if (built) commitDrawnPath(built.path, built.closed, brush.width, built.outlined);
       return;
     }
 
@@ -6629,6 +6649,7 @@ export function useFabricCanvas(
     activatePenTool, activateBezierPen, activateSplinePen, cancelPenTool, closePenPath,
     // Freehand / Arc
     activateDrawTool, drawTool, drawPreview, drawCommitCount,
+    brushSettings, updateBrushSettings,
     // Brush engine
     activateBrush, deactivateBrush,
     // Eyedropper

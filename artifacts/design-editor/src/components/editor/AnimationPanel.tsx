@@ -16,6 +16,8 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { useEditor } from '@/store/editorStore';
 import type { CanvasController } from '@/hooks/useFabricCanvas';
+import MobileTimelineWell from '@/components/animation/MobileTimelineWell';
+import { useIsDesktop } from '@/hooks/useIsDesktop';
 import { useDock } from '@/components/layout/DockContext';
 import DockableTray from '@/components/layout/DockableTray';
 import { useAnimation } from '@/components/animation/AnimationContext';
@@ -172,8 +174,12 @@ function ActionButton({
 }
 
 export default function AnimationPanel({ controller }: AnimationPanelProps) {
-  const { state } = useEditor();
+  const { state, dispatch } = useEditor();
   const { docked } = useDock();
+  const isDesktop = useIsDesktop();
+  // Mobile only: the studio lives in a docked well below the canvas.
+  const inWell = !isDesktop && !docked;
+  const [wellCollapsed, setWellCollapsed] = useState(false);
   const animation = useAnimation();
   const panelRef = useRef<HTMLDivElement>(null);
   const [tab, setTab] = useState<AnimationSection>('in');
@@ -186,10 +192,10 @@ export default function AnimationPanel({ controller }: AnimationPanelProps) {
   // Phase 5B: the last theme / clear action, shown briefly as a caption (and a flash on its pill).
   const [themeNote, setThemeNote] = useState<{ id: ThemeId | null; text: string } | null>(null);
   const themeTimers = useRef<{ note?: number; preview?: number }>({});
-  const expanded = expandedLocal || docked;
+  const expanded = docked || (inWell ? !wellCollapsed : expandedLocal);
 
   usePanelOutsideDismissal({
-    active: state.activePanel === 'animate',
+    active: state.activePanel === 'animate' && !inWell,
     panelRef,
     triggerSelector: '[data-testid="toolbar-animate"]',
   });
@@ -206,7 +212,10 @@ export default function AnimationPanel({ controller }: AnimationPanelProps) {
     };
   }, []);
   useEffect(() => {
-    if (state.activePanel !== 'animate') stopPreviewRef.current();
+    if (state.activePanel !== 'animate') {
+      stopPreviewRef.current();
+      setWellCollapsed(false);
+    }
   }, [state.activePanel]);
 
   if (state.activePanel !== 'animate') return null;
@@ -594,24 +603,7 @@ export default function AnimationPanel({ controller }: AnimationPanelProps) {
     boxShadow: docked ? 'none' : '0 -8px 30px rgba(0,0,0,0.45)',
   };
 
-  return (
-    <DockableTray
-      ref={panelRef}
-      floatingClassName="absolute bottom-full left-1/2 z-[9999] mb-2 w-[min(720px,calc(100vw-20px))] -translate-x-1/2"
-      data-testid="animation-panel"
-    >
-      <PageTransitionSection />
-      <div
-        className={`overflow-hidden rounded-2xl transition-all duration-300 ${
-          expanded ? 'max-h-[min(72vh,650px)] overflow-y-auto opacity-100' : 'pointer-events-none max-h-0 opacity-0'
-        } ${docked ? '' : 'mb-2'}`}
-        style={expanded ? card : { border: '1px solid transparent' }}
-      >
-        {body}
-      </div>
-
-      {/* Mobile quick bar: [preset] [duration] [play] [expand]. The dock shows the full studio instead. */}
-      {!docked && (
+  const quickBar = !docked && (
         <div
           className="flex w-full items-center gap-2 rounded-2xl border px-2.5 py-2.5"
           style={{ background: '#11141A', borderColor: 'rgba(0,245,255,0.3)', boxShadow: '0 4px 24px rgba(0,0,0,0.55), 0 0 18px rgba(0,245,255,0.08)' }}
@@ -694,7 +686,7 @@ export default function AnimationPanel({ controller }: AnimationPanelProps) {
           </button>
           <button
             type="button"
-            onClick={() => setExpanded((open) => !open)}
+            onClick={() => (inWell ? setWellCollapsed((value) => !value) : setExpanded((open) => !open))}
             className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-primary transition-colors hover:bg-primary/10"
             data-dock-toggle="true"
             aria-label={expanded ? 'Collapse Animation Studio' : 'Expand Animation Studio'}
@@ -703,7 +695,41 @@ export default function AnimationPanel({ controller }: AnimationPanelProps) {
             {expanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
           </button>
         </div>
-      )}
+  );
+
+  if (inWell) {
+    return (
+      <DockableTray ref={panelRef} floatingClassName="relative w-full" data-testid="animation-panel">
+        <MobileTimelineWell
+          controller={controller}
+          collapsed={!expanded}
+          onClose={() => dispatch({ type: 'CLOSE_PANEL' })}
+          footer={<div className="p-1">{quickBar}</div>}
+        >
+          <PageTransitionSection />
+          {body}
+        </MobileTimelineWell>
+      </DockableTray>
+    );
+  }
+
+  return (
+    <DockableTray
+      ref={panelRef}
+      floatingClassName="absolute bottom-full left-1/2 z-[9999] mb-2 w-[min(720px,calc(100vw-20px))] -translate-x-1/2"
+      data-testid="animation-panel"
+    >
+      <PageTransitionSection />
+      <div
+        className={`overflow-hidden rounded-2xl transition-all duration-300 ${
+          expanded ? 'max-h-[min(72vh,650px)] overflow-y-auto opacity-100' : 'pointer-events-none max-h-0 opacity-0'
+        } ${docked ? '' : 'mb-2'}`}
+        style={expanded ? card : { border: '1px solid transparent' }}
+      >
+        {body}
+      </div>
+
+      {quickBar}
     </DockableTray>
   );
 }

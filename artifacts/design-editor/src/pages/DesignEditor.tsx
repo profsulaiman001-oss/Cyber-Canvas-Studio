@@ -38,6 +38,8 @@ import { usePerspectiveTool } from '@/hooks/usePerspectiveTool';
 import ColorEraserPanel from '@/components/editor/ColorEraserPanel';
 import { useRetouchTool } from '@/hooks/useRetouchTool';
 import RetouchPanel from '@/components/editor/RetouchPanel';
+import { useFillTool, type FillKind } from '@/hooks/useFillTool';
+import FillPanel from '@/components/editor/FillPanel';
 import { useColorEraserTool } from '@/hooks/useColorEraserTool';
 import BlurPanel from '@/components/editor/BlurPanel';
 import { useBlurTool } from '@/hooks/useBlurTool';
@@ -884,6 +886,7 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
   // Color Eraser / Replacer session: editor-level so it survives mobile <-> desktop layout swaps.
   const colorEraserTool = useColorEraserTool(controller, blockingModalOpen);
   const retouchTool = useRetouchTool(controller, blockingModalOpen);
+  const fillTool = useFillTool(controller, blockingModalOpen, retouchTool.rasterize);
   // Blur (brush + focus / lens blur) session: editor-level so it survives mobile <-> desktop layout swaps.
   const blurTool = useBlurTool(controller, blockingModalOpen);
   const backgroundRemoverTool = useBackgroundRemoverTool(controller, blockingModalOpen);
@@ -1180,7 +1183,7 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
       return;
     }
     setDockOpen(true);
-    if (panel === 'retouch') dispatch({ type: 'SET_TOOL', payload: 'select' });
+    if (panel === 'retouch' || panel === 'fill') dispatch({ type: 'SET_TOOL', payload: 'select' });
     if (panel === 'threeD') dispatch({ type: 'SET_TOOL', payload: '3d' });
     dispatch({ type: 'TOGGLE_PANEL', payload: panel });
   }, [dispatch, dockOpen, handlePenCancel, penActive, state.activePanel]);
@@ -1245,7 +1248,20 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
     [isDesktop, dockHost],
   );
 
+  /** G tool group: pick a tool, or (from the keyboard) cycle while it is open. */
+  const selectFillTool = (kind?: FillKind) => {
+    const open = state.activePanel === 'fill';
+    const current = fillTool.settings.kind;
+    const next = kind ?? (open ? (current === 'gradient' ? 'bucket' : 'gradient') : current);
+    fillTool.update({ kind: next });
+    if (penActive) handlePenCancel();
+    dispatch({ type: 'SET_TOOL', payload: 'select' });
+    if (isDesktop) setDockOpen(true);
+    if (!open) dispatch({ type: 'TOGGLE_PANEL', payload: 'fill' });
+  };
+
   useKeyboardShortcuts({
+    onFillTool: () => selectFillTool(),
     controller,
     activeTool: state.activeTool,
     setTool: setActiveTool,
@@ -1646,6 +1662,7 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
           </PerspectiveErrorBoundary>
           <ColorEraserPanel tool={colorEraserTool} />
           <RetouchPanel tool={retouchTool} />
+          <FillPanel tool={fillTool} />
           <BlurPanel tool={blurTool} />
           <CutoutPanel controller={controller} />
           <BackgroundRemoverPanel tool={backgroundRemoverTool} />
@@ -1934,6 +1951,8 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
         )}
         desktopToolPalette={
           toolRailOpen ? <DesktopToolPalette
+            fillKind={fillTool.settings.kind}
+            onFillTool={selectFillTool}
             penActive={penActive}
             brushActive={brushActive}
             panActive={panActive}

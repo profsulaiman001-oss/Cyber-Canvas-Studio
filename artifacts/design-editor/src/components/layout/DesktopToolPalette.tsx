@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import {
+import { Bandage,
   ChevronsLeft,
   ChevronsRight,
   Crop,
@@ -214,6 +214,13 @@ export default function DesktopToolPalette({
         icon: <ColorEraserIcon size={18} />,
         active: state.activePanel === 'colorEraser',
         onClick: () => onSelectPanel('colorEraser'),
+      },
+      {
+        id: 'retouch',
+        label: 'Retouch / Heal',
+        icon: <Bandage size={18} />,
+        active: state.activePanel === 'retouch',
+        onClick: () => onSelectPanel('retouch'),
       },
       {
         id: 'blur',

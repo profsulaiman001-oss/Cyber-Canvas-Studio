@@ -888,6 +888,18 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
   const selectedIsMockup = controller.selectedObject?.type === 'group'
     && !!(controller.selectedObject as unknown as { _mockup?: unknown })._mockup;
 
+  // Freehand / Arc live inside the pen session: leaving it discards the stroke,
+  // and finishing a path returns the toolbar to Select.
+  useEffect(() => {
+    if (controller.drawTool && state.activeTool !== 'pen') controller.cancelPenTool();
+  }, [controller, controller.drawTool, state.activeTool]);
+  const seenDrawCommitRef = useRef(controller.drawCommitCount);
+  useEffect(() => {
+    if (seenDrawCommitRef.current === controller.drawCommitCount) return;
+    seenDrawCommitRef.current = controller.drawCommitCount;
+    dispatch({ type: 'SET_TOOL', payload: 'select' });
+  }, [controller.drawCommitCount, dispatch]);
+
   const handlePenCancel = useCallback(() => {
     controller.cancelPenTool();
     dispatch({ type: 'SET_TOOL', payload: 'select' });
@@ -1653,6 +1665,9 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
               onAddNode={controller.addVectorNodeAfter}
               onDeleteNode={controller.deleteSelectedVectorNode}
               onNudgeNode={controller.nudgeSelectedVectorNode}
+              onReverseDirection={controller.reverseVectorDirection}
+              onSplitAtPoint={controller.splitVectorAtSelectedNode}
+              splitKind={controller.vectorSplitKind}
               onSetNodePosition={controller.setSelectedVectorNodePosition}
               onSetCurveType={controller.setSelectedVectorNodeCurveType}
               smoothInfo={controller.selectedVectorNodeSmooth}
@@ -1765,6 +1780,7 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
   const bottomToolbarProps = {
     hasSelection,
     penActive,
+    drawTool: controller.drawTool,
     brushActive,
     panActive,
     selectedIsPath: selectedType === 'path',
@@ -1920,6 +1936,7 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
             selectedIsText={selectedIsText}
             vectorEditActive={vectorEditActive}
             penActive={penActive}
+            drawTool={controller.drawTool}
             panActive={panActive}
             onPenCancel={handlePenCancel}
             onToolDone={() => setActiveTool('select')}
@@ -1946,6 +1963,8 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
                   transparentBg={state.canvasBg.type === 'transparent'}
                   penPoints={controller.penPoints}
                   penActive={penActive}
+                  drawTool={controller.drawTool}
+                  drawPreview={controller.drawPreview}
                   onPenClose={controller.closePenPath}
                   zoom={controller.zoom}
                   vpX={vpX}
@@ -1985,7 +2004,8 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
                   penLiveHandle={controller.penLiveHandle}
                   selectedAnchorIdx={controller.selectedVectorAnchorIdx}
                   onContextMenu={handleCanvasContextMenu}
-                  onLongPressContextMenu={handleCanvasLongPress}
+                  // Holding still while drawing must not open the context menu.
+                  onLongPressContextMenu={controller.drawTool ? undefined : handleCanvasLongPress}
                 />
         }
       />

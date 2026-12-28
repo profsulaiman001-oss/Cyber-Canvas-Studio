@@ -36,6 +36,8 @@ import PerspectivePanel from '@/components/editor/PerspectivePanel';
 import PerspectiveErrorBoundary from '@/components/editor/PerspectiveErrorBoundary';
 import { usePerspectiveTool } from '@/hooks/usePerspectiveTool';
 import ColorEraserPanel from '@/components/editor/ColorEraserPanel';
+import { useRetouchTool } from '@/hooks/useRetouchTool';
+import RetouchPanel from '@/components/editor/RetouchPanel';
 import { useColorEraserTool } from '@/hooks/useColorEraserTool';
 import BlurPanel from '@/components/editor/BlurPanel';
 import { useBlurTool } from '@/hooks/useBlurTool';
@@ -881,6 +883,7 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
   const perspectiveTool = usePerspectiveTool(controller, blockingModalOpen);
   // Color Eraser / Replacer session: editor-level so it survives mobile <-> desktop layout swaps.
   const colorEraserTool = useColorEraserTool(controller, blockingModalOpen);
+  const retouchTool = useRetouchTool(controller, blockingModalOpen);
   // Blur (brush + focus / lens blur) session: editor-level so it survives mobile <-> desktop layout swaps.
   const blurTool = useBlurTool(controller, blockingModalOpen);
   const backgroundRemoverTool = useBackgroundRemoverTool(controller, blockingModalOpen);
@@ -1177,6 +1180,7 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
       return;
     }
     setDockOpen(true);
+    if (panel === 'retouch') dispatch({ type: 'SET_TOOL', payload: 'select' });
     if (panel === 'threeD') dispatch({ type: 'SET_TOOL', payload: '3d' });
     dispatch({ type: 'TOGGLE_PANEL', payload: panel });
   }, [dispatch, dockOpen, handlePenCancel, penActive, state.activePanel]);
@@ -1641,6 +1645,7 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
             <PerspectivePanel tool={perspectiveTool} />
           </PerspectiveErrorBoundary>
           <ColorEraserPanel tool={colorEraserTool} />
+          <RetouchPanel tool={retouchTool} />
           <BlurPanel tool={blurTool} />
           <CutoutPanel controller={controller} />
           <BackgroundRemoverPanel tool={backgroundRemoverTool} />

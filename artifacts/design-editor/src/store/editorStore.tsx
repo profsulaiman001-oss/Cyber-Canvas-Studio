@@ -9,7 +9,7 @@ export type ActivePanel =
   | 'canvasSize' | 'alignment' | 'canvasBg' | 'colorStudio'
   | 'text' | 'typography' | 'shapeModifiers' | 'adjust' | 'filterGallery' | 'duotone' | 'nudge'
   | 'stroke' | 'shadows' | 'threeD' | 'animate' | 'effects' | 'grid'
-  | 'transform' | 'perspective' | 'colorEraser' | 'retouch' | 'eraser' | 'slice'
+  | 'transform' | 'perspective' | 'colorEraser' | 'retouch' | 'fill' | 'eraser' | 'slice'
   | 'backgroundRemover' | 'blur'
   | 'vectors' | 'zoom'
   | 'opacity-tool' | 'radius-tool' | 'texture-tool'

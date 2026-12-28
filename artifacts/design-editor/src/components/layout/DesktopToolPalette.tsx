@@ -224,14 +224,14 @@ export default function DesktopToolPalette({
       },
       {
         id: 'retouch',
-        label: 'Retouch / Heal',
+        label: 'Retouch',
         icon: <Bandage size={18} />,
         active: state.activePanel === 'retouch',
         onClick: () => onSelectPanel('retouch'),
       },
       {
         id: 'fill',
-        label: fillKind === 'gradient' ? 'Gradient Tool' : 'Paint Bucket Tool',
+        label: fillKind === 'gradient' ? 'Gradient' : 'Paint Bucket',
         shortcut: 'G',
         icon: fillKind === 'gradient' ? <Blend size={18} /> : <PaintBucket size={18} />,
         active: state.activePanel === 'fill',
@@ -336,7 +336,7 @@ export default function DesktopToolPalette({
                 </button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent side="right" align="start" className="border-[#00F5FF]/25 bg-[#0d1117]/95 backdrop-blur-xl">
-                  {([['gradient', 'Gradient Tool', Blend], ['bucket', 'Paint Bucket Tool', PaintBucket]] as const).map(([kind, label, Icon]) => (
+                  {([['gradient', 'Gradient', Blend], ['bucket', 'Paint Bucket', PaintBucket]] as const).map(([kind, label, Icon]) => (
                     <DropdownMenuItem key={kind} onSelect={() => onFillTool(kind)} className={fillKind === kind ? 'gap-2 text-[#00F5FF]' : 'gap-2'}>
                       <Icon size={14} />{label}<DropdownMenuShortcut>G</DropdownMenuShortcut>
                     </DropdownMenuItem>

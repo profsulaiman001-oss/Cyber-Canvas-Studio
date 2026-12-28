@@ -40,6 +40,8 @@ export type BottomToolbarVariant = 'bottom' | 'side' | 'strip';
 interface BottomToolbarProps {
   hasSelection: boolean;
   penActive: boolean;
+  /** Freehand / Arc share the pen toolbar; this only changes its label. */
+  drawTool?: 'freehand' | 'arc' | null;
   brushActive: boolean;
   selectedIsPath?: boolean;
   selectedIsText?: boolean;
@@ -64,7 +66,7 @@ interface BottomToolbarProps {
 }
 
 export default function BottomToolbar({
-  hasSelection, penActive, brushActive,
+  hasSelection, penActive, drawTool = null, brushActive,
   selectedIsPath = false,
   selectedIsText = false,
   selectedIsImage = false,
@@ -162,6 +164,7 @@ export default function BottomToolbar({
   }
 
   /* ── Pen Active Mode ── */
+  const penLabel = drawTool === 'freehand' ? 'Freehand' : drawTool === 'arc' ? 'Arc' : 'Pen Tool';
   if (penActive && variant === 'side') {
     return (
       <div
@@ -175,7 +178,7 @@ export default function BottomToolbar({
         </button>
         <div className="flex flex-col items-center gap-1 px-4 py-1">
           <PenTool size={20} style={{ color: '#00F5FF', filter: 'drop-shadow(0 0 6px #00F5FF80)' }} />
-          <span className="text-[10px] font-medium leading-none" style={{ color: '#00F5FF' }}>Pen Tool</span>
+          <span className="text-[10px] font-medium leading-none" style={{ color: '#00F5FF' }}>{penLabel}</span>
         </div>
         <button
           onClick={() => dispatch({ type: 'SET_TOOL', payload: 'select' })}
@@ -200,7 +203,7 @@ export default function BottomToolbar({
         </button>
         <div className="flex flex-col items-center gap-1 px-4 py-2">
           <PenTool size={22} style={{ color: '#00F5FF', filter: 'drop-shadow(0 0 6px #00F5FF80)' }} />
-          <span className="text-[10px] font-medium leading-none" style={{ color: '#00F5FF' }}>Pen Tool</span>
+          <span className="text-[10px] font-medium leading-none" style={{ color: '#00F5FF' }}>{penLabel}</span>
         </div>
         <button
           onClick={() => dispatch({ type: 'SET_TOOL', payload: 'select' })}

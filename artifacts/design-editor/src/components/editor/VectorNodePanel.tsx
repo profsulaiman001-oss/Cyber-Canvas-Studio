@@ -9,11 +9,13 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  ArrowLeftRight,
   Crosshair,
   Minus,
   Move,
   PenTool,
   Plus,
+  Scissors,
   Spline,
   Square,
   Waves,
@@ -35,7 +37,11 @@ import {
 import { useDock } from '@/components/layout/DockContext';
 import DockableTray from '@/components/layout/DockableTray';
 
-type VectorParameter = 'point' | 'nudge' | 'addDelete' | 'smooth' | 'pen';
+type VectorParameter = 'point' | 'nudge' | 'addDelete' | 'smooth' | 'path' | 'pen';
+
+const NUDGE_STEPS = [0.5, 1, 5, 10];
+/** Remembered between edit sessions (the panel remounts for each one). */
+let lastNudgeStep = 1;
 
 interface VectorNodePanelProps {
   vectorAnchors: VectorAnchor[];
@@ -44,6 +50,10 @@ interface VectorNodePanelProps {
   onAddNode: () => void;
   onDeleteNode: () => void;
   onNudgeNode: (dx: number, dy: number) => void;
+  onReverseDirection: () => void;
+  onSplitAtPoint: () => void;
+  /** What splitting at the selected node would do; null disables the button. */
+  splitKind: 'open' | 'split' | null;
   onSetNodePosition: (x: number, y: number) => void;
   onSetCurveType: (curve: 'corner' | 'curve') => void;
   /** Smooth availability and current percent of the selected node. */
@@ -75,6 +85,7 @@ const PARAMETER_LABELS: Record<VectorParameter, string> = {
   nudge: 'Nudge',
   addDelete: 'Add / Delete',
   smooth: 'Smooth',
+  path: 'Reverse / Split',
   pen: 'Pen Draw',
 };
 
@@ -83,6 +94,7 @@ const parameterIcons = {
   nudge: Move,
   addDelete: Plus,
   smooth: Waves,
+  path: ArrowLeftRight,
   pen: PenTool,
 };
 
@@ -111,6 +123,9 @@ export default function VectorNodePanel({
   onAddNode,
   onDeleteNode,
   onNudgeNode,
+  onReverseDirection,
+  onSplitAtPoint,
+  splitKind,
   onSetNodePosition,
   onSetCurveType,
   smoothInfo,
@@ -172,6 +187,64 @@ export default function VectorNodePanel({
     { label: 'Nudge up', dx: 0, dy: -1, Icon: ArrowUp },
     { label: 'Nudge down', dx: 0, dy: 1, Icon: ArrowDown },
   ];
+
+  const [nudgeStep, setNudgeStep] = useState(lastNudgeStep);
+  const nudge = (dx: number, dy: number) => onNudgeNode(dx * nudgeStep, dy * nudgeStep);
+  const stepPicker = (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          className="flex h-7 shrink-0 items-center gap-0.5 rounded-md border border-white/10 bg-white/[0.04] px-1.5 font-mono text-[10px] text-primary hover:bg-primary/10"
+          aria-label={`Nudge step: ${nudgeStep}px`}
+          title="Nudge step"
+          data-testid="button-nudge-step"
+        >
+          {nudgeStep}px
+          <ChevronDown size={10} className="shrink-0" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" side="top" sideOffset={8} className="z-[10000] min-w-[88px] border-cyan-400/20 bg-[#11141A] text-foreground">
+        <DropdownMenuRadioGroup
+          value={String(nudgeStep)}
+          onValueChange={(value) => {
+            lastNudgeStep = Number(value);
+            setNudgeStep(lastNudgeStep);
+          }}
+        >
+          {NUDGE_STEPS.map((step) => (
+            <DropdownMenuRadioItem key={step} value={String(step)} className="font-mono text-xs data-[state=checked]:text-primary">
+              {step}px
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+
+  const pathActions = (buttonClass: string) => (
+    <>
+      <button
+        type="button"
+        onClick={onReverseDirection}
+        disabled={totalAnchors < 2}
+        className={buttonClass}
+        data-testid="vector-reverse"
+      >
+        <ArrowLeftRight size={13} className="shrink-0" /> <span className="truncate">Reverse Direction</span>
+      </button>
+      <button
+        type="button"
+        onClick={onSplitAtPoint}
+        disabled={!splitKind}
+        className={buttonClass}
+        title={splitKind === 'open' ? 'Open the outline at this node' : splitKind === 'split' ? 'Cut into two paths at this node' : 'Select a node that is not a path end'}
+        data-testid="vector-split"
+      >
+        <Scissors size={13} className="shrink-0" /> <span className="truncate">Split at Point</span>
+      </button>
+    </>
+  );
 
   const curveTypeDisabledCorner = !selectedAnchor || selectedAnchor.commandType === 'M' || !isCurve;
   const curveTypeDisabledCurve = !selectedAnchor || selectedAnchor.commandType === 'M' || isCurve;
@@ -271,14 +344,15 @@ export default function VectorNodePanel({
 
             <div>
               <div className="mb-2 flex items-center justify-between">
-                <span className="text-[10px] font-semibold uppercase tracking-wider text-cyan-300">Nudge 1px</span>
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-cyan-300">Nudge</span>
+                {stepPicker}
               </div>
-              <div className="grid grid-cols-4 gap-2" role="group" aria-label="Nudge selected vector point by one pixel">
+              <div className="grid grid-cols-4 gap-2" role="group" aria-label={`Nudge selected vector point by ${nudgeStep} pixels`}>
                 {nudgeActions.map(({ label, dx, dy, Icon }) => (
                   <button
                     key={label}
                     type="button"
-                    onClick={() => onNudgeNode(dx, dy)}
+                    onClick={() => nudge(dx, dy)}
                     disabled={!selectedAnchor}
                     aria-label={label}
                     className={`${DOCK_BTN} ${DOCK_BTN_IDLE}`}
@@ -287,6 +361,11 @@ export default function VectorNodePanel({
                   </button>
                 ))}
               </div>
+            </div>
+
+            <div>
+              <span className={DOCK_SECTION_LABEL}>Path</span>
+              <div className="grid grid-cols-2 gap-2">{pathActions(`${DOCK_BTN} ${DOCK_BTN_IDLE}`)}</div>
             </div>
 
             <div className="space-y-3">
@@ -430,6 +509,8 @@ export default function VectorNodePanel({
               <span className="text-xs font-semibold text-primary">Vector Node Studio</span>
             </div>
           </div>
+
+          <div className="grid grid-cols-2 gap-2">{pathActions(`${DOCK_BTN} ${DOCK_BTN_IDLE}`)}</div>
 
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-3">
@@ -601,12 +682,12 @@ export default function VectorNodePanel({
           )}
 
           {activeParameter === 'nudge' && (
-            <div className="flex min-w-0 items-center gap-0.5 rounded-lg border border-white/10 bg-white/[0.03] p-0.5" role="group" aria-label="Nudge selected vector point by one pixel">
+            <div className="flex min-w-0 items-center gap-0.5 rounded-lg border border-white/10 bg-white/[0.03] p-0.5" role="group" aria-label={`Nudge selected vector point by ${nudgeStep} pixels`}>
               {nudgeActions.map(({ label, dx, dy, Icon }) => (
                 <button
                   key={label}
                   type="button"
-                  onClick={() => onNudgeNode(dx, dy)}
+                  onClick={() => nudge(dx, dy)}
                   disabled={!selectedAnchor}
                   aria-label={label}
                   className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-primary transition-colors hover:bg-primary/10 disabled:opacity-35"
@@ -614,9 +695,11 @@ export default function VectorNodePanel({
                   <Icon size={14} />
                 </button>
               ))}
-              <span className="shrink-0 px-1 font-mono text-[9px] text-muted-foreground">1px</span>
+              {stepPicker}
             </div>
           )}
+
+          {activeParameter === 'path' && pathActions('flex h-8 min-w-0 flex-1 items-center justify-center gap-1 rounded-lg border border-white/10 bg-white/[0.04] px-1.5 text-[10px] font-medium text-slate-200 transition-colors hover:border-primary/30 hover:bg-primary/10 hover:text-primary disabled:opacity-35')}
 
           {activeParameter === 'addDelete' && (
             <>

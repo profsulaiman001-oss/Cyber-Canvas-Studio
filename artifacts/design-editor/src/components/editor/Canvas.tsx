@@ -1,6 +1,7 @@
 import { isValidColorInput } from './colorUtils';
 import { Fragment, RefObject, useRef, useEffect, useLayoutEffect, useState, type MouseEventHandler, type PointerEvent as ReactPointerEvent } from 'react';
-import { PenPoint, SmartGuide, VectorAnchor } from '@/hooks/useFabricCanvas';
+import { DrawPreview, PenPoint, SmartGuide, VectorAnchor, VectorDrawTool } from '@/hooks/useFabricCanvas';
+import { pathToString } from '@/lib/vectorDraw';
 import { useLongPress, type LongPressPosition } from '@/hooks/useContextMenu';
 import { TRANSPARENT_CHECKERBOARD_BACKGROUND } from '@/lib/canvasBackground';
 import { PAN_MARGIN, getPanMargin } from '@/lib/panGeometry';
@@ -62,6 +63,9 @@ interface CanvasProps {
   transparentBg: boolean;
   penPoints: PenPoint[];
   penActive: boolean;
+  /** Freehand / Arc session, when one of those is driving the pen tool. */
+  drawTool?: VectorDrawTool | null;
+  drawPreview?: DrawPreview | null;
   onPenClose: () => void;
   zoom: number;
   vpX: number;
@@ -116,7 +120,7 @@ export { PAN_MARGIN };
 export default function CanvasWorkspace({
   canvasRef, containerRef,
   gridEnabled, gridSize, transparentBg,
-  penPoints, penActive,
+  penPoints, penActive, drawTool = null, drawPreview = null,
   zoom, vpX, vpY,
   dragInfo, smartGuides = [], brushActive, eyedropperActive,
   canvasWidth = 1080,
@@ -955,6 +959,28 @@ export default function CanvasWorkspace({
             })}
           </svg>
 
+          {/* Freehand / Arc live preview */}
+          {drawTool && drawPreview && (
+            <svg
+              className="absolute inset-0 w-full h-full pointer-events-none z-20"
+              style={{ overflow: 'visible' }}
+              aria-hidden="true"
+              data-testid="vector-draw-preview"
+            >
+              {drawPreview.path.length > 1 && (
+                <path
+                  d={pathToString(drawPreview.path)}
+                  transform={`translate(${vpX} ${vpY}) scale(${zoom})`}
+                  fill="none" stroke="#00F5FF" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"
+                  vectorEffect="non-scaling-stroke"
+                />
+              )}
+              {drawPreview.markers.map((p, i) => (
+                <circle key={i} cx={p.x * zoom + vpX} cy={p.y * zoom + vpY} r={5} fill="#00F5FF" stroke="#fff" strokeWidth={1.5} />
+              ))}
+            </svg>
+          )}
+
           {/* Vector anchor + handle editor overlay */}
           {vectorAnchors.length > 0 && (
             <svg
@@ -1035,7 +1061,10 @@ export default function CanvasWorkspace({
       {/* Pen instruction — absolute over the whole container */}
       <div aria-hidden={!penActive} className="absolute bottom-4 left-0 right-0 flex justify-center pointer-events-none z-20" style={{ display: penActive ? 'flex' : 'none' }}>
         <div className="px-3 py-1.5 rounded-full text-xs font-medium" style={{ background: 'rgba(0,0,0,0.8)', color: '#00F5FF', border: '1px solid rgba(0,245,255,0.35)' }}>
-          {penPoints.length === 0 ? 'Tap to place first anchor point' : penPoints.length < 3 ? `${penPoints.length} point${penPoints.length > 1 ? 's' : ''} — keep tapping` : 'Tap first point to close shape'}
+          {drawTool === 'freehand' ? 'Drag to draw'
+            : drawTool === 'arc'
+              ? ['Drag an arc, or tap the start point', 'Tap the end point', 'Tap or drag to set the curve'][drawPreview?.markers.length ?? 0]
+              : penPoints.length === 0 ? 'Tap to place first anchor point' : penPoints.length < 3 ? `${penPoints.length} point${penPoints.length > 1 ? 's' : ''} — keep tapping` : 'Tap first point to close shape'}
         </div>
       </div>
 

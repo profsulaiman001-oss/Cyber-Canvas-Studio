@@ -2,10 +2,21 @@ import { useState } from 'react';
 import { Sheet, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { useEditor } from '@/store/editorStore';
 import { CanvasController } from '@/hooks/useFabricCanvas';
-import { PenTool, Minus, Spline, GitBranch, Scissors, Unlink, Crosshair } from 'lucide-react';
+import { PenTool, Minus, Spline, GitBranch, Scissors, Unlink, Crosshair, Pencil } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { ResponsiveDrawerWrapper } from './ResponsiveDrawerWrapper';
 import { isEditableVectorPath } from '@/lib/vectorTarget';
+
+/** Circular-arc glyph with its two end nodes (lucide has no matching icon). */
+function ArcIcon({ size }: { size: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden="true">
+      <path d="M4 18a14 14 0 0 1 14-14" />
+      <circle cx="4" cy="19" r="2" />
+      <circle cx="19" cy="4" r="2" />
+    </svg>
+  );
+}
 
 interface VectorsPanelProps {
   controller: CanvasController;
@@ -38,7 +49,7 @@ function ToolCard({
     >
       <div className="flex min-w-0 items-center gap-2.5">
         <div className="shrink-0" style={{ color: accent }}>{icon}</div>
-        <span className="min-w-0 truncate text-xs font-semibold" style={{ color: active ? accent : '#e5e7eb' }}>{label}</span>
+        <span className="min-w-0 text-xs font-semibold leading-tight" style={{ color: active ? accent : '#e5e7eb' }}>{label}</span>
       </div>
     </button>
   );
@@ -84,6 +95,12 @@ export default function VectorsPanel({ controller, onPenStart, onEditVector }: V
   const addSpline = () => {
     onPenStart();
     controller.activateSplinePen();
+    close();
+  };
+
+  const startDrawTool = (tool: 'freehand' | 'arc') => {
+    onPenStart();
+    controller.activateDrawTool(tool);
     close();
   };
 
@@ -135,7 +152,7 @@ export default function VectorsPanel({ controller, onPenStart, onEditVector }: V
                 icon={<PenTool size={18} />}
                 label="Pen Tool"
                 onClick={startPen}
-                active={isPenActive}
+                active={isPenActive && !controller.drawTool}
                 accent="#00F5FF"
               />
               <ToolCard
@@ -155,6 +172,22 @@ export default function VectorsPanel({ controller, onPenStart, onEditVector }: V
                 label="Spline Path"
                 onClick={addSpline}
                 accent="#00F5FF"
+              />
+              <ToolCard
+                icon={<Pencil size={18} />}
+                label="Freehand / Pencil"
+                onClick={() => startDrawTool('freehand')}
+                active={isPenActive && controller.drawTool === 'freehand'}
+                accent="#00F5FF"
+                testId="vectors-freehand"
+              />
+              <ToolCard
+                icon={<ArcIcon size={18} />}
+                label="Arc"
+                onClick={() => startDrawTool('arc')}
+                active={isPenActive && controller.drawTool === 'arc'}
+                accent="#00F5FF"
+                testId="vectors-arc"
               />
               {canEditVector && (
                 <ToolCard

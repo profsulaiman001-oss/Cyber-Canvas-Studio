@@ -89,6 +89,8 @@ interface DesktopRightDockProps {
   vectorEditActive: boolean;
   /** Pen tool is drawing a path (activeTool === 'pen'). */
   penActive?: boolean;
+  /** Freehand / Arc share the pen card; this changes its wording. */
+  drawTool?: 'freehand' | 'arc' | null;
   /** Pan tool is active (activeTool === 'pan'). */
   panActive?: boolean;
   /** Cancels the in-progress pen path and returns to the select tool. */
@@ -126,6 +128,7 @@ export default function DesktopRightDock({
   selectedIsText,
   vectorEditActive,
   penActive = false,
+  drawTool = null,
   panActive = false,
   onPenCancel,
   onToolDone,
@@ -145,6 +148,8 @@ export default function DesktopRightDock({
     return () => window.removeEventListener(WORKSPACE_RESET_EVENT, reset);
   }, []);
 
+  const penTitle = drawTool === 'freehand' ? 'Freehand / Pencil' : drawTool === 'arc' ? 'Arc Tool' : 'Pen Tool';
+
   const activeTab = DOCK_TABS.find((tab) => tab.id === state.activePanel);
   // While nodes are being edited the Vector Node card leads the dock, even if
   // the Zoom tray is also open underneath it.
@@ -153,7 +158,7 @@ export default function DesktopRightDock({
     ?? (vectorLeads ? 'Vector Node Editor' : undefined)
     ?? activeTab?.label
     ?? (state.activePanel ? EXTRA_TITLES[state.activePanel] : undefined)
-    ?? (penActive ? 'Pen Tool' : undefined)
+    ?? (penActive ? penTitle : undefined)
     ?? (panActive ? 'Pan Tool' : undefined)
     ?? (state.activeTool === 'brush' ? 'Brush' : undefined)
     ?? (vectorEditActive ? 'Vector Node Editor' : undefined)
@@ -209,10 +214,14 @@ export default function DesktopRightDock({
                 </span>
                 <div className="min-w-0">
                   <p className="truncate text-xs font-semibold" style={{ color: ACCENT }}>
-                    {penActive ? 'Pen Tool active' : 'Pan Tool active'}
+                    {penActive ? `${penTitle} active` : 'Pan Tool active'}
                   </p>
                   <p className="text-[11px] leading-snug text-muted-foreground">
-                    {penActive
+                    {drawTool === 'freehand'
+                      ? 'Press and drag on the canvas. The stroke is simplified into editable nodes when you release.'
+                      : drawTool === 'arc'
+                      ? 'Drag for a quarter-ellipse arc, or click the start, the end, then a point the arc passes through.'
+                      : penActive
                       ? 'Click the canvas to place points; drag to pull Bézier handles. Click the first point to close the path.'
                       : 'Drag the canvas to move around. Switch back to Select when you are done.'}
                   </p>

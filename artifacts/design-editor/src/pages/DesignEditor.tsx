@@ -11,6 +11,7 @@ import { loadStoredFonts } from '@/components/editor/FontUploader';
 import CanvasWorkspace from '@/components/editor/Canvas';
 import TopBar from '@/components/editor/TopBar';
 import BottomToolbar from '@/components/editor/BottomToolbar';
+import { FreehandBrushControls } from '@/components/editor/FreehandBrushControls';
 import LayersPanel from '@/components/editor/LayersPanel';
 import PropertiesPanel from '@/components/editor/PropertiesPanel';
 import AddElementSheet from '@/components/editor/AddElementSheet';
@@ -1798,6 +1799,10 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
     onCropImage: handleCropImage,
   };
 
+  const brushControls = penActive && controller.drawTool === 'freehand'
+    ? <FreehandBrushControls value={controller.brushSettings} onChange={controller.updateBrushSettings} />
+    : null;
+
   const mobileBottom = !blockingModalOpen ? (
     <div
       ref={overlayAnchorRef}
@@ -1806,6 +1811,14 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
       data-layout={mobileLandscape ? 'landscape' : 'portrait'}
     >
       {toolOverlays}
+      {brushControls && (
+        <div
+          className="overflow-y-auto px-4 py-1.5"
+          style={{ maxHeight: '38vh', background: 'rgba(17,20,26,0.96)', borderTop: '1px solid rgba(0,245,255,0.2)', touchAction: 'pan-y' }}
+        >
+          {brushControls}
+        </div>
+      )}
       <BottomToolbar {...bottomToolbarProps} variant={mobileLandscape ? 'strip' : 'bottom'} />
     </div>
   ) : null;
@@ -1937,6 +1950,7 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
             vectorEditActive={vectorEditActive}
             penActive={penActive}
             drawTool={controller.drawTool}
+            brushControls={brushControls}
             panActive={panActive}
             onPenCancel={handlePenCancel}
             onToolDone={() => setActiveTool('select')}

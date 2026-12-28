@@ -43,6 +43,10 @@ import {
 import { computeBackgroundFit, loadImageElement, repaintCanvasSurface, type CanvasBgFit } from '@/lib/canvasBackground';
 import { buildGradientLut, gradientSignature, normalizeStops, smoothStops } from '@/lib/gradientUtils';
 import { describeNodeSmoothness, smoothNode, type PathCommand } from '@/lib/vectorSmooth';
+import {
+  arcFromDrag, arcThroughPoints, fitFreehandPath, pathToString, reversePath, reversedNodeIndex, splitPathAt,
+  type Pt,
+} from '@/lib/vectorDraw';
 import { getCardinalAngleSnap, resolveAxisSnap, type SnapAxisLock } from '@/lib/snapEngine';
 import type { CornerRadiusValues } from '@/types/canvas';
 import {
@@ -549,6 +553,41 @@ export interface PenPoint {
   cpOut?: { x: number; y: number };
   /** Incoming bezier control handle (mirrored from drag, absolute design coords). */
   cpIn?: { x: number; y: number };
+}
+
+/** Drag-to-draw creation tools that share the pen tool session. */
+export type VectorDrawTool = 'freehand' | 'arc';
+
+/** Live overlay for the Freehand / Arc tools, in design coordinates. */
+export interface DrawPreview {
+  path: PathCommand[];
+  markers: Pt[];
+}
+
+/**
+ * Swap a path's geometry without moving what stays unchanged. Bounds are taken
+ * from a freshly built Fabric path (the same maths used when undo / redo or a
+ * project reload rebuilds it), so the shape cannot drift afterwards.
+ */
+function replacePathGeometry(obj: FabricObject, commands: PathCommand[]): void {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const target = obj as any;
+  /** Where path-space (0, 0) currently lands on the canvas. */
+  const origin = () => util.transformPoint(
+    new Point(-target.pathOffset.x, -target.pathOffset.y),
+    obj.calcTransformMatrix(),
+  );
+  const before = origin();
+  const probe = new Path(pathToString(commands));
+  target.set({ path: probe.path, width: probe.width, height: probe.height });
+  target.pathOffset = new Point(probe.pathOffset.x, probe.pathOffset.y);
+  obj.setCoords();
+  let delta = before.subtract(origin());
+  const parent = target.group as FabricObject | undefined;
+  if (parent) delta = util.transformPoint(delta, util.invertTransform(parent.calcTransformMatrix()), true);
+  obj.setPositionByOrigin(obj.getCenterPoint().add(delta), 'center', 'center');
+  obj.dirty = true;
+  obj.setCoords();
 }
 
 export interface VectorAnchor {
@@ -1519,7 +1558,16 @@ export function useFabricCanvas(
     angle: null,
   });
   const penActiveRef = useRef(false);
-  const penModeRef = useRef<'pen' | 'bezier' | 'spline'>('pen');
+  const penModeRef = useRef<'pen' | 'bezier' | 'spline' | VectorDrawTool>('pen');
+  const [drawTool, setDrawTool] = useState<VectorDrawTool | null>(null);
+  const [drawPreview, setDrawPreview] = useState<DrawPreview | null>(null);
+  /** Bumps each time Freehand / Arc finishes a path, so the UI can leave the tool. */
+  const [drawCommitCount, setDrawCommitCount] = useState(0);
+  /** Pointer gesture in progress for Freehand / Arc (null between presses). */
+  const drawGestureRef = useRef<{ down: Pt; stroke: Pt[]; dragged: boolean } | null>(null);
+  /** Points already placed by tapping with the Arc tool (start, then end). */
+  const arcPointsRef = useRef<Pt[]>([]);
+  const drawFrameRef = useRef<number | null>(null);
   // Callback fired after a pen path is committed — wired to activateVectorEdit (defined later)
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const postPenCloseRef = useRef<((path: any) => void) | null>(null);
@@ -1962,6 +2010,122 @@ export function useFabricCanvas(
     c.renderAll();
   }, []);
 
+  /* ─── Freehand / Arc (drag-to-draw) ─── */
+
+  const cancelDrawFrame = () => {
+    if (drawFrameRef.current !== null) cancelAnimationFrame(drawFrameRef.current);
+    drawFrameRef.current = null;
+  };
+
+  /** Drop any half-drawn Freehand / Arc input and leave those modes. */
+  const resetDrawTool = () => {
+    cancelDrawFrame();
+    drawGestureRef.current = null;
+    arcPointsRef.current = [];
+    setDrawPreview(null);
+    setDrawTool(null);
+    if (penModeRef.current === 'freehand' || penModeRef.current === 'arc') {
+      penModeRef.current = 'pen';
+      if (canvasRef.current) canvasRef.current.skipTargetFind = false;
+    }
+  };
+
+  /** Rebuild the overlay at most once per frame while the pointer moves. */
+  const scheduleDrawPreview = (hover?: Pt) => {
+    cancelDrawFrame();
+    drawFrameRef.current = requestAnimationFrame(() => {
+      drawFrameRef.current = null;
+      const gesture = drawGestureRef.current;
+      const placed = arcPointsRef.current;
+      let path: PathCommand[] = [];
+      if (penModeRef.current === 'freehand') {
+        path = (gesture?.stroke ?? []).map((p, i) => [i ? 'L' : 'M', p.x, p.y] as PathCommand);
+      } else if (penModeRef.current === 'arc') {
+        const tip = gesture ? gesture.stroke[gesture.stroke.length - 1] : hover;
+        if (tip && placed.length === 2) path = arcThroughPoints(placed[0], placed[1], tip) ?? [];
+        else if (tip && placed.length === 1) path = [['M', placed[0].x, placed[0].y], ['L', tip.x, tip.y]];
+        else if (tip && gesture?.dragged) path = arcFromDrag(gesture.down, tip) ?? [];
+      }
+      setDrawPreview({ path, markers: [...placed] });
+    });
+  };
+
+  /** Add the finished Freehand / Arc path and open it in the node editor. */
+  const commitDrawnPath = (commands: PathCommand[], closed: boolean) => {
+    const c = canvasRef.current; if (!c) return;
+    const path = new Path(pathToString(commands), {
+      stroke: '#00F5FF', strokeWidth: 3, strokeLineCap: 'round', strokeLineJoin: 'round',
+      fill: closed ? 'rgba(0,245,255,0.25)' : 'transparent',
+    });
+    tagObj(path, 'path');
+    resetDrawTool();
+    penActiveRef.current = false;
+    c.selection = true;
+    c.add(path);
+    c.setActiveObject(path);
+    c.requestRenderAll();
+    pushUndo();
+    setDrawCommitCount((count) => count + 1);
+    setTimeout(() => { postPenCloseRef.current?.(path); }, 0);
+  };
+
+  const beginDrawGesture = (point: Pt) => {
+    drawGestureRef.current = { down: point, stroke: [point], dragged: false };
+    scheduleDrawPreview();
+  };
+
+  const moveDrawGesture = (point: Pt, zoomLevel: number) => {
+    const gesture = drawGestureRef.current;
+    if (!gesture) {
+      // Mouse hover previews the next Arc point.
+      if (penModeRef.current === 'arc' && arcPointsRef.current.length) scheduleDrawPreview(point);
+      return;
+    }
+    const last = gesture.stroke[gesture.stroke.length - 1];
+    if (Math.hypot(point.x - last.x, point.y - last.y) < 1 / zoomLevel) return;
+    gesture.stroke.push(point);
+    if (Math.hypot(point.x - gesture.down.x, point.y - gesture.down.y) > 8 / zoomLevel) gesture.dragged = true;
+    scheduleDrawPreview();
+  };
+
+  const endDrawGesture = (zoomLevel: number) => {
+    const gesture = drawGestureRef.current;
+    if (!gesture) return;
+    drawGestureRef.current = null;
+    cancelDrawFrame();
+    const tip = gesture.stroke[gesture.stroke.length - 1];
+
+    if (penModeRef.current === 'freehand') {
+      setDrawPreview(null);
+      const extent = Math.max(...gesture.stroke.map((p) => Math.hypot(p.x - gesture.down.x, p.y - gesture.down.y)));
+      if (extent < 6 / zoomLevel) return; // a tap, not a stroke
+      const fitted = fitFreehandPath(gesture.stroke, 2.5 / zoomLevel, 14 / zoomLevel);
+      if (fitted) commitDrawnPath(fitted.path, fitted.closed);
+      return;
+    }
+
+    const placed = arcPointsRef.current;
+    if (!placed.length && gesture.dragged) {
+      const arc = arcFromDrag(gesture.down, tip);
+      if (arc) commitDrawnPath(arc, false);
+      return;
+    }
+    if (placed.length === 2) {
+      const arc = arcThroughPoints(placed[0], placed[1], tip);
+      if (arc) { commitDrawnPath(arc, false); return; }
+    } else if (!placed.length || Math.hypot(tip.x - placed[0].x, tip.y - placed[0].y) > 8 / zoomLevel) {
+      arcPointsRef.current = [...placed, tip];
+    }
+    scheduleDrawPreview();
+  };
+
+  /** A second finger or an interrupted gesture discards the press, not the tool. */
+  const abortDrawGesture = () => {
+    if (!drawGestureRef.current) return;
+    drawGestureRef.current = null;
+    scheduleDrawPreview();
+  };
+
   const closePenPath = useCallback(() => {
     const c = canvasRef.current;
     if (!c) return;
@@ -2015,6 +2179,7 @@ export function useFabricCanvas(
     penLiveHandleRef.current = null;
     setPenLiveHandle(null);
     penActiveRef.current = false;
+    resetDrawTool();
     c.selection = true;
     c.requestRenderAll();
   }
@@ -2022,6 +2187,7 @@ export function useFabricCanvas(
   const activatePenTool = useCallback(() => {
     const c = canvasRef.current;
     if (!c) return;
+    resetDrawTool();
     penModeRef.current = 'pen'; // ensure straight-line mode unless overridden
     penActiveRef.current = true;
     penPointsRef.current = [];
@@ -2038,6 +2204,7 @@ export function useFabricCanvas(
   /** Activate pen tool in Bézier mode — clicks are straight corners; dragging pulls out curve handles */
   const activateBezierPen = useCallback(() => {
     const c = canvasRef.current; if (!c) return;
+    resetDrawTool();
     penModeRef.current = 'bezier';
     penActiveRef.current = true;
     penPointsRef.current = [];
@@ -2054,6 +2221,7 @@ export function useFabricCanvas(
   /** Activate pen tool in Spline mode — Catmull-Rom interpolation through all clicked points */
   const activateSplinePen = useCallback(() => {
     const c = canvasRef.current; if (!c) return;
+    resetDrawTool();
     penModeRef.current = 'spline';
     penActiveRef.current = true;
     penPointsRef.current = [];
@@ -2066,6 +2234,17 @@ export function useFabricCanvas(
     c.discardActiveObject();
     c.requestRenderAll();
   }, []);
+
+  /** Start the Freehand or Arc tool; both reuse the pen session (Cancel / Done). */
+  const activateDrawTool = useCallback((tool: VectorDrawTool) => {
+    const c = canvasRef.current; if (!c) return;
+    if (vectorEditActiveRef.current) exitVectorEditRef.current({ restoreSelection: false });
+    activatePenTool();
+    penModeRef.current = tool;
+    setDrawTool(tool);
+    // Strokes that start over artwork must draw, not drag that object.
+    c.skipTargetFind = true;
+  }, [activatePenTool]);
 
   useEffect(() => {
     if (!canvasEl.current) return;
@@ -2399,6 +2578,14 @@ export function useFabricCanvas(
       }
 
       const me = opt.e as MouseEvent | TouchEvent;
+      if (penActiveRef.current && (penModeRef.current === 'freehand' || penModeRef.current === 'arc')) {
+        const ev = me as MouseEvent & { touches?: TouchList };
+        if ((ev.touches?.length ?? 0) > 1) { abortDrawGesture(); return; }
+        if (typeof ev.button === 'number' && ev.button > 0) return;
+        const point = c.getScenePoint(opt.e as MouseEvent);
+        beginDrawGesture({ x: point.x, y: point.y });
+        return;
+      }
       if (penActiveRef.current) {
         const pointer = c.getScenePoint(opt.e as MouseEvent);
         const pts = penPointsRef.current;
@@ -2440,6 +2627,13 @@ export function useFabricCanvas(
         return;
       }
 
+      if (penActiveRef.current && (penModeRef.current === 'freehand' || penModeRef.current === 'arc')) {
+        if (((opt.e as unknown as TouchEvent).touches?.length ?? 0) > 1) { abortDrawGesture(); return; }
+        const point = c.getScenePoint(opt.e as MouseEvent);
+        moveDrawGesture({ x: point.x, y: point.y }, c.getZoom());
+        return;
+      }
+
       // Bezier pen: while mouse button is held, compute live bezier handle from drag
       if (penActiveRef.current && penMouseDownRef.current && penDownPointerRef.current) {
         const pointer = c.getScenePoint(opt.e as MouseEvent);
@@ -2476,6 +2670,11 @@ export function useFabricCanvas(
       updateSmartGuides([]);
       if (eyedropperActiveRef.current) {
         finishEyedropper();
+        return;
+      }
+
+      if (drawGestureRef.current) {
+        endDrawGesture(c.getZoom());
         return;
       }
 
@@ -2751,6 +2950,7 @@ export function useFabricCanvas(
     const hasInterruptedGesture = () => Boolean(
       isPanning ||
       penMouseDownRef.current ||
+      drawGestureRef.current ||
       vectorDragStartRef.current ||
       lifecycleCanvas._currentTransform ||
       lifecycleCanvas._groupSelector ||
@@ -2827,6 +3027,7 @@ export function useFabricCanvas(
       penMouseDownRef.current = false;
       penDownPointerRef.current = null;
       penLiveHandleRef.current = null;
+      abortDrawGesture();
       eyedropperPointerDownRef.current = false;
       vectorDragStartRef.current = null;
       multiTapRef.current = null;
@@ -2977,6 +3178,12 @@ export function useFabricCanvas(
       if (document.visibilityState === 'hidden') pauseCanvas();
       else scheduleResumeRefresh();
     };
+    // Pinching with a second finger must never leave a stray stroke behind.
+    const onSecondFinger = (event: TouchEvent) => {
+      if (event.touches.length > 1) abortDrawGesture();
+    };
+    document.addEventListener('touchstart', onSecondFinger, true);
+
     const onPointerCancel = () => {
       if (!hasInterruptedGesture()) return;
       clearInterruptedGesture();
@@ -3052,6 +3259,8 @@ export function useFabricCanvas(
       c.upperCanvasEl.removeEventListener('contextlost', onContextLost);
       c.upperCanvasEl.removeEventListener('contextrestored', onContextRestored);
       el.removeEventListener('touchstart', onTouchStart);
+      document.removeEventListener('touchstart', onSecondFinger, true);
+      cancelDrawFrame();
       el.removeEventListener('touchmove', onTouchMove);
       wheelHost?.removeEventListener('wheel', onWheelZoom);
       wheelHost?.removeEventListener('mousedown', onMiddleMouseDown, true);
@@ -4783,25 +4992,116 @@ export function useFabricCanvas(
     const target = anchorsOnly[selectedVectorAnchorIdx];
     if (!target) return;
 
-    // Convert design-unit nudge to local path space via inverse transform
-    const vt = c.viewportTransform ?? [1, 0, 0, 1, 0, 0];
-    const z = vt[0] || 1;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const inv = util.invertTransform(obj.calcTransformMatrix() as any);
-    const localDx = inv[0] * dx * z + inv[2] * dy * z;
-    const localDy = inv[1] * dx * z + inv[3] * dy * z;
+    // `dx` / `dy` are design pixels, independent of zoom; only the linear part
+    // of the inverse transform applies to a movement.
+    const inv = util.invertTransform(obj.calcTransformMatrix());
+    const localDx = inv[0] * dx + inv[2] * dy;
+    const localDy = inv[1] * dx + inv[3] * dy;
+    const nextX = target.localX + localDx;
+    const nextY = target.localY + localDy;
+
+    // A closed outline draws back to its first node: move that end with it.
+    let lastDraw = rawPath.length - 1;
+    while (lastDraw > 0 && rawPath[lastDraw][0] === 'Z') lastDraw--;
+    const end = rawPath[lastDraw];
+    const movesClosingEnd = rawPath[target.cmdIdx]?.[0] === 'M' && lastDraw > target.cmdIdx
+      && Math.abs((end[end.length - 2] as number) - target.localX) < 1e-6
+      && Math.abs((end[end.length - 1] as number) - target.localY) < 1e-6;
 
     const newPath = rawPath.map((cmd, i) => {
-      if (i !== target.cmdIdx) return cmd;
-      const nc = [...cmd] as [string, ...number[]];
-      nc[target.xOff] = target.localX + localDx;
-      nc[target.yOff] = target.localY + localDy;
+      const nc = [...cmd] as PathCommand;
+      if (i === target.cmdIdx) {
+        nc[target.xOff] = nextX;
+        nc[target.yOff] = nextY;
+      } else if (movesClosingEnd && i === lastDraw) {
+        nc[nc.length - 2] = nextX;
+        nc[nc.length - 1] = nextY;
+      }
       return nc;
     });
 
-    commitVectorPath(obj, newPath);
+    replacePathGeometry(obj, newPath);
+    c.requestRenderAll();
+    refreshVectorAnchors();
     pushUndo();
-  }, [selectedVectorAnchorIdx, vectorAnchors, commitVectorPath, pushUndo]);
+  }, [selectedVectorAnchorIdx, vectorAnchors, refreshVectorAnchors, pushUndo]);
+
+  /* ─── Reverse direction / split at node ─── */
+
+  const reverseVectorDirection = useCallback(() => {
+    const c = canvasRef.current;
+    const obj = vectorEditObjRef.current;
+    if (!c || !obj) return;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const path = ((obj as any).path ?? []) as PathCommand[];
+    const next = reversePath(path);
+    if (!next) return;
+    // Keep the same physical node (and its mirroring) selected.
+    const remap = (node: number) => reversedNodeIndex(path, node);
+    const mirrored = [...vectorMirroredNodesRef.current]
+      .map(remap)
+      .filter((node): node is number => node !== null);
+    vectorMirroredNodesRef.current = new Set(mirrored);
+    vectorSmoothBaseRef.current = null;
+    replacePathGeometry(obj, next);
+    syncVectorMirroredNodes();
+    setSelectedVectorAnchorIdx(selectedVectorAnchorIdx === null ? null : remap(selectedVectorAnchorIdx));
+    c.requestRenderAll();
+    refreshVectorAnchors();
+    pushUndo();
+  }, [selectedVectorAnchorIdx, syncVectorMirroredNodes, refreshVectorAnchors, pushUndo]);
+
+  /** What `Split at Point` would do for the selected node; null when it cannot. */
+  const vectorSplitKind = useMemo(() => {
+    const obj = vectorEditObjRef.current;
+    if (!obj || selectedVectorAnchorIdx === null) return null;
+    const target = vectorAnchors.filter((a) => a.kind === 'anchor')[selectedVectorAnchorIdx];
+    if (!target) return null;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const result = splitPathAt(((obj as any).path ?? []) as PathCommand[], target.cmdIdx);
+    // Cutting into two layers is not offered for a path nested inside a group.
+    if (!result || (result.kind === 'split' && obj.group)) return null;
+    return result.kind;
+  }, [vectorAnchors, selectedVectorAnchorIdx]);
+
+  const splitVectorAtSelectedNode = useCallback(async () => {
+    const c = canvasRef.current;
+    const obj = vectorEditObjRef.current;
+    if (!c || !obj || selectedVectorAnchorIdx === null) return;
+    const target = vectorAnchors.filter((a) => a.kind === 'anchor')[selectedVectorAnchorIdx];
+    if (!target) return;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const result = splitPathAt(((obj as any).path ?? []) as PathCommand[], target.cmdIdx);
+    if (!result) return;
+
+    let second: FabricObject | null = null;
+    if (result.kind === 'split') {
+      if (obj.group) return;
+      second = await obj.clone(EXTRA_PROPS);
+      // The session may have ended while the copy was being made.
+      if (vectorEditObjRef.current !== obj || !c.getObjects().includes(obj)) return;
+    }
+
+    vectorMirroredNodesRef.current = new Set();
+    vectorSmoothBaseRef.current = null;
+    syncVectorMirroredNodes();
+
+    if (result.kind === 'open') {
+      replacePathGeometry(obj, result.path);
+      setSelectedVectorAnchorIdx(0);
+    } else if (second) {
+      // The copy keeps the original's editing flags off; give it normal controls.
+      second.set({ hasControls: true, hasBorders: true });
+      tagObj(second, 'path');
+      replacePathGeometry(second, result.second);
+      replacePathGeometry(obj, result.first);
+      c.insertAt(c.getObjects().indexOf(obj) + 1, second);
+    }
+    c.requestRenderAll();
+    refreshVectorAnchors();
+    pushUndo();
+    syncObjects();
+  }, [selectedVectorAnchorIdx, vectorAnchors, syncVectorMirroredNodes, refreshVectorAnchors, pushUndo, syncObjects]);
 
   /** Delete the currently selected anchor node */
   const deleteSelectedVectorNode = useCallback(() => {
@@ -6327,6 +6627,8 @@ export function useFabricCanvas(
     addBezierCurve, addSplinePath,
     // Pen tool
     activatePenTool, activateBezierPen, activateSplinePen, cancelPenTool, closePenPath,
+    // Freehand / Arc
+    activateDrawTool, drawTool, drawPreview, drawCommitCount,
     // Brush engine
     activateBrush, deactivateBrush,
     // Eyedropper
@@ -6378,6 +6680,7 @@ export function useFabricCanvas(
     // Vector node editor panel
     selectedVectorAnchorIdx, setSelectedVectorAnchorIdx,
     addVectorNodeAfter, deleteSelectedVectorNode, nudgeSelectedVectorNode,
+    reverseVectorDirection, splitVectorAtSelectedNode, vectorSplitKind,
     vectorMirroredNodes, setSelectedVectorNodeMirrored, setSelectedVectorNodePosition, setSelectedVectorNodeCurveType,
     selectedVectorNodeSmooth, setSelectedVectorNodeSmoothness, commitSelectedVectorNodeSmoothness,
     // Mockup frames

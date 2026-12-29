@@ -15,6 +15,7 @@ import { FreehandBrushControls } from '@/components/editor/FreehandBrushControls
 import LayersPanel from '@/components/editor/LayersPanel';
 import PropertiesPanel from '@/components/editor/PropertiesPanel';
 import AddElementSheet from '@/components/editor/AddElementSheet';
+import QrCodeStudio from '@/components/editor/QrCodeStudio';
 import MockupFrameControls from '@/components/editor/MockupFrameControls';
 import ExportDialog from '@/components/editor/ExportDialog';
 import CanvasSizeDialog from '@/components/editor/CanvasSizeDialog';
@@ -2125,6 +2126,7 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
           sampledColorCommitted={sampledColorCommitted}
         />
         <AddElementSheet controller={controller} />
+        <QrCodeStudio controller={controller} />
         <AlignmentPanel controller={controller} />
         <CanvasBgDialog
           controller={controller}

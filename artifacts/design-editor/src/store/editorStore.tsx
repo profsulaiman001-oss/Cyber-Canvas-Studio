@@ -11,7 +11,7 @@ export type ActivePanel =
   | 'stroke' | 'shadows' | 'threeD' | 'animate' | 'effects' | 'grid'
   | 'transform' | 'perspective' | 'colorEraser' | 'retouch' | 'fill' | 'eraser' | 'slice'
   | 'backgroundRemover' | 'blur'
-  | 'vectors' | 'zoom'
+  | 'vectors' | 'zoom' | 'qrCode'
   | 'opacity-tool' | 'radius-tool' | 'texture-tool'
   | null;
 
@@ -19,6 +19,7 @@ const MODAL_PANELS: ReadonlySet<Exclude<ActivePanel, null>> = new Set([
   'layers',
   'properties',
   'add',
+  'qrCode',
   'export',
   'project',
   'canvasSize',

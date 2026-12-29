@@ -229,6 +229,11 @@ export function registerLinkHandlers(ipcMain) {
   ipcMain.handle('link:start', (event, address) => start(event.sender, address));
   ipcMain.handle('link:stop', () => stopLink());
   ipcMain.handle('link:send', (_event, message) => session?.server.send(message) ?? 0);
+  // A phone can start Showcase, so full screen cannot rely on a click in the page.
+  ipcMain.handle('link:fullscreen', async (event, on) => {
+    const { BrowserWindow } = await import('electron');
+    BrowserWindow.fromWebContents(event.sender)?.setFullScreen(on === true);
+  });
 }
 
 const PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8">
@@ -238,11 +243,21 @@ const PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8">
 h1{font-size:20px;margin:0 0 20px}.card{border:1px solid rgba(0,245,255,.22);background:#11141a;border-radius:12px;padding:16px;margin-bottom:12px}
 #dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:10px;background:#f5b942}
 button{width:100%;min-height:52px;border-radius:12px;border:1px solid #00f5ff;background:#00f5ff;color:#061014;font:600 16px system-ui;margin-bottom:12px}
-button:disabled{opacity:.4}small{color:#8b949e;display:block;margin-top:6px}#toast{text-align:center;color:#00f5ff;min-height:24px}
+button:disabled{opacity:.4}small{color:#8b949e;display:block;margin-top:6px}[hidden]{display:none!important}
+#sc{border-color:rgba(0,229,255,.3)}#sc button{margin:10px 0 0;background:#00e5ff;border-color:#00e5ff;touch-action:manipulation}
+#pad{display:flex;justify-content:center;margin-top:10px}#cur{max-width:100%;max-height:45vh;min-height:40px;border:1px solid rgba(0,229,255,.3);touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.next{display:flex;gap:10px;align-items:center;margin-top:8px}#nxt{max-width:96px;max-height:72px}.row{display:flex;gap:8px}
+#sc .row.alt button,#sc #black{background:transparent;color:#00e5ff}#sc #black.on{background:#000;box-shadow:0 0 14px rgba(0,229,255,.5)}#toast{text-align:center;color:#00f5ff;min-height:24px}
 </style></head><body><h1>Spiexel Link</h1>
 <div class="card" role="status"><span id="dot"></span><b id="state">Reconnecting</b><small id="hint">Connecting to your PC…</small><small id="wake"></small></div>
 <button id="ping" disabled>Send Test Ping</button><div id="toast" aria-live="polite"></div>
-<div class="card">Showcase<small>Ready for Step 2</small></div><div class="card">Remote<small>Ready for Step 3</small></div>
+<div class="card" id="sc"><b>Showcase Controller</b><small id="info">No presentation running</small>
+<button id="go" data-a="start">Start Presentation</button>
+<div id="live" hidden><div id="pad"><img id="cur" alt="Current slide" draggable="false"></div>
+<div class="next"><small>Next</small><img id="nxt" alt="Next slide"></div>
+<div class="row"><button data-a="prev">Previous</button><button data-a="next">Next</button></div>
+<div class="row alt"><button data-a="zoom-out">Zoom &minus;</button><button data-a="zoom-reset">Fit</button><button data-a="zoom-in">Zoom +</button></div>
+<button id="black" data-a="blackout">Blackout Curtain</button></div></div><div class="card">Remote<small>Ready for Step 3</small></div>
 <script>
 var token=new URLSearchParams(location.search).get('token')||'',ws,delay=500,timer,seen=0,lock,done=false;
 function $(i){return document.getElementById(i)}
@@ -254,15 +269,34 @@ function connect(){
   if(done)return;
   var s=ws=new WebSocket('ws://'+location.host+'/ws?token='+encodeURIComponent(token));
   seen=Date.now();
-  s.onopen=function(){if(s!==ws)return;delay=500;seen=Date.now();show('Live','#3ddc84','Connected to your PC.')};
+  s.onopen=function(){if(s!==ws)return;delay=500;seen=Date.now();show('Live','#3ddc84','Connected to your PC.');cast('hello')};
   s.onmessage=function(e){if(s!==ws)return;seen=Date.now();var m;try{m=JSON.parse(e.data)}catch(x){return}
-    if(m.channel!=='link')return;if(m.action==='ping')send('pong');
+    if(m.channel==='showcase')return showcase(m);if(m.channel!=='link')return;if(m.action==='ping')send('pong');
     if(m.action==='test-ack'){$('toast').textContent='Ping received by PC';setTimeout(function(){$('toast').textContent=''},2000)}};
   s.onclose=function(e){if(s!==ws)return;ws=null;
     if(e.code===1001)return end('The PC stopped the server. Scan the new QR code.');
     fetch('/check?token='+encodeURIComponent(token),{cache:'no-store'}).then(function(r){if(r.status===403)end('Pairing code rejected. Scan the QR code again.');else retry()},retry)};
 }
 setInterval(function(){if(ws&&Date.now()-seen>13000){var s=ws;ws=null;s.close();retry()}},2000);
+var st={},thumbs={},deck=0,t0=0,point={x:0,y:0,active:false},queued=false;
+function cast(a,p){if(ws&&ws.readyState===1)ws.send(JSON.stringify({channel:'showcase',action:a,payload:p,ts:Date.now()}))}
+function src(id,i){var el=$(id),v=thumbs[i];if(!v){el.removeAttribute('src')}else if(el.getAttribute('src')!==v)el.src=v;el.style.visibility=v?'visible':'hidden'}
+function clock(){if(!st.isPresenting)return;var s=Math.floor((Date.now()-t0)/1000);$('info').textContent=(st.slideIndex+1)+' / '+st.totalSlides+'  \u00b7  '+Math.floor(s/60)+':'+('0'+s%60).slice(-2)+'  \u00b7  '+Math.round(st.zoom*100)+'%'}
+function paint(){var on=!!st.isPresenting;$('live').hidden=!on;$('go').textContent=on?'End Presentation':'Start Presentation';$('go').setAttribute('data-a',on?'end':'start');
+  if(!on){$('info').textContent='No presentation running';return}
+  src('cur',st.slideIndex);src('nxt',st.slideIndex+1);$('black').className=st.blackout?'on':'';$('black').textContent=st.blackout?'Lift Blackout':'Blackout Curtain';clock()}
+function showcase(m){var p=m.payload||{};
+  if(m.action==='state'){var began=p.isPresenting&&p.deckId!==deck;if(p.deckId!==deck){deck=p.deckId;thumbs={}}st=p;t0=Date.now()-p.elapsed;paint();if(began)$('sc').scrollIntoView({behavior:'smooth'})}
+  else if(m.action==='thumb'&&p.deckId===deck){thumbs[p.index]=p.src;paint()}}
+setInterval(clock,1000);
+$('sc').addEventListener('click',function(e){var a=e.target.getAttribute('data-a');if(a)cast(a)});
+function flush(){queued=false;cast('laser',point)}
+function aim(e,active){var r=$('cur').getBoundingClientRect();if(!r.width||!r.height)return;
+  point={x:Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),y:Math.max(0,Math.min(1,(e.clientY-r.top)/r.height)),active:active};
+  if(!queued){queued=true;requestAnimationFrame(flush)}}
+$('cur').onpointerdown=function(e){e.preventDefault();this.setPointerCapture(e.pointerId);aim(e,true)};
+$('cur').onpointermove=function(e){if(point.active)aim(e,true)};
+$('cur').onpointerup=$('cur').onpointercancel=function(e){aim(e,false)};
 $('ping').onclick=function(){send('test-ping')};
 function wake(){
   if(!navigator.wakeLock){$('wake').textContent='This browser cannot keep the screen on over local Wi-Fi. Raise your auto-lock time.';return}

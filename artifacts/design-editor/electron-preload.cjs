@@ -20,6 +20,7 @@ contextBridge.exposeInMainWorld('spiexelDesktop', {
   linkStart: (address) => ipcRenderer.invoke('link:start', address),
   linkStop: () => ipcRenderer.invoke('link:stop'),
   linkSend: (message) => ipcRenderer.invoke('link:send', message),
+  linkFullscreen: (on) => ipcRenderer.invoke('link:fullscreen', on),
   onLinkStatus: (callback) => {
     const listener = (_event, status) => callback(status);
     ipcRenderer.on('link:status', listener);

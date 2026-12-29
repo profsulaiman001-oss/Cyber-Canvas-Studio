@@ -26,6 +26,7 @@ import {
 } from '@/components/ui/menubar';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import HistoryDropdown from './HistoryDropdown';
+import SpiexelLinkButton from '@/components/link/SpiexelLinkButton';
 import { useAnimation } from '@/components/animation/AnimationContext';
 import { DOCK_TABS, type DockTabId } from './DesktopRightDock';
 import { isDocumentFullscreen, subscribeFullscreen, toggleDocumentFullscreen } from '@/lib/fullscreen';
@@ -455,6 +456,7 @@ export default function DesktopMenuBar({
 
       {/* ── Quick actions ── */}
       <div className="flex flex-shrink-0 items-center gap-0.5">
+        <SpiexelLinkButton />
         <Tooltip>
           <TooltipTrigger asChild>
             <Button variant="ghost" size="icon" className="h-8 w-8" onClick={controller.undo} disabled={!state.canUndo} data-testid="button-undo">

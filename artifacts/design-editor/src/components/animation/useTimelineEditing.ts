@@ -55,7 +55,7 @@ const finiteOr = (value: unknown, fallback: number): number =>
  * - while the timeline is showing a moment - what its keyframes already draw
  * there, so adding a keyframe never makes the layer jump.
  */
-function capturePose(obj: FabricObject, t: number, previewing: boolean): Omit<Keyframe, 'id' | 'time'> {
+export function capturePose(obj: FabricObject, t: number, previewing: boolean): Omit<Keyframe, 'id' | 'time'> {
   const center = obj.getCenterPoint();
   const keyed = previewing ? evaluateKeyframes(readLayerAnimation(obj).keyframes, t) : null;
   // A layer with a NaN pose must not write NaN into a keyframe.

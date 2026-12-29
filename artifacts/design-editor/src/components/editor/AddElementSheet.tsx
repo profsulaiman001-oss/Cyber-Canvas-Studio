@@ -1,5 +1,5 @@
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { Search, X } from 'lucide-react';
+import { QrCode, Search, X } from 'lucide-react';
 import { Sheet, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { useEditor } from '@/store/editorStore';
 import { CanvasController } from '@/hooks/useFabricCanvas';
@@ -522,6 +522,18 @@ export default function AddElementSheet({ controller }: AddElementSheetProps) {
               )}
             </div>
             {inDock && closeButton}
+          </div>
+
+          <div className={`pb-2 ${inDock ? 'px-3' : 'px-4'}`}>
+            <button
+              type="button"
+              onClick={() => dispatch({ type: 'TOGGLE_PANEL', payload: 'qrCode' })}
+              data-testid="add-qr-code"
+              className="flex h-9 w-full items-center gap-2 rounded-lg border border-primary/30 bg-primary/5 px-2.5 text-xs font-medium text-primary"
+            >
+              <QrCode size={15} aria-hidden="true" />
+              QR Code
+            </button>
           </div>
 
           <div

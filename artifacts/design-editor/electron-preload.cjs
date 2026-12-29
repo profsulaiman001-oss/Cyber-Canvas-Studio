@@ -16,6 +16,20 @@ contextBridge.exposeInMainWorld('spiexelDesktop', {
     ipcRenderer.on('handoff:status', listener);
     return () => ipcRenderer.removeListener('handoff:status', listener);
   },
+  /** Spiexel Link: local Wi-Fi server for phone companions. */
+  linkStart: (address) => ipcRenderer.invoke('link:start', address),
+  linkStop: () => ipcRenderer.invoke('link:stop'),
+  linkSend: (message) => ipcRenderer.invoke('link:send', message),
+  onLinkStatus: (callback) => {
+    const listener = (_event, status) => callback(status);
+    ipcRenderer.on('link:status', listener);
+    return () => ipcRenderer.removeListener('link:status', listener);
+  },
+  onLinkMessage: (callback) => {
+    const listener = (_event, message) => callback(message);
+    ipcRenderer.on('link:message', listener);
+    return () => ipcRenderer.removeListener('link:message', listener);
+  },
   onPendingFiles: (callback) => {
     const listener = () => callback();
     ipcRenderer.on('spx:pending', listener);

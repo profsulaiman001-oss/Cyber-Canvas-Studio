@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { registerHandoffHandlers, stopHandoff } from './electron-handoff.js';
+import { registerLinkHandlers, stopLink } from './electron-link.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -173,9 +174,12 @@ function createWindow() {
   mainWindow = win;
   // A reload or a closed window has no modal left to stop the server with.
   win.webContents.on('did-start-loading', stopHandoff);
+  win.webContents.on('did-start-loading', stopLink);
   win.webContents.on('render-process-gone', stopHandoff);
+  win.webContents.on('render-process-gone', stopLink);
   win.on('closed', () => {
     stopHandoff();
+    stopLink();
     if (mainWindow === win) mainWindow = null;
   });
 
@@ -212,6 +216,7 @@ if (!app.requestSingleInstanceLock()) {
     app.setAppUserModelId('com.spiexel.app');
     registerProjectHandlers();
     registerHandoffHandlers((project) => queueFiles([project]));
+    registerLinkHandlers(ipcMain);
     createWindow();
 
     app.on('activate', () => {
@@ -220,6 +225,7 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.on('before-quit', stopHandoff);
+  app.on('before-quit', stopLink);
 
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit();

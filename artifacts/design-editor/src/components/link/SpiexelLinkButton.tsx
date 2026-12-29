@@ -65,6 +65,12 @@ export default function SpiexelLinkButton() {
                 {LABELS[linkStatus]}
                 <span className="ml-auto text-xs text-muted-foreground">Devices connected: {connectedDeviceCount}</span>
               </div>
+              <div className="flex items-center justify-between rounded-lg border border-cyan-400/20 p-2 text-xs" data-testid="link-remote-status">
+                <span>Remote</span>
+                <span className={connectedDeviceCount ? 'text-[#00e5ff]' : 'text-muted-foreground'}>
+                  {connectedDeviceCount ? 'Ready: open the Remote tab on your phone' : 'No phone connected'}
+                </span>
+              </div>
               {error && <p className="text-xs text-red-400">{error}</p>}
               {session && qr && (
                 <>

@@ -247,17 +247,32 @@ button:disabled{opacity:.4}small{color:#8b949e;display:block;margin-top:6px}[hid
 #sc{border-color:rgba(0,229,255,.3)}#sc button{margin:10px 0 0;background:#00e5ff;border-color:#00e5ff;touch-action:manipulation}
 #pad{display:flex;justify-content:center;margin-top:10px}#cur{max-width:100%;max-height:45vh;min-height:40px;border:1px solid rgba(0,229,255,.3);touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .next{display:flex;gap:10px;align-items:center;margin-top:8px}#nxt{max-width:96px;max-height:72px}.row{display:flex;gap:8px}
-#sc .row.alt button,#sc #black{background:transparent;color:#00e5ff}#sc #black.on{background:#000;box-shadow:0 0 14px rgba(0,229,255,.5)}#toast{text-align:center;color:#00f5ff;min-height:24px}
+#sc .row.alt button,#sc #black{background:transparent;color:#00e5ff}#sc #black.on{background:#000;box-shadow:0 0 14px rgba(0,229,255,.5)}[hidden]{display:none!important}.tabs,.seg,.dock,.grid{display:flex;gap:6px;margin-bottom:8px}.grid{flex-wrap:wrap}.grid button{flex:1 0 28%}
+.tabs button,.seg button,.dock button,.grid button,#chip{background:#11141a;color:#00e5ff;border:1px solid rgba(0,229,255,.3);min-height:44px;margin:0;font-size:13px;touch-action:manipulation}
+.tabs button.on,.seg button.on,.grid button.on{background:#00e5ff;color:#061014}
+#padbox{position:relative;margin-bottom:8px}#track{height:40vh;border:1px solid rgba(0,229,255,.3);border-radius:12px;touch-action:none;background:#11141a linear-gradient(rgba(0,229,255,.07) 1px,transparent 1px) 0 0/28px 28px;background-image:linear-gradient(rgba(0,229,255,.07) 1px,transparent 1px),linear-gradient(90deg,rgba(0,229,255,.07) 1px,transparent 1px)}
+#track.on{border-color:#00e5ff}#chip{position:absolute;right:8px;bottom:8px;width:auto;padding:0 12px}
+#dial{width:min(64vw,250px);height:min(64vw,250px);margin:8px auto 12px;border-radius:50%;border:1px solid #00e5ff;position:relative;touch-action:none;display:flex;align-items:center;justify-content:center;user-select:none;-webkit-user-select:none;background:repeating-conic-gradient(rgba(0,229,255,.25) 0 1deg,transparent 1deg 15deg)}
+#dial:before{content:"";position:absolute;inset:18px;border-radius:50%;background:#11141a;border:1px solid rgba(0,229,255,.3)}#val{position:relative;font-size:28px;color:#00e5ff}
+#knob{position:absolute;inset:0;pointer-events:none}#knob:after{content:"";position:absolute;top:4px;left:calc(50% - 5px);width:10px;height:10px;border-radius:50%;background:#00e5ff}
+.dock{position:sticky;bottom:0;background:#0d1117;padding:8px 0 env(safe-area-inset-bottom)}.dock button{flex:1}
+#toast{text-align:center;color:#00f5ff;min-height:24px}
 </style></head><body><h1>Spiexel Link</h1>
 <div class="card" role="status"><span id="dot"></span><b id="state">Reconnecting</b><small id="hint">Connecting to your PC…</small><small id="wake"></small></div>
 <button id="ping" disabled>Send Test Ping</button><div id="toast" aria-live="polite"></div>
+<div class="tabs"><button id="t-sc" class="on">Showcase</button><button id="t-rm">Remote</button></div>
 <div class="card" id="sc"><b>Showcase Controller</b><small id="info">No presentation running</small>
 <button id="go" data-a="start">Start Presentation</button>
 <div id="live" hidden><div id="pad"><img id="cur" alt="Current slide" draggable="false"></div>
 <div class="next"><small>Next</small><img id="nxt" alt="Next slide"></div>
 <div class="row"><button data-a="prev">Previous</button><button data-a="next">Next</button></div>
 <div class="row alt"><button data-a="zoom-out">Zoom &minus;</button><button data-a="zoom-reset">Fit</button><button data-a="zoom-in">Zoom +</button></div>
-<button id="black" data-a="blackout">Blackout Curtain</button></div></div><div class="card">Remote<small>Ready for Step 3</small></div>
+<button id="black" data-a="blackout">Blackout Curtain</button></div></div><div id="rm" hidden>
+<div class="seg"><button id="m-pad" class="on">Trackpad</button><button id="m-dial">Jog Dial</button></div>
+<div id="padbox"><div id="track" aria-label="Canvas trackpad"></div><button id="chip">Pan Canvas</button></div>
+<div id="dialbox" hidden><div class="seg" id="targets"></div><div id="dial" aria-label="Jog dial"><i id="knob"></i><b id="val">0</b></div></div>
+<div id="ctx"></div>
+<div class="dock"><button data-r="undo">Undo</button><button data-r="redo">Redo</button><button data-r="save">Save</button><button data-r="fit">Fit</button></div></div>
 <script>
 var token=new URLSearchParams(location.search).get('token')||'',ws,delay=500,timer,seen=0,lock,done=false;
 function $(i){return document.getElementById(i)}
@@ -269,9 +284,9 @@ function connect(){
   if(done)return;
   var s=ws=new WebSocket('ws://'+location.host+'/ws?token='+encodeURIComponent(token));
   seen=Date.now();
-  s.onopen=function(){if(s!==ws)return;delay=500;seen=Date.now();show('Live','#3ddc84','Connected to your PC.');cast('hello')};
+  s.onopen=function(){if(s!==ws)return;delay=500;seen=Date.now();show('Live','#3ddc84','Connected to your PC.');cast('hello');rc('hello')};
   s.onmessage=function(e){if(s!==ws)return;seen=Date.now();var m;try{m=JSON.parse(e.data)}catch(x){return}
-    if(m.channel==='showcase')return showcase(m);if(m.channel!=='link')return;if(m.action==='ping')send('pong');
+    if(m.channel==='showcase')return showcase(m);if(m.channel==='remote'){if(m.action==='state')remote(m.payload||{});return}if(m.channel!=='link')return;if(m.action==='ping')send('pong');
     if(m.action==='test-ack'){$('toast').textContent='Ping received by PC';setTimeout(function(){$('toast').textContent=''},2000)}};
   s.onclose=function(e){if(s!==ws)return;ws=null;
     if(e.code===1001)return end('The PC stopped the server. Scan the new QR code.');
@@ -304,5 +319,65 @@ function wake(){
 }
 document.addEventListener('click',wake);
 document.addEventListener('visibilitychange',function(){wake();if(!done&&!document.hidden&&!ws){delay=500;clearTimeout(timer);connect()}});
+var rs={selectionType:'none',params:{}},mode='pan',step=1,target='rotation',ctxKey='',pts={},g=null,out={x:0,y:0,z:1},pend=false,dv=0,da=null,dd=0,dp=false;
+function rc(a,p){if(ws&&ws.readyState===1)ws.send(JSON.stringify({channel:'remote',action:a,payload:p,ts:Date.now()}))}
+function buzz(){if(navigator.vibrate)navigator.vibrate(10)}
+function tab(r){$('rm').hidden=!r;$('sc').hidden=r;$('t-rm').className=r?'on':'';$('t-sc').className=r?'':'on';if(r)rc('hello');wake()}
+$('t-rm').onclick=function(){tab(true)};$('t-sc').onclick=function(){tab(false)};
+function view(d){$('dialbox').hidden=!d;$('padbox').hidden=d;$('m-dial').className=d?'on':'';$('m-pad').className=d?'':'on'}
+$('m-pad').onclick=function(){view(false)};$('m-dial').onclick=function(){view(true)};
+$('chip').onclick=function(){mode=mode==='pan'?'layer':'pan';this.textContent=mode==='pan'?'Pan Canvas':'Move Layer'};
+function btn(label,a,p,on){return '<button data-r="'+a+'"'+(p===undefined?'':' data-p="'+p+'"')+(on?' class="on"':'')+'>'+label+'</button>'}
+function row(h){return '<div class="grid">'+h+'</div>'}
+function controls(){var t=rs.selectionType,h='';
+  if(rs.activeTab==='animate')h=row(btn(rs.isPlaying?'Pause':'Play','togglePlay')+btn('+ Keyframe','addKeyframe')+btn(rs.muted?'Unmute':'Mute','toggleMute'));
+  else if(t==='text')h=row(btn('Size &minus;','fontSize',-2)+btn('Size +','fontSize',2)+btn('Bold','bold',undefined,rs.bold))+row(btn('L','align','left',rs.align==='left')+btn('C','align','center',rs.align==='center')+btn('R','align','right',rs.align==='right'));
+  else if(t!=='none')h=row(btn('1px','step',1,step===1)+btn('5px','step',5,step===5)+btn('10px','step',10,step===10))+row('<span style="flex:1 0 28%"></span>'+btn('&uarr;','dpad','0,-1')+'<span style="flex:1 0 28%"></span>'+btn('&larr;','dpad','-1,0')+btn('&darr;','dpad','0,1')+btn('&rarr;','dpad','1,0'))+row(btn('Duplicate','duplicate')+btn(rs.locked?'Unlock':'Lock','toggleLock')+btn('Delete','delete')+btn('Layer Up','bringForward')+btn('Layer Down','sendBackward'));
+  else h=row(['select','text','shape','brush','eraser','gradient','retouch'].map(function(n){return btn(n.charAt(0).toUpperCase()+n.slice(1),'setTool',n,rs.activeTool===n)}).join(''))+row(btn('Prev Artboard','prevArtboard')+btn('Next Artboard','nextArtboard'));
+  if(h!==ctxKey){ctxKey=h;$('ctx').innerHTML=h}}
+$('rm').addEventListener('click',function(e){var a=e.target.getAttribute('data-r'),p=e.target.getAttribute('data-p');if(!a)return;buzz();
+  if(a==='step'){step=+p;controls()}
+  else if(a==='dpad'){var d=p.split(',');rc('nudge',{dx:d[0]*step,dy:d[1]*step})}
+  else if(a==='fontSize')rc(a,{delta:+p});
+  else if(a==='fit')rc('fitToScreen');
+  else if(a==='save')rc('saveProject');
+  else rc(a,a==='setTool'?{tool:p}:a==='align'?{value:p}:undefined)});
+var T={rotation:['Rotate',1,'°'],opacity:['Opacity',.5,'%'],'3dDepth':['3D Depth',.1,''],blur:['Blur',.3,'%'],timeline:['Timeline',0,'s']};
+function shown(){$('val').textContent=(target==='timeline'?dv.toFixed(2):Math.round(dv))+T[target][2]}
+function sync(){if(da!==null)return;dv=target==='timeline'?rs.timelineTime||0:(rs.params||{})[target]||0;shown()}
+function pills(){$('targets').innerHTML=Object.keys(T).map(function(k){return '<button data-t="'+k+'"'+(k===target?' class="on"':'')+'>'+T[k][0]+'</button>'}).join('')}
+$('targets').onclick=function(e){var k=e.target.getAttribute('data-t');if(k){target=k;pills();sync()}};
+function angle(e){var r=$('dial').getBoundingClientRect();return Math.atan2(e.clientY-r.top-r.height/2,e.clientX-r.left-r.width/2)*180/Math.PI}
+var turn=0;
+function dflush(){dp=false;if(dd){rc('adjustParam',{target:target,delta:dd});dd=0}}
+$('dial').onpointerdown=function(e){this.setPointerCapture(e.pointerId);da=angle(e)};
+$('dial').onpointermove=function(e){if(da===null)return;var a=angle(e),d=((a-da+540)%360)-180;da=a;turn+=d;$('knob').style.transform='rotate('+turn+'deg)';
+  var dur=rs.timelineDuration||5,v=d*(target==='timeline'?dur/360:T[target][1]),old=dv,n=dv+v;
+  if(target!=='rotation')n=Math.max(0,Math.min(target==='timeline'?dur:target==='3dDepth'?40:100,n));
+  dd+=n-old;dv=n;
+  var k=target==='rotation'?90:target==='timeline'?1:target==='3dDepth'?5:50;if(Math.floor(old/k)!==Math.floor(n/k))buzz();
+  shown();if(!dp){dp=true;requestAnimationFrame(dflush)}};
+$('dial').onpointerup=$('dial').onpointercancel=function(){dflush();da=null};
+function remote(p){rs=p;controls();sync()}
+function list(){return Object.keys(pts).map(function(k){return pts[k]})}
+function span(l){return {d:Math.hypot(l[0].x-l[1].x,l[0].y-l[1].y),x:(l[0].x+l[1].x)/2,y:(l[0].y+l[1].y)/2}}
+function send_move(){pend=false;var r=$('track').getBoundingClientRect();
+  if(out.z!==1)rc('zoom',{scaleFactor:out.z,centerX:out.cx,centerY:out.cy});
+  if(out.x||out.y){if(mode==='pan')rc('pan',{dx:out.x*2,dy:out.y*2});else{var z=rs.zoom||1;rc('nudge',{dx:out.x/z,dy:out.y/z})}}
+  out={x:0,y:0,z:1}}
+var tr=$('track');
+tr.onpointerdown=function(e){e.preventDefault();this.setPointerCapture(e.pointerId);if(!g)g={n:0,t:Date.now(),moved:false,pinch:0};
+  pts[e.pointerId]={x:e.clientX,y:e.clientY,sx:e.clientX,sy:e.clientY};var l=list();g.n=Math.max(g.n,l.length);if(l.length===2)g.pinch=span(l).d;tr.className='on'};
+tr.onpointermove=function(e){var p=pts[e.pointerId];if(!p)return;var dx=e.clientX-p.x,dy=e.clientY-p.y;p.x=e.clientX;p.y=e.clientY;
+  var l=list();if(Math.hypot(p.x-p.sx,p.y-p.sy)>10)g.moved=true;
+  if(l.length===2){var s=span(l),r=tr.getBoundingClientRect();if(!g.zooming&&Math.abs(s.d-g.pinch)>12){g.zooming=g.moved=true;g.pinch=s.d}
+    if(g.zooming&&g.pinch>0){out.z*=s.d/g.pinch;out.cx=(s.x-r.left)/r.width;out.cy=(s.y-r.top)/r.height;g.pinch=s.d}}
+  else if(l.length===1&&g.n===1&&g.moved){out.x+=dx;out.y+=dy}
+  if(!pend){pend=true;requestAnimationFrame(send_move)}};
+function lift(e){if(!pts[e.pointerId])return;delete pts[e.pointerId];if(list().length)return;
+  if(e.type==='pointerup'&&!g.moved&&Date.now()-g.t<350&&(g.n===2||g.n===3)){rc(g.n===2?'undo':'redo');buzz()}
+  g=null;tr.className=''}
+tr.onpointerup=tr.onpointercancel=lift;
+pills();controls();
 wake();connect();
 </script></body></html>`;

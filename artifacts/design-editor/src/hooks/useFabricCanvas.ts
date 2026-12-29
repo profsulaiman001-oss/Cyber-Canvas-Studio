@@ -5302,6 +5302,12 @@ export function useFabricCanvas(
 
   const resetZoom = useCallback(() => { fitToContainer(); }, [fitToContainer]);
 
+  /** Relative zoom; `anchor` is in workspace pixels (Spiexel Remote pinch). */
+  const zoomBy = useCallback((factor: number, anchor?: { x: number; y: number }) => {
+    const c = canvasRef.current; if (!c) return;
+    applyZoomRef.current(c.getZoom() * factor, anchor);
+  }, []);
+
   /** Re-centers the artboard in the scrollable workspace (reset pan) without changing the zoom level. */
   const centerCanvas = useCallback(() => {
     const c = canvasRef.current;
@@ -6668,7 +6674,7 @@ export function useFabricCanvas(
     // Canvas ops
     setCanvasSize, setCanvasBackground, setCanvasBackgroundImage, getPaintedBackground, setGridOptions,
     // Pan + Zoom
-    setPanMode, setZoomLevel, zoomIn, zoomOut, resetZoom, centerCanvas, zoomToSelection,
+    setPanMode, setZoomLevel, zoomIn, zoomOut, zoomBy, resetZoom, centerCanvas, zoomToSelection,
     // Selection mode (single / multi)
     setSelectionMode,
     // Mask (clipPath)

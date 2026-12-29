@@ -682,6 +682,8 @@ const EXTRA_PROPS = [
   // Mockup frames: frame state on the group, role on every child part/image.
   '_mockup',
   '_mockupRole',
+  // Offline QR / barcode layers: the editable payload and styling.
+  '_spxCode',
   // Canvas Background image (serialized on Fabric's `backgroundImage`).
   '_bgImageId',
   '_bgFit',

@@ -74,6 +74,7 @@ import { canReceiveFromPc, closeHandoffSheet, openReceiveFromPc, openSendToPc } 
 import { usePageManager } from '@/hooks/usePageManager';
 import { PageManagerContext } from '@/components/pages/PageManagerContext';
 import PageStrip from '@/components/pages/PageStrip';
+import RemoteBridge from '@/components/link/RemoteBridge';
 import TimelinePanel from '@/components/animation/TimelinePanel';
 import EffectsPanel from '@/components/editor/EffectsPanel';
 import AnimationPanel from '@/components/editor/AnimationPanel';
@@ -1854,6 +1855,19 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
   return (
     <PageManagerContext.Provider value={pageManager.api}>
     <AnimationContext.Provider value={animationApi}>
+    <RemoteBridge
+      controller={controller}
+      workspaceRef={containerRef}
+      onSave={saveCurrentProject}
+      onTool={(tool) => {
+        if (penActive) handlePenCancel();
+        if (tool === 'gradient') { if (state.activePanel !== 'fill') selectFillTool('gradient'); return; }
+        setActiveTool(tool === 'brush' ? 'brush' : 'select');
+        const panel = tool === 'text' ? 'text' : tool === 'shape' ? 'add' : tool === 'eraser' || tool === 'retouch' ? tool : null;
+        if (!panel) dispatch({ type: 'CLOSE_PANEL' });
+        else if (state.activePanel !== panel) dispatch({ type: 'TOGGLE_PANEL', payload: panel });
+      }}
+    />
     <div
       className="flex flex-col w-full overflow-hidden select-none"
       style={{

@@ -65,6 +65,7 @@ export const DOCK_TABS: DockTab[] = [
 /** Titles for panels that open in the dock but have no rail tab of their own. */
 const EXTRA_TITLES: Partial<Record<DockTabId, string>> = {
   add: 'Add Element',
+  qrCode: 'QR Code',
   filterGallery: 'Filter Gallery',
   duotone: 'Duotone & Gradient Map',
   zoom: 'Zoom',

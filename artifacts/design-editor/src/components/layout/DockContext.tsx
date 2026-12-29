@@ -34,6 +34,7 @@ export const DOCKABLE_PANELS = [
   'alignment',
   'canvasBg',
   'add',
+  'qrCode',
   'grid',
 ] as const;
 

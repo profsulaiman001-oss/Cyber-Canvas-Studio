@@ -90,6 +90,7 @@ const WINDOW_GROUPS: { label: string; entries: WindowEntry[] }[] = [
     entries: [
       { id: 'layers' },
       { id: 'add', label: 'Add Element' },
+      { id: 'qrCode', label: 'QR Code' },
       { id: 'properties' },
       { id: 'colorStudio' },
       { id: 'canvasBg' },

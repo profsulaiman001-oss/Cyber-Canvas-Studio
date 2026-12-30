@@ -27,14 +27,8 @@ body{padding:0!important;background:transparent!important;max-width:none;color:#
 .card{background:#0e1218;border:1px solid rgba(0,245,255,.12);border-radius:20px;padding:18px}
 #info{font-size:14px;color:#00f5ff;font-variant-numeric:tabular-nums;padding-bottom:12px;border-bottom:1px solid rgba(255,255,255,.07)}
 button{border-radius:16px}#sc #go,#sc .row:not(.alt) button{box-shadow:0 8px 22px -10px rgba(0,245,255,.65)}
-#sc .row.alt button,#sc #black,.dock button,.grid button,#chip{background:#141a23;border:1px solid rgba(0,245,255,.16);box-shadow:none}
-#cur,#nxt{border-radius:12px;background:#0B0E13}.next{padding-top:12px;border-top:1px solid rgba(255,255,255,.07)}
-.seg{gap:0;border-bottom:1px solid rgba(255,255,255,.07)}
-.seg button,.seg button.on{display:flex;flex:1;flex-direction:column;align-items:center;justify-content:center;gap:4px;background:none;border:0;border-bottom:2px solid transparent;border-radius:0;color:#8B98AB;font-size:11px;padding:6px 2px}
-.seg button.on{color:#00f5ff;border-bottom-color:#00f5ff;text-shadow:0 0 8px rgba(0,245,255,.55)}
-.seg button:after{content:"";width:4px;height:4px;border-radius:50%}.seg button.on:after{background:#00f5ff;box-shadow:0 0 6px #00f5ff}
-#track{border-radius:20px;background-color:#0B0E13;border-color:rgba(0,245,255,.16)}#dial:before{background:#0B0E13}
-.dock{background:#090c11;border-top:1px solid rgba(255,255,255,.07)}</style>`;
+#sc .row.alt button,#sc #black{background:#141a23;border:1px solid rgba(0,245,255,.16);box-shadow:none}
+#cur,#nxt{border-radius:12px;background:#0B0E13}.next{padding-top:12px;border-top:1px solid rgba(255,255,255,.07)}</style>`;
 const SHIM = `<script>window.WebSocket=parent.__spxSocket;window.fetch=function(){return Promise.resolve({status:200})}</script>`;
 const PAGE = server
   .slice(server.indexOf('const PAGE = `') + 14, server.lastIndexOf('`;'))
@@ -169,7 +163,7 @@ export default function LinkController({ mode, visible, onStatus }: Props) {
             </span>
             <button type="button" className="min-h-10 rounded-xl px-2 text-xs font-semibold" style={{ color: cyan }} onClick={() => { live.current?.close(); unpair(); }}>Disconnect</button>
           </div>
-          <iframe key={`${pair.ip}:${pair.port}:${pair.token}`} ref={frame} title="Spiexel Link controller" srcDoc={PAGE} onLoad={loaded} allow="screen-wake-lock" className="h-[70vh] w-full border-0" />
+          <iframe key={`${pair.ip}:${pair.port}:${pair.token}`} ref={frame} title="Spiexel Link controller" srcDoc={PAGE} onLoad={loaded} allow="screen-wake-lock" className="block h-[70vh] w-full border-0" style={{ colorScheme: 'dark' }} />
         </>
       ) : (
         <>

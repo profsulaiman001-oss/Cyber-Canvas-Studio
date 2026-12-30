@@ -39,6 +39,9 @@ function bridge(): LinkBridge | null {
   return desktop?.linkStart ? (desktop as LinkBridge) : null;
 }
 
+/** When the phone last drove the editor; native pickers cannot be finished from the phone. */
+export const remoteInput = { at: 0 };
+
 export const isLinkSupported = () => bridge() !== null;
 
 const OFF: LinkState = { linkStatus: 'off', connectedDeviceCount: 0, session: null, error: '' };

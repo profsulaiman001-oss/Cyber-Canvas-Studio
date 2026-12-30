@@ -3,15 +3,18 @@ import { useEffect, useRef } from 'react';
 interface Props {
   onResult: (text: string) => void;
   onError: (message: string) => void;
+  /** Replaces the handoff filter: return true to stop scanning. */
+  accept?: (text: string) => boolean;
 }
 
 /** Live camera QR reader. jsQR runs on the device; no network or Play Services. */
-export default function QrScanner({ onResult, onError }: Props) {
+export default function QrScanner({ onResult, onError, accept }: Props) {
   const videoRef = useRef<HTMLVideoElement>(null);
-  const callbacks = useRef({ onResult, onError });
-  callbacks.current = { onResult, onError };
+  const callbacks = useRef({ onResult, onError, accept });
+  callbacks.current = { onResult, onError, accept };
 
   useEffect(() => {
+    let last = '';
     let stopped = false;
     let stream: MediaStream | null = null;
     let timer = 0;
@@ -38,7 +41,11 @@ export default function QrScanner({ onResult, onError }: Props) {
             ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
             const { data, width, height } = ctx.getImageData(0, 0, canvas.width, canvas.height);
             const code = jsQR(data, width, height, { inversionAttempts: 'dontInvert' });
-            if (code?.data.startsWith('spiexel-handoff://')) { callbacks.current.onResult(code.data); return; }
+            const custom = callbacks.current.accept;
+            if (custom) {
+              // Judge each new code once, so a wrong one raises a single toast.
+              if (code?.data && code.data !== last) { last = code.data; if (custom(code.data)) return; }
+            } else if (code?.data.startsWith('spiexel-handoff://')) { callbacks.current.onResult(code.data); return; }
           }
           timer = window.setTimeout(scan, 160);
         };

@@ -1861,11 +1861,23 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
       onSave={saveCurrentProject}
       onTool={(tool) => {
         if (penActive) handlePenCancel();
+        if (tool === 'crop') { handleCropImage(); return; }
+        if (tool === 'eyedropper') { handleKeyboardEyedropper(); return; }
+        if (tool === 'pan' || tool === 'zoom') { dispatch({ type: 'CLOSE_PANEL' }); setActiveTool(tool); return; }
         if (tool === 'gradient') { if (state.activePanel !== 'fill') selectFillTool('gradient'); return; }
         setActiveTool(tool === 'brush' ? 'brush' : 'select');
         const panel = tool === 'text' ? 'text' : tool === 'shape' ? 'add' : tool === 'eraser' || tool === 'retouch' ? tool : null;
         if (!panel) dispatch({ type: 'CLOSE_PANEL' });
         else if (state.activePanel !== panel) dispatch({ type: 'TOGGLE_PANEL', payload: panel });
+      }}
+      onPanel={(panel) => {
+        if (penActive) handlePenCancel();
+        // Brush Studio is the brush tool's own panel.
+        if (panel === 'brushStudio') { setActiveTool('brush'); if (isDesktop) setDockOpen(true); return; }
+        if (brushActive) handleBrushDone();
+        if (state.activePanel === panel) { if (isDesktop) setDockOpen(true); return; }
+        if (isDesktop) openDockPanel(panel);
+        else dispatch({ type: 'TOGGLE_PANEL', payload: panel });
       }}
     />
     <div

@@ -3,6 +3,7 @@ import qrcode from 'qrcode-generator';
 import { Smartphone } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { pairingUri } from '@/lib/linkPairing';
 import { isLinkSupported, useSpiexelLink } from '@/lib/spiexelLink';
 
 const COLORS = { off: '#8b949e', starting: '#f5b942', waiting: '#f5b942', connected: '#3ddc84', disconnected: '#ff5d6c', error: '#ff5d6c' };
@@ -18,7 +19,7 @@ export default function SpiexelLinkButton() {
   const qr = useMemo(() => {
     if (!url) return null;
     const code = qrcode(0, 'M');
-    code.addData(url);
+    code.addData(pairingUri(session!.address, session!.port, session!.token));
     code.make();
     const count = code.getModuleCount();
     let d = '';
@@ -68,7 +69,7 @@ export default function SpiexelLinkButton() {
               <div className="flex items-center justify-between rounded-lg border border-cyan-400/20 p-2 text-xs" data-testid="link-remote-status">
                 <span>Remote</span>
                 <span className={connectedDeviceCount ? 'text-[#00e5ff]' : 'text-muted-foreground'}>
-                  {connectedDeviceCount ? 'Ready: open the Remote tab on your phone' : 'No phone connected'}
+                  {connectedDeviceCount ? 'Ready: open Link on your phone' : 'No phone connected'}
                 </span>
               </div>
               {error && <p className="text-xs text-red-400">{error}</p>}

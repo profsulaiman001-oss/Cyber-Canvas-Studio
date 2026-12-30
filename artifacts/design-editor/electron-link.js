@@ -207,10 +207,37 @@ async function start(sender, wanted) {
   if (!addresses.length) throw new Error('No local network found. Join Wi-Fi or a phone hotspot, then try again.');
   const address = addresses.includes(wanted) ? wanted : addresses[0];
   const emit = (channel, data) => { if (!sender.isDestroyed() && mine === generation) sender.send(channel, data); };
+  // The Remote cursor is real Chromium input, so hover, clicks and user-gesture APIs behave as with a mouse.
+  const { BrowserWindow } = await import('electron');
+  let cursor = null;
+  const pointer = (action, p = {}) => {
+    const win = BrowserWindow.fromWebContents(sender);
+    if (!win || win.isDestroyed()) return;
+    const [width, height] = win.getContentSize();
+    const step = (v) => Math.max(-600, Math.min(600, Number(v) || 0));
+    cursor ??= { x: width / 2, y: height / 2 };
+    cursor.x = Math.max(0, Math.min(width - 1, cursor.x + step(p.dx)));
+    cursor.y = Math.max(0, Math.min(height - 1, cursor.y + step(p.dy)));
+    const at = { x: Math.round(cursor.x), y: Math.round(cursor.y) };
+    const zoom = sender.getZoomFactor();
+    emit('link:message', { channel: 'remote', action: 'cursorAt', payload: { x: at.x / zoom, y: at.y / zoom }, ts: Date.now() });
+    if (win.isMinimized()) win.restore();
+    if (!win.isFocused()) win.focus();
+    sender.focus();
+    sender.sendInputEvent({ type: 'mouseMove', ...at });
+    if (action !== 'click') return;
+    const clickCount = Math.max(1, Math.min(3, Number(p.count) || 1));
+    sender.sendInputEvent({ type: 'mouseDown', button: 'left', clickCount, ...at });
+    sender.sendInputEvent({ type: 'mouseUp', button: 'left', clickCount, ...at });
+  };
   const server = await createLinkServer({
     host: address,
     onDevices: (count) => emit('link:status', { count }),
-    onMessage: (message) => emit('link:message', message),
+    onMessage: (message) => {
+      if (message.channel === 'remote' && (message.action === 'cursor' || message.action === 'click')) {
+        if (!sender.isDestroyed() && mine === generation) pointer(message.action, message.payload ?? {});
+      } else emit('link:message', message);
+    },
   });
   if (mine !== generation) { // stopped or restarted while binding
     server.close();
@@ -280,11 +307,11 @@ html{color-scheme:dark}#rm{--l:rgba(0,245,255,.14);--c:#00f5ff;font-size:13px}
 <div class="row alt"><button data-a="zoom-out">Zoom &minus;</button><button data-a="zoom-reset">Fit</button><button data-a="zoom-in">Zoom +</button></div>
 <button id="black" data-a="blackout">Blackout Curtain</button></div></div><div id="rm" hidden><div class="deck">
 <div class="seg"><button id="m-pad" class="on">Trackpad</button><button id="m-dial">Jog Dial</button></div>
-<div id="padbox"><div id="track" aria-label="Canvas trackpad"></div><div class="bar"><button id="m-pan" class="on">Pan</button><button id="m-move">Move</button><button data-r="deselect">Deselect<br>Esc</button><button data-r="prevLayer">Prev<br>Layer</button><button data-r="nextLayer">Next<br>Layer</button></div></div>
+<div id="padbox"><div id="track" aria-label="Canvas trackpad"></div><div class="bar"><button id="m-cur" class="on">Cursor</button><button id="m-move">Move</button><button data-r="deselect">Esc</button><button data-r="prevLayer">Prev<br>Layer</button><button data-r="nextLayer">Next<br>Layer</button></div></div>
 <div id="dialbox" hidden><div class="grid4" id="targets"></div><svg id="dial" viewBox="0 0 200 200" aria-label="Jog dial"><circle cx="100" cy="100" r="94" fill="#05070a" stroke="rgba(0,245,255,.3)"/><g stroke="rgba(0,245,255,.55)"><path d="M100 14v10" transform="rotate(0 100 100)"/><path d="M100 14v5" transform="rotate(10 100 100)"/><path d="M100 14v5" transform="rotate(20 100 100)"/><path d="M100 14v5" transform="rotate(30 100 100)"/><path d="M100 14v5" transform="rotate(40 100 100)"/><path d="M100 14v5" transform="rotate(50 100 100)"/><path d="M100 14v10" transform="rotate(60 100 100)"/><path d="M100 14v5" transform="rotate(70 100 100)"/><path d="M100 14v5" transform="rotate(80 100 100)"/><path d="M100 14v5" transform="rotate(90 100 100)"/><path d="M100 14v5" transform="rotate(100 100 100)"/><path d="M100 14v5" transform="rotate(110 100 100)"/><path d="M100 14v10" transform="rotate(120 100 100)"/><path d="M100 14v5" transform="rotate(130 100 100)"/><path d="M100 14v5" transform="rotate(140 100 100)"/><path d="M100 14v5" transform="rotate(150 100 100)"/><path d="M100 14v5" transform="rotate(160 100 100)"/><path d="M100 14v5" transform="rotate(170 100 100)"/><path d="M100 14v10" transform="rotate(180 100 100)"/><path d="M100 14v5" transform="rotate(190 100 100)"/><path d="M100 14v5" transform="rotate(200 100 100)"/><path d="M100 14v5" transform="rotate(210 100 100)"/><path d="M100 14v5" transform="rotate(220 100 100)"/><path d="M100 14v5" transform="rotate(230 100 100)"/><path d="M100 14v10" transform="rotate(240 100 100)"/><path d="M100 14v5" transform="rotate(250 100 100)"/><path d="M100 14v5" transform="rotate(260 100 100)"/><path d="M100 14v5" transform="rotate(270 100 100)"/><path d="M100 14v5" transform="rotate(280 100 100)"/><path d="M100 14v5" transform="rotate(290 100 100)"/><path d="M100 14v10" transform="rotate(300 100 100)"/><path d="M100 14v5" transform="rotate(310 100 100)"/><path d="M100 14v5" transform="rotate(320 100 100)"/><path d="M100 14v5" transform="rotate(330 100 100)"/><path d="M100 14v5" transform="rotate(340 100 100)"/><path d="M100 14v5" transform="rotate(350 100 100)"/></g><g id="knob" stroke="#00f5ff" stroke-width="2" fill="#00f5ff"><path d="M100 100V34"/><circle cx="100" cy="30" r="6"/></g><circle cx="100" cy="100" r="44" fill="#0f141c" stroke="rgba(0,245,255,.2)"/><text id="val" x="100" y="109" text-anchor="middle">0</text></svg></div></div>
 <div id="ctx"></div>
 <div class="deck"><div class="seg" id="cats"><button data-c="tools" class="on">Tools</button><button data-c="panels">Panels</button><button data-c="work">Workspace</button></div>
-<div class="grid4" id="tools"><button data-r="setTool" data-p="select">Select</button><button data-r="setTool" data-p="pan">Pan</button><button data-r="setTool" data-p="zoom">Zoom</button><button data-r="setTool" data-p="text">Text</button><button data-r="setTool" data-p="shape">Shape</button><button data-r="setTool" data-p="brush">Brush</button><button data-r="setTool" data-p="eraser">Eraser</button><button data-r="setTool" data-p="gradient">Gradient</button><button data-r="setTool" data-p="retouch">Retouch</button><button data-r="setTool" data-p="crop">Crop</button><button data-r="setTool" data-p="eyedropper">Eyedropper</button></div><div class="grid4" id="panels" hidden><button data-r="openPanel" data-p="layers">Layers</button><button data-r="openPanel" data-p="threeD">3D Extrusion</button><button data-r="openPanel" data-p="shadows">Shadows</button><button data-r="openPanel" data-p="effects">Effects</button><button data-r="openPanel" data-p="brushStudio">Brush Studio</button><button data-r="openPanel" data-p="animate">Animate</button></div><div class="grid4" id="work" hidden><button data-r="prevArtboard">Prev Artboard</button><button data-r="nextArtboard">Next Artboard</button><button data-r="toggleTimeline">Timeline</button><button data-r="undo">Undo</button><button data-r="redo">Redo</button><button data-r="save">Save</button><button data-r="fit">Fit</button></div></div></div>
+<div class="grid4" id="tools"><button data-r="setTool" data-p="select">Select</button><button data-r="setTool" data-p="pan">Pan</button><button data-r="setTool" data-p="zoom">Zoom</button><button data-r="setTool" data-p="text">Text</button><button data-r="setTool" data-p="shape">Shape</button><button data-r="setTool" data-p="brush">Brush</button><button data-r="setTool" data-p="eraser">Eraser</button><button data-r="setTool" data-p="gradient">Gradient</button><button data-r="setTool" data-p="retouch">Retouch</button><button data-r="setTool" data-p="crop">Crop</button><button data-r="setTool" data-p="eyedropper">Eyedropper</button></div><div class="grid4" id="panels" hidden><button data-r="openPanel" data-p="layers">Layers</button><button data-r="openPanel" data-p="threeD">3D Extrusion</button><button data-r="openPanel" data-p="shadows">Shadows</button><button data-r="openPanel" data-p="effects">Effects</button><button data-r="openPanel" data-p="brushStudio">Brush Studio</button><button data-r="openPanel" data-p="animate">Animate</button></div><div class="grid4" id="work" hidden><button data-r="prevArtboard">Prev Page</button><button data-r="nextArtboard">Next Page</button><button data-r="toggleTimeline">Timeline</button><button data-r="undo">Undo</button><button data-r="redo">Redo</button><button data-r="save">Save</button><button data-r="fit">Fit</button><button id="m-pan" data-r="trackPan">Pan</button></div></div></div>
 <script>
 var token=new URLSearchParams(location.search).get('token')||'',ws,delay=500,timer,seen=0,lock,done=false;
 function $(i){return document.getElementById(i)}
@@ -298,7 +325,7 @@ function connect(){
   seen=Date.now();
   s.onopen=function(){if(s!==ws)return;delay=500;seen=Date.now();show('Live','#3ddc84','Connected to your PC.');cast('hello');rc('hello')};
   s.onmessage=function(e){if(s!==ws)return;seen=Date.now();var m;try{m=JSON.parse(e.data)}catch(x){return}
-    if(m.channel==='showcase')return showcase(m);if(m.channel==='remote'){if(m.action==='state')remote(m.payload||{});return}if(m.channel!=='link')return;if(m.action==='ping')send('pong');
+    if(m.channel==='showcase')return showcase(m);if(m.channel==='remote'){if(m.action==='state')remote(m.payload||{});else if(m.action==='ack')ack(m.payload||{});return}if(m.channel!=='link')return;if(m.action==='ping')send('pong');
     if(m.action==='test-ack'){$('toast').textContent='Ping received by PC';setTimeout(function(){$('toast').textContent=''},2000)}};
   s.onclose=function(e){if(s!==ws)return;ws=null;
     if(e.code===1001)return end('The PC stopped the server. Scan the new QR code.');
@@ -331,10 +358,10 @@ function wake(){
 }
 document.addEventListener('click',wake);
 document.addEventListener('visibilitychange',function(){wake();if(!done&&!document.hidden&&!ws){delay=500;clearTimeout(timer);connect()}});
-var rs={selectionType:'none',params:{}},mode='pan',step=1,target='rotation',ctxKey='',pts={},g=null,out={x:0,y:0},pend=false,dv=0,da=null,dd=0,dp=false;
+var rs={selectionType:'none',params:{}},mode='cursor',step=1,target='rotation',ctxKey='',pts={},g=null,out={x:0,y:0},pend=false,dv=0,da=null,dd=0,dp=false;
 function rc(a,p){if(ws&&ws.readyState===1)ws.send(JSON.stringify({channel:'remote',action:a,payload:p,ts:Date.now()}))}
 function buzz(){if(navigator.vibrate)navigator.vibrate(10)}
-function tab(r){$('rm').hidden=!r;$('sc').hidden=r;$('t-rm').className=r?'on':'';$('t-sc').className=r?'':'on';if(r)rc('hello');wake()}
+function tab(r){if(r)setMode('cursor');$('rm').hidden=!r;$('sc').hidden=r;$('t-rm').className=r?'on':'';$('t-sc').className=r?'':'on';if(r)rc('hello');wake()}
 $('t-rm').onclick=function(){tab(true)};$('t-sc').onclick=function(){tab(false)};
 function view(d){$('dialbox').hidden=!d;$('padbox').hidden=d;$('m-dial').className=d?'on':'';$('m-pad').className=d?'':'on'}
 $('m-pad').onclick=function(){view(false)};$('m-dial').onclick=function(){view(true)};
@@ -347,11 +374,13 @@ function controls(){marks();var t=rs.selectionType,h='';
   else if(t!=='none')h=row(btn('1px','step',1,step===1)+btn('5px','step',5,step===5)+btn('10px','step',10,step===10))+row('<span style="flex:1 0 28%"></span>'+btn('&uarr;','dpad','0,-1')+'<span style="flex:1 0 28%"></span>'+btn('&larr;','dpad','-1,0')+btn('&darr;','dpad','0,1')+btn('&rarr;','dpad','1,0'))+row(btn('Duplicate','duplicate')+btn(rs.locked?'Unlock':'Lock','toggleLock')+btn('Delete','delete')+btn('Layer Up','bringForward')+btn('Layer Down','sendBackward'));
 
   if(h!==ctxKey){ctxKey=h;$('ctx').innerHTML=h}}
-function setMode(m){if(mode==='layer'&&m==='pan'){if(out.x||out.y)send_move();rc('release')}mode=m;out={x:0,y:0};$('m-pan').className=m==='pan'?'on':'';$('m-move').className=m==='layer'?'on':''}
-$('m-pan').onclick=function(){setMode('pan')};$('m-move').onclick=function(){setMode('layer')};
+function setMode(m){if(mode==='layer'&&m!=='layer'){if(out.x||out.y)send_move();rc('release')}mode=m;out={x:0,y:0};$('m-cur').className=m==='cursor'?'on':'';$('m-move').className=m==='layer'?'on':'';$('m-pan').className=m==='pan'?'on':''}
+$('m-cur').onclick=function(){setMode('cursor')};$('m-move').onclick=function(){setMode('layer')};
+var ackT;function ack(p){var e=$('ack');if(!e){e=document.createElement('div');e.id='ack';e.setAttribute('aria-live','polite');e.style.cssText='position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom,0px));padding:8px 14px;border-radius:99px;background:#0f141c;border:1px solid;font-size:13px;white-space:nowrap;pointer-events:none;z-index:99';document.body.appendChild(e)}e.textContent=p.message||'';e.style.color=p.ok?'#00f5ff':'#f5b942';e.hidden=false;clearTimeout(ackT);ackT=setTimeout(function(){e.hidden=true},1800)}
 $('cats').onclick=function(e){var k=e.target.getAttribute('data-c');if(!k)return;['tools','panels','work'].forEach(function(n){$(n).hidden=n!==k});[].forEach.call(this.children,function(b){b.className=b.getAttribute('data-c')===k?'on':''})};
 $('rm').addEventListener('click',function(e){var t=e.target.closest('[data-r]');if(!t)return;var a=t.getAttribute('data-r'),p=t.getAttribute('data-p');if(!a)return;buzz();
-  if(a==='step'){step=+p;controls()}
+  if(a==='trackPan'){setMode('pan');view(false)}
+  else if(a==='step'){step=+p;controls()}
   else if(a==='dpad'){var d=p.split(',');rc('nudge',{dx:d[0]*step,dy:d[1]*step})}
   else if(a==='fontSize')rc(a,{delta:+p});
   else if(a==='fit')rc('fitToScreen');
@@ -375,8 +404,8 @@ $('dial').onpointermove=function(e){if(da===null)return;var a=angle(e),d=((a-da+
 $('dial').onpointerup=$('dial').onpointercancel=function(){dflush();da=null};
 function remote(p){rs=p;controls();sync()}
 function span(a,b){return {d:Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY),x:(a.clientX+b.clientX)/2,y:(a.clientY+b.clientY)/2}}
-function send_move(){pend=false;if(out.x||out.y){if(mode==='pan')rc('pan',{dx:out.x*2,dy:out.y*2});else{var z=rs.zoom||1;rc('nudge',{dx:out.x/z,dy:out.y/z})}}out={x:0,y:0}}
-var tr=$('track'),prev=0;
+function send_move(){pend=false;if(out.x||out.y){if(mode==='cursor'){var k=1.4+Math.min(2,Math.hypot(out.x,out.y)/14);rc('cursor',{dx:out.x*k,dy:out.y*k})}else if(mode==='pan')rc('pan',{dx:out.x*2,dy:out.y*2});else{var z=rs.zoom||1;rc('nudge',{dx:out.x/z,dy:out.y/z})}}out={x:0,y:0}}
+var tr=$('track'),prev=0,tapAt=0,taps=0;
 tr.addEventListener('touchstart',function(e){e.preventDefault();var l=e.targetTouches;if(!g)g={n:0,t:Date.now(),moved:false,at:{}};g.n=Math.max(g.n,l.length);
   [].forEach.call(e.changedTouches,function(t){g.at[t.identifier]={x:t.clientX,y:t.clientY,sx:t.clientX,sy:t.clientY}});prev=0;if(l.length>1)out={x:0,y:0};tr.className='on'},{passive:false});
 tr.addEventListener('touchmove',function(e){e.preventDefault();if(!g)return;var l=e.targetTouches,dx=0,dy=0;
@@ -387,7 +416,7 @@ tr.addEventListener('touchmove',function(e){e.preventDefault();if(!g)return;var 
   else if(l.length===1&&g.n===1&&g.moved){out.x+=dx;out.y+=dy;if(!pend){pend=true;requestAnimationFrame(send_move)}}},{passive:false});
 function lift(e){prev=0;if(!g)return;if(e.type==='touchcancel'){out={x:0,y:0}}if(e.targetTouches.length)return;
   if(e.type==='touchend'&&!g.moved&&Date.now()-g.t<300){var t=e.changedTouches[0],r=tr.getBoundingClientRect();
-    if(g.n===1)rc('tap',{x:(t.clientX-r.left)/r.width,y:(t.clientY-r.top)/r.height});else rc(g.n===2?'undo':'redo');buzz()}
+    if(g.n===1&&mode==='cursor'){var now=Date.now();taps=now-tapAt<350?taps%3+1:1;tapAt=now;rc('click',{count:taps})}else if(g.n===1)rc('tap',{x:(t.clientX-r.left)/r.width,y:(t.clientY-r.top)/r.height});else rc(g.n===2?'undo':'redo');buzz()}
   g=null;tr.className=''}
 tr.addEventListener('touchend',lift);tr.addEventListener('touchcancel',lift);
 pills();controls();

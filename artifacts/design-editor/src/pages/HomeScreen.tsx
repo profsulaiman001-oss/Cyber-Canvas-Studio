@@ -7,7 +7,7 @@ import CreateTab from '@/components/home/CreateTab';
 import TemplatesTab from '@/components/home/TemplatesTab';
 import RecentsTab from '@/components/home/RecentsTab';
 import SettingsTab from '@/components/home/SettingsTab';
-import TransferTab from '@/components/home/TransferTab';
+import TransferTab, { closeLinkView } from '@/components/home/TransferTab';
 import type { CanvasBgConfig } from '@/store/editorStore';
 import { HOME_COLORS, type HomeTab } from '@/components/home/shared';
 import { listAllProjects, type Project } from '@/hooks/useProjects';
@@ -132,6 +132,7 @@ export default function HomeScreen({ tab, onTabChange, onOpenProject }: HomeScre
     let handle: { remove: () => Promise<void> } | null = null;
     CapacitorApp.addListener('backButton', () => {
       if (closeHandoffSheet()) return;
+      if (closeLinkView()) return;
       const { tab: current, onTabChange: change } = backRef.current;
       if (current === 'settings') change(settingsReturnRef.current);
       else if (current !== 'home') change('home');

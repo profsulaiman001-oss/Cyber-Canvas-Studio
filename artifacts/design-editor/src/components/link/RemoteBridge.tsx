@@ -1,6 +1,6 @@
 /** Spiexel Remote (Step 3): runs phone commands in the editor and mirrors editor state back. Renders nothing. */
 import { useEffect, useRef, type RefObject } from 'react';
-import { filters, type FabricObject } from 'fabric';
+import { filters, Point, util, type FabricObject } from 'fabric';
 import { useAnimation } from '@/components/animation/AnimationContext';
 import { capturePose } from '@/components/animation/useTimelineEditing';
 import { usePageManagerApi } from '@/components/pages/PageManagerContext';
@@ -10,27 +10,30 @@ import { audioTrackStore } from '@/lib/audioTrack';
 import { onLinkMessage, sendLinkMessage, useSpiexelLink } from '@/lib/spiexelLink';
 import { useEditor } from '@/store/editorStore';
 
-export type RemoteTool = 'select' | 'text' | 'shape' | 'brush' | 'eraser' | 'gradient' | 'retouch';
+export type RemoteTool = 'select' | 'text' | 'shape' | 'brush' | 'eraser' | 'gradient' | 'retouch' | 'pan' | 'zoom' | 'crop' | 'eyedropper';
+export type RemotePanel = 'layers' | 'threeD' | 'shadows' | 'effects' | 'brushStudio' | 'animate';
+const PANELS: RemotePanel[] = ['layers', 'threeD', 'shadows', 'effects', 'brushStudio', 'animate'];
 interface Props {
   controller: CanvasController;
   workspaceRef: RefObject<HTMLDivElement | null>;
   onSave: () => void | Promise<void>;
   onTool: (tool: RemoteTool) => void;
+  onPanel: (panel: RemotePanel) => void;
 }
-const TOOLS: RemoteTool[] = ['select', 'text', 'shape', 'brush', 'eraser', 'gradient', 'retouch'];
+const TOOLS: RemoteTool[] = ['select', 'text', 'shape', 'brush', 'eraser', 'gradient', 'retouch', 'pan', 'zoom', 'crop', 'eyedropper'];
 const num = (v: unknown, limit = 10000) => Math.max(-limit, Math.min(limit, Number(v) || 0));
 const isText = (o?: FabricObject) => !!o && ['i-text', 'text', 'textbox'].includes(o.type);
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Loose = any;
 
-export default function RemoteBridge({ controller, workspaceRef, onSave, onTool }: Props) {
+export default function RemoteBridge({ controller, workspaceRef, onSave, onTool, onPanel }: Props) {
   const { state } = useEditor();
   const animation = useAnimation();
   const pages = usePageManagerApi();
   const { connectedDeviceCount } = useSpiexelLink();
   const commitTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const live = useRef({ controller, state, animation, pages, onSave, onTool, count: connectedDeviceCount });
-  live.current = { controller, state, animation, pages, onSave, onTool, count: connectedDeviceCount };
+  const live = useRef({ controller, state, animation, pages, onSave, onTool, onPanel, count: connectedDeviceCount });
+  live.current = { controller, state, animation, pages, onSave, onTool, onPanel, count: connectedDeviceCount };
   const last = useRef('');
   const queued = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -106,11 +109,47 @@ export default function RemoteBridge({ controller, workspaceRef, onSave, onTool 
       }
       case 'zoom': {
         const el = workspaceRef.current;
-        const factor = Math.max(0.5, Math.min(2, Number(p.scaleFactor) || 1));
+        const factor = Math.max(0.85, Math.min(1.18, Number(p.scaleFactor) || 1));
         ctl.zoomBy(factor, el && Number.isFinite(p.centerX) && Number.isFinite(p.centerY)
           ? { x: num(p.centerX, 1) * el.clientWidth, y: num(p.centerY, 1) * el.clientHeight } : undefined);
         break;
       }
+      case 'release': flush(); break;
+      case 'deselect': flush(); c.discardActiveObject(); c.requestRenderAll(); break;
+      case 'prevLayer': case 'nextLayer': {
+        const list = c.getObjects().filter((x: Loose) => x.visible !== false && x.selectable !== false && !x.excludeFromExport);
+        if (!list.length) break;
+        flush();
+        const i = list.indexOf(o);
+        // "Next" walks down the stack, matching the top-to-bottom order of the Layers list.
+        const n = action === 'nextLayer' ? (i <= 0 ? list.length : i) - 1 : (i + 1) % list.length;
+        c.discardActiveObject();
+        c.setActiveObject(list[n]);
+        c.requestRenderAll();
+        break;
+      }
+      case 'tap': {
+        // The pad maps onto the part of the artboard that is visible on the PC.
+        const view = workspaceRef.current?.getBoundingClientRect();
+        const rect = c.upperCanvasEl.getBoundingClientRect();
+        if (!view || !rect.width) break;
+        const left = Math.max(view.left, rect.left), top = Math.max(view.top, rect.top);
+        const x = left + Math.max(0, num(p.x, 1)) * (Math.min(view.right, rect.right) - left);
+        const y = top + Math.max(0, num(p.y, 1)) * (Math.min(view.bottom, rect.bottom) - top);
+        const point = util.transformPoint(new Point((x - rect.left) * c.getWidth() / rect.width, (y - rect.top) * c.getHeight() / rect.height), util.invertTransform(c.viewportTransform));
+        const hit = [...c.getObjects()].reverse().find((t: Loose) => t.visible !== false && t.selectable !== false && t.evented !== false && !t.excludeFromExport && t.containsPoint(point));
+        flush();
+        c.discardActiveObject();
+        if (hit) c.setActiveObject(hit);
+        c.requestRenderAll();
+        const ring = document.createElement('div');
+        ring.style.cssText = `position:fixed;left:${x - 12}px;top:${y - 12}px;width:24px;height:24px;border:2px solid #00f5ff;border-radius:50%;pointer-events:none;z-index:9999`;
+        document.body.appendChild(ring);
+        setTimeout(() => ring.remove(), 450);
+        break;
+      }
+      case 'openPanel': if (PANELS.includes(p.panel)) live.current.onPanel(p.panel); break;
+      case 'toggleTimeline': anim.toggleTimeline(); break;
       case 'fitToScreen': case 'resetZoom': ctl.resetZoom(); break;
       case 'undo': flush(); void Promise.resolve(ctl.undo()).then(() => push()); break;
       case 'redo': flush(); void Promise.resolve(ctl.redo()).then(() => push()); break;

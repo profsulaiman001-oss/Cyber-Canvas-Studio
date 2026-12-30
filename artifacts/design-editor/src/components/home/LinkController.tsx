@@ -9,6 +9,8 @@ import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor
 import server from '../../../electron-link.js?raw';
 import { SHOWCASE_CSS, SHOWCASE_JS } from './showcaseSkin';
 import QrScanner from '@/components/handoff/QrScanner';
+import { loadAppSettings, useAppSettings } from '@/lib/appSettings';
+import { haptic } from '@/lib/haptics';
 import { toast } from '@/hooks/use-toast';
 import { parsePairing, type Pairing } from '@/lib/linkPairing';
 
@@ -46,6 +48,15 @@ export default function LinkController({ mode, visible, onStatus }: Props) {
   const [scanning, setScanning] = useState(false); // the camera waits for a tap
   const live = useRef<{ close(): void } | null>(null);
   const frame = useRef<HTMLIFrameElement>(null);
+  const { settings, update } = useAppSettings();
+  // The framed controller reads preferences live, so Settings and this tab never disagree.
+  useMemo(() => {
+    (window as unknown as { __spxHost: unknown }).__spxHost = {
+      haptic: () => haptic('light'),
+      toast: (title: string) => toast({ title }),
+      deviceName: () => loadAppSettings().deviceName,
+    };
+  }, []);
   const supported = Capacitor.getPlatform() === 'android' && Capacitor.isPluginAvailable('LinkSocket');
 
   const unpair = () => { saved = null; setPair(null); setStatus('ready'); setLatency(null); setScanning(false); };
@@ -147,6 +158,19 @@ export default function LinkController({ mode, visible, onStatus }: Props) {
 
   return (
     <div className="space-y-3" hidden={!visible}>
+      <div className="flex items-center gap-3 rounded-2xl px-3.5 py-2" style={linkCard}>
+        <input
+          value={settings.deviceName}
+          onChange={(e) => update({ deviceName: e.target.value })}
+          onBlur={() => (frame.current?.contentWindow as (Window & { hello?: () => void }) | null)?.hello?.()}
+          maxLength={32} placeholder="Device name" aria-label="Device name"
+          className="h-10 min-w-0 flex-1 select-text bg-transparent text-sm outline-none" style={{ color: HOME_COLORS.text }}
+        />
+        <label className="flex min-h-10 items-center gap-2 text-xs font-semibold" style={{ color: HOME_COLORS.text }}>
+          Haptics
+          <input type="checkbox" checked={settings.haptics} onChange={(e) => { update({ haptics: e.target.checked }); if (e.target.checked) haptic('light'); }} />
+        </label>
+      </div>
       {pair ? (
         <>
           <div className="flex items-center gap-3 rounded-2xl py-1.5 pl-3.5 pr-2" style={linkCard} role="status">

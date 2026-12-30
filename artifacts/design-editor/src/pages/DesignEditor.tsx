@@ -75,6 +75,7 @@ import { usePageManager } from '@/hooks/usePageManager';
 import { PageManagerContext } from '@/components/pages/PageManagerContext';
 import PageStrip from '@/components/pages/PageStrip';
 import RemoteBridge from '@/components/link/RemoteBridge';
+import { sendLinkMessage } from '@/lib/spiexelLink';
 import { remoteInput } from '@/lib/spiexelLink';
 import TimelinePanel from '@/components/animation/TimelinePanel';
 import EffectsPanel from '@/components/editor/EffectsPanel';
@@ -1264,13 +1265,23 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
     if (!open) dispatch({ type: 'TOGGLE_PANEL', payload: 'fill' });
   };
 
+  // A save the user asked for on the PC is confirmed there and on the paired phone.
+  const saveAndNotify = useCallback(async () => {
+    const report = (ok: boolean) => {
+      const message = ok ? 'Project saved' : 'Save failed';
+      toast({ title: message, variant: ok ? undefined : 'destructive' });
+      void sendLinkMessage('remote', 'ack', { ok, message, kind: 'save' });
+    };
+    try { await saveCurrentProject(); report(true); } catch { report(false); }
+  }, [saveCurrentProject, toast]);
+
   useKeyboardShortcuts({
     onFillTool: () => selectFillTool(),
     controller,
     activeTool: state.activeTool,
     setTool: setActiveTool,
     toggleGrid: toggleGridStudio,
-    onSave: saveCurrentProject,
+    onSave: saveAndNotify,
     onNewProject: handleNewProject,
     onOpenProject: requestProjectManager,
     onQuickExport: handleQuickExport,
@@ -1926,7 +1937,7 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
             onNewProject={handleNewProject}
             onOpenProjects={requestProjectManager}
             onGoHome={onExitToHome ? () => { void handleExitToHome(); } : undefined}
-            onSaveProject={saveCurrentProject}
+            onSaveProject={saveAndNotify}
             onImportImages={handleImportImages}
             onImportSpx={handleImportSpx}
             onExportSpx={() => { void exportSpx(); }}

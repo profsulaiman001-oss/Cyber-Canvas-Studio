@@ -15,6 +15,14 @@ public class LinkSocketPlugin extends Plugin {
     private volatile Socket socket;
 
     @PluginMethod
+    public void haptic(PluginCall call) {
+        getActivity().runOnUiThread(() -> {
+            getBridge().getWebView().performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP);
+            call.resolve();
+        });
+    }
+
+    @PluginMethod
     public void open(PluginCall call) {
         String id = call.getString("id"), ip = call.getString("ip", ""), token = call.getString("token", "");
         int port = call.getInt("port", 47822);

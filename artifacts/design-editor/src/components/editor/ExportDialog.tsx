@@ -1,4 +1,5 @@
 import { createDeck } from '@/lib/deckRender';
+import { sendLinkMessage } from '@/lib/spiexelLink';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AlertTriangle, Loader2 } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -380,6 +381,7 @@ export default function ExportDialog({ controller }: ExportDialogProps) {
               ? { title: `${batchLabel} ready`, description: `Choose where to save or share it.${scaleNote}` }
               : { title: `${batchLabel} exported`, description: effectiveScope === 'current' ? `${location ?? filename}${scaleNote ? ` —${scaleNote}` : ''}` : `${pageCount} pages` },
       );
+      void sendLinkMessage('remote', 'ack', { ok: true, message: 'Export finished on PC', kind: 'export' });
       dispatch({ type: 'CLOSE_PANEL' });
     } catch (error) {
       // Cancel during rendering: nothing was changed and nothing is saved.

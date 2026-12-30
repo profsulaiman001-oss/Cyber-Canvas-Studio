@@ -44,7 +44,7 @@ const TABS: TabEntry[] = [
 /** Phone bottom bar: Settings opens from the header logo, Receive takes its slot. */
 const MOBILE_TABS: TabEntry[] = [
   ...TABS.filter((t) => t.id !== 'settings'),
-  { id: 'receive', label: 'Transfer', title: 'Transfer', icon: ArrowLeftRight },
+  { id: 'receive', label: 'Link', title: 'Link', icon: ArrowLeftRight },
 ];
 
 export default function HomeScreen({ tab, onTabChange, onOpenProject }: HomeScreenProps) {

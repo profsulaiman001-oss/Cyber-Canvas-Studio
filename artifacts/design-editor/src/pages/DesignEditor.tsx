@@ -75,6 +75,7 @@ import { usePageManager } from '@/hooks/usePageManager';
 import { PageManagerContext } from '@/components/pages/PageManagerContext';
 import PageStrip from '@/components/pages/PageStrip';
 import RemoteBridge from '@/components/link/RemoteBridge';
+import { remoteInput } from '@/lib/spiexelLink';
 import TimelinePanel from '@/components/animation/TimelinePanel';
 import EffectsPanel from '@/components/editor/EffectsPanel';
 import AnimationPanel from '@/components/editor/AnimationPanel';
@@ -1071,7 +1072,8 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
     setSampledColorCommitted(null);
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    if ('EyeDropper' in window && typeof (window as any).EyeDropper === 'function') {
+    // The OS picker needs a PC mouse, so phone-driven picks use the canvas sampler.
+    if (Date.now() - remoteInput.at > 3000 && 'EyeDropper' in window && typeof (window as any).EyeDropper === 'function') {
       dispatch({ type: 'CLOSE_PANEL' });
       try {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -1861,14 +1863,22 @@ export default function DesignEditor({ onExitToHome, onOpenerChange }: DesignEdi
       onSave={saveCurrentProject}
       onTool={(tool) => {
         if (penActive) handlePenCancel();
-        if (tool === 'crop') { handleCropImage(); return; }
-        if (tool === 'eyedropper') { handleKeyboardEyedropper(); return; }
-        if (tool === 'pan' || tool === 'zoom') { dispatch({ type: 'CLOSE_PANEL' }); setActiveTool(tool); return; }
-        if (tool === 'gradient') { if (state.activePanel !== 'fill') selectFillTool('gradient'); return; }
+        if (tool === 'crop') { handleCropImage(); return controller.selectedObject ? undefined : 'Select an object to crop first'; }
+        if (tool === 'eyedropper') { handleKeyboardEyedropper(); return undefined; }
+        if (tool === 'pan' || tool === 'zoom') { dispatch({ type: 'CLOSE_PANEL' }); setActiveTool(tool); return undefined; }
+        if (tool === 'gradient') { if (state.activePanel !== 'fill') selectFillTool('gradient'); return undefined; }
         setActiveTool(tool === 'brush' ? 'brush' : 'select');
+        if (tool === 'brush' && isDesktop) setDockOpen(true);
         const panel = tool === 'text' ? 'text' : tool === 'shape' ? 'add' : tool === 'eraser' || tool === 'retouch' ? tool : null;
         if (!panel) dispatch({ type: 'CLOSE_PANEL' });
         else if (state.activePanel !== panel) dispatch({ type: 'TOGGLE_PANEL', payload: panel });
+        return undefined;
+      }}
+      onTimeline={() => {
+        // Narrow windows have no docked timeline; theirs lives in the Animate tab.
+        if (isDesktop) animationApi.toggleTimeline();
+        else if (state.activePanel !== 'animate') dispatch({ type: 'TOGGLE_PANEL', payload: 'animate' });
+        else dispatch({ type: 'CLOSE_PANEL' });
       }}
       onPanel={(panel) => {
         if (penActive) handlePenCancel();

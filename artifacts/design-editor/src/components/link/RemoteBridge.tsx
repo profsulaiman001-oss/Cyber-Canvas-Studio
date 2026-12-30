@@ -7,7 +7,7 @@ import { usePageManagerApi } from '@/components/pages/PageManagerContext';
 import type { CanvasController } from '@/hooks/useFabricCanvas';
 import { DEFAULT_KEYFRAME_EASING, readLayerAnimation, snapKeyframeTime, upsertKeyframe, writeLayerKeyframes } from '@/lib/animation';
 import { audioTrackStore } from '@/lib/audioTrack';
-import { onLinkMessage, sendLinkMessage, useSpiexelLink } from '@/lib/spiexelLink';
+import { onLinkMessage, remoteInput, sendLinkMessage, useSpiexelLink } from '@/lib/spiexelLink';
 import { useEditor } from '@/store/editorStore';
 
 export type RemoteTool = 'select' | 'text' | 'shape' | 'brush' | 'eraser' | 'gradient' | 'retouch' | 'pan' | 'zoom' | 'crop' | 'eyedropper';
@@ -17,8 +17,10 @@ interface Props {
   controller: CanvasController;
   workspaceRef: RefObject<HTMLDivElement | null>;
   onSave: () => void | Promise<void>;
-  onTool: (tool: RemoteTool) => void;
+  /** Returns a warning when the command could not run. */
+  onTool: (tool: RemoteTool) => string | void;
   onPanel: (panel: RemotePanel) => void;
+  onTimeline: () => void;
 }
 const TOOLS: RemoteTool[] = ['select', 'text', 'shape', 'brush', 'eraser', 'gradient', 'retouch', 'pan', 'zoom', 'crop', 'eyedropper'];
 const num = (v: unknown, limit = 10000) => Math.max(-limit, Math.min(limit, Number(v) || 0));
@@ -26,14 +28,14 @@ const isText = (o?: FabricObject) => !!o && ['i-text', 'text', 'textbox'].includ
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Loose = any;
 
-export default function RemoteBridge({ controller, workspaceRef, onSave, onTool, onPanel }: Props) {
+export default function RemoteBridge({ controller, workspaceRef, onSave, onTool, onPanel, onTimeline }: Props) {
   const { state } = useEditor();
   const animation = useAnimation();
   const pages = usePageManagerApi();
   const { connectedDeviceCount } = useSpiexelLink();
   const commitTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const live = useRef({ controller, state, animation, pages, onSave, onTool, onPanel, count: connectedDeviceCount });
-  live.current = { controller, state, animation, pages, onSave, onTool, onPanel, count: connectedDeviceCount };
+  const live = useRef({ controller, state, animation, pages, onSave, onTool, onPanel, onTimeline, count: connectedDeviceCount });
+  live.current = { controller, state, animation, pages, onSave, onTool, onPanel, onTimeline, count: connectedDeviceCount };
   const last = useRef('');
   const queued = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -93,11 +95,27 @@ export default function RemoteBridge({ controller, workspaceRef, onSave, onTool,
     commitTimer.current = setTimeout(flush, 350);
   };
 
+  const ack = (ok: boolean, message: string) => void sendLinkMessage('remote', 'ack', { ok, message });
+  const dot = useRef<HTMLDivElement | null>(null);
+  const showCursor = (x: number, y: number) => {
+    if (!dot.current) {
+      dot.current = document.createElement('div');
+      dot.current.style.cssText = 'position:fixed;width:14px;height:14px;margin:-7px 0 0 -7px;border:2px solid #00f5ff;border-radius:50%;box-shadow:0 0 8px #00f5ff;pointer-events:none;z-index:2147483647';
+      document.body.appendChild(dot.current);
+    }
+    dot.current.style.left = `${x}px`;
+    dot.current.style.top = `${y}px`;
+  };
+  useEffect(() => () => { dot.current?.remove(); dot.current = null; }, []);
+  useEffect(() => { if (!connectedDeviceCount) { dot.current?.remove(); dot.current = null; } }, [connectedDeviceCount]);
+
   const run = (action: string, p: Loose = {}) => {
     const { controller: ctl, state: s, animation: anim, pages: pm } = live.current;
     const c = ctl.getCanvas();
+    remoteInput.at = Date.now();
     if (action === 'hello') return push(true);
-    if (!c) return;
+    if (action === 'cursorAt') return showCursor(num(p.x), num(p.y));
+    if (!c) return ack(false, 'Editor is not ready');
     const o = c.getActiveObject() as Loose;
     const changed = () => { o.setCoords(); o.dirty = true; c.requestRenderAll(); commitSoon(); };
 
@@ -148,16 +166,27 @@ export default function RemoteBridge({ controller, workspaceRef, onSave, onTool,
         setTimeout(() => ring.remove(), 450);
         break;
       }
-      case 'openPanel': if (PANELS.includes(p.panel)) live.current.onPanel(p.panel); break;
-      case 'toggleTimeline': anim.toggleTimeline(); break;
-      case 'fitToScreen': case 'resetZoom': ctl.resetZoom(); break;
-      case 'undo': flush(); void Promise.resolve(ctl.undo()).then(() => push()); break;
-      case 'redo': flush(); void Promise.resolve(ctl.redo()).then(() => push()); break;
-      case 'saveProject': flush(); void live.current.onSave(); break;
-      case 'setTool': if (TOOLS.includes(p.tool)) live.current.onTool(p.tool); break;
+      case 'openPanel':
+        if (!PANELS.includes(p.panel)) return ack(false, 'Unknown panel');
+        live.current.onPanel(p.panel); ack(true, 'Panel opened'); break;
+      case 'toggleTimeline': live.current.onTimeline(); ack(true, 'Timeline toggled'); break;
+      case 'fitToScreen': case 'resetZoom': ctl.resetZoom(); ack(true, 'Fit to screen'); break;
+      case 'undo': flush(); void Promise.resolve(ctl.undo()).then(() => { push(); ack(true, 'Undo'); }, () => ack(false, 'Undo failed')); break;
+      case 'redo': flush(); void Promise.resolve(ctl.redo()).then(() => { push(); ack(true, 'Redo'); }, () => ack(false, 'Redo failed')); break;
+      case 'saveProject':
+        flush();
+        void Promise.resolve(live.current.onSave()).then(() => ack(true, 'Project saved'), () => ack(false, 'Save failed'));
+        break;
+      case 'setTool': {
+        if (!TOOLS.includes(p.tool)) return ack(false, 'Unknown tool');
+        const warning = live.current.onTool(p.tool);
+        ack(!warning, warning || `${p.tool[0].toUpperCase()}${p.tool.slice(1)} active`);
+        break;
+      }
       case 'prevArtboard': case 'nextArtboard': {
         const i = s.activePageIndex + (action === 'nextArtboard' ? 1 : -1);
-        if (!pm.busy && i >= 0 && i < s.pages.length) { flush(); void pm.goTo(i); }
+        if (pm.busy || i < 0 || i >= s.pages.length) return ack(false, pm.busy ? 'Page is busy' : 'No more pages');
+        flush(); void pm.goTo(i); ack(true, `Page ${i + 1}`);
         break;
       }
       case 'togglePlay': if (anim.playing) anim.stop(); else anim.playPage(); break;

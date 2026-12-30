@@ -12,7 +12,7 @@ const LABELS = { off: 'Stopped', starting: 'Starting', waiting: 'Waiting', conne
 export default function SpiexelLinkButton() {
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
-  const { linkStatus, connectedDeviceCount, session, error, startLink, stopLink } = useSpiexelLink();
+  const { linkStatus, connectedDeviceCount, devices, session, error, startLink, stopLink } = useSpiexelLink();
   const supported = isLinkSupported();
   const url = session ? `http://${session.address}:${session.port}/?token=${session.token}` : '';
 
@@ -72,6 +72,13 @@ export default function SpiexelLinkButton() {
                   {connectedDeviceCount ? 'Ready: open Link on your phone' : 'No phone connected'}
                 </span>
               </div>
+              {devices.map((d) => (
+                <div key={d.id} className="flex items-center gap-2 text-xs" data-testid="link-device">
+                  <span className="min-w-0 flex-1 truncate font-medium">{d.name || 'Phone'}</span>
+                  <span className="text-muted-foreground">{d.ip}</span>
+                  <span className="tabular-nums text-muted-foreground">{d.rttMs === null ? 'measuring' : `${d.rttMs} ms`}</span>
+                </div>
+              ))}
               {error && <p className="text-xs text-red-400">{error}</p>}
               {session && qr && (
                 <>

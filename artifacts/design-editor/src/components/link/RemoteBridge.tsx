@@ -11,8 +11,8 @@ import { onLinkMessage, remoteInput, sendLinkMessage, useSpiexelLink } from '@/l
 import { useEditor } from '@/store/editorStore';
 
 export type RemoteTool = 'select' | 'text' | 'shape' | 'brush' | 'eraser' | 'gradient' | 'retouch' | 'pan' | 'zoom' | 'crop' | 'eyedropper';
-export type RemotePanel = 'layers' | 'threeD' | 'shadows' | 'effects' | 'brushStudio' | 'animate';
-const PANELS: RemotePanel[] = ['layers', 'threeD', 'shadows', 'effects', 'brushStudio', 'animate'];
+export type RemotePanel = 'layers' | 'threeD' | 'shadows' | 'effects' | 'brushStudio' | 'animate' | 'fill' | 'stroke' | 'properties' | 'adjust' | 'typography';
+const PANELS: RemotePanel[] = ['fill', 'stroke', 'properties', 'adjust', 'typography', 'layers', 'threeD', 'shadows', 'effects', 'brushStudio', 'animate'];
 interface Props {
   controller: CanvasController;
   workspaceRef: RefObject<HTMLDivElement | null>;
@@ -23,6 +23,9 @@ interface Props {
   onTimeline: () => void;
 }
 const TOOLS: RemoteTool[] = ['select', 'text', 'shape', 'brush', 'eraser', 'gradient', 'retouch', 'pan', 'zoom', 'crop', 'eyedropper'];
+const ids = new WeakMap<object, number>();
+let nextId = 0;
+const keyOf = (o?: object) => { if (!o) return 0; if (!ids.has(o)) ids.set(o, ++nextId); return ids.get(o)!; };
 const num = (v: unknown, limit = 10000) => Math.max(-limit, Math.min(limit, Number(v) || 0));
 const isText = (o?: FabricObject) => !!o && ['i-text', 'text', 'textbox'].includes(o.type);
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -44,13 +47,17 @@ export default function RemoteBridge({ controller, workspaceRef, onSave, onTool,
     const c = ctl.getCanvas();
     const o = c?.getActiveObject() as Loose;
     const type = !o ? 'none' : isText(o) ? 'text' : o.type === 'image' ? 'image'
-      : ['path', 'polyline', 'polygon'].includes(o.type) ? 'vector' : 'shape';
+      : ['group', 'activeselection'].includes(o.type) ? 'group' : 'shape';
     const blur = o?.filters?.find((f: Loose) => f.type === 'Blur');
     return {
       activeTool: s.activePanel === 'fill' ? 'gradient' : s.activePanel === 'add' ? 'shape'
         : s.activePanel === 'text' || s.activePanel === 'eraser' || s.activePanel === 'retouch' ? s.activePanel : s.activeTool,
       activeTab: s.activePanel ?? '',
       selectionType: type,
+      selectionKey: keyOf(o),
+      fontSize: Math.round(o?.fontSize ?? 0),
+      fill: typeof o?.fill === 'string' ? o.fill : '',
+      cornerRadius: Math.round(o?.cornerRadii?.topLeft ?? o?.rx ?? 0),
       zoom: c?.getZoom() ?? 1,
       isPlaying: anim.playing,
       timelineTime: Math.round(anim.getTime() * 100) / 100,
@@ -78,7 +85,7 @@ export default function RemoteBridge({ controller, workspaceRef, onSave, onTool,
       const key = JSON.stringify(next);
       if (key === last.current) return;
       last.current = key;
-      void sendLinkMessage('remote', 'state', next);
+      void sendLinkMessage('remote', 'selection:state', next);
     }, 100);
   };
 
@@ -95,7 +102,7 @@ export default function RemoteBridge({ controller, workspaceRef, onSave, onTool,
     commitTimer.current = setTimeout(flush, 350);
   };
 
-  const ack = (ok: boolean, message: string) => void sendLinkMessage('remote', 'ack', { ok, message });
+  const ack = (ok: boolean, message: string, kind?: 'save') => void sendLinkMessage('remote', 'ack', { ok, message, kind });
   const dot = useRef<HTMLDivElement | null>(null);
   const showCursor = (x: number, y: number) => {
     if (!dot.current) {
@@ -131,6 +138,27 @@ export default function RemoteBridge({ controller, workspaceRef, onSave, onTool,
         ctl.zoomBy(factor, el && Number.isFinite(p.centerX) && Number.isFinite(p.centerY)
           ? { x: num(p.centerX, 1) * el.clientWidth, y: num(p.centerY, 1) * el.clientHeight } : undefined);
         break;
+      }
+      case 'replaceAsset': {
+        const src = String(p.src ?? '');
+        if (o?.type !== 'image' || o.lockMovementX || !src.startsWith('data:image/')) return ack(false, 'Select an unlocked image first');
+        flush();
+        const center = o.getCenterPoint();
+        const width = o.getScaledWidth(), height = o.getScaledHeight();
+        // setSrc keeps the filter stack, so blur and adjustments carry over to the new pixels.
+        void o.setSrc(src).then(() => {
+          o.set({ cropX: 0, cropY: 0 });
+          const scale = Math.min(width / o.width, height / o.height);
+          o.set({ scaleX: scale, scaleY: scale, dirty: true });
+          o.setPositionByOrigin(center, 'center', 'center');
+          o.setCoords();
+          c.requestRenderAll();
+          anim.markOwnCommit();
+          ctl.pushUndoNow();
+          push();
+          ack(true, 'Image replaced');
+        }, () => ack(false, 'Could not replace the image'));
+        return;
       }
       case 'release': flush(); break;
       case 'deselect': flush(); c.discardActiveObject(); c.requestRenderAll(); break;
@@ -175,7 +203,7 @@ export default function RemoteBridge({ controller, workspaceRef, onSave, onTool,
       case 'redo': flush(); void Promise.resolve(ctl.redo()).then(() => { push(); ack(true, 'Redo'); }, () => ack(false, 'Redo failed')); break;
       case 'saveProject':
         flush();
-        void Promise.resolve(live.current.onSave()).then(() => ack(true, 'Project saved'), () => ack(false, 'Save failed'));
+        void Promise.resolve(live.current.onSave()).then(() => ack(true, 'Project saved', 'save'), () => ack(false, 'Save failed', 'save'));
         break;
       case 'setTool': {
         if (!TOOLS.includes(p.tool)) return ack(false, 'Unknown tool');

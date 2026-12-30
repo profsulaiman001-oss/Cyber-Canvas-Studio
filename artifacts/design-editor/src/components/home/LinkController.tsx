@@ -44,17 +44,19 @@ const PAGE = server
 
 const cyan = HOME_COLORS.accent;
 
-export default function LinkController({ mode, visible }: { mode: 'remote' | 'showcase'; visible: boolean }) {
+interface Props { mode: 'remote' | 'showcase'; visible: boolean; onStatus: (status: 'ready' | 'paired' | 'retry') => void }
+
+export default function LinkController({ mode, visible, onStatus }: Props) {
   const [pair, setPair] = useState(saved);
   const [status, setStatus] = useState<'ready' | 'paired' | 'retry'>(saved ? 'retry' : 'ready');
   const [latency, setLatency] = useState<number | null>(null);
   const [manual, setManual] = useState('');
-  const [scanning, setScanning] = useState(true);
+  const [scanning, setScanning] = useState(false); // the camera waits for a tap
   const live = useRef<{ close(): void } | null>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   const supported = Capacitor.getPlatform() === 'android' && Capacitor.isPluginAvailable('LinkSocket');
 
-  const unpair = () => { saved = null; setPair(null); setStatus('ready'); setLatency(null); setScanning(true); };
+  const unpair = () => { saved = null; setPair(null); setStatus('ready'); setLatency(null); setScanning(false); };
 
   const accept = (text: string) => {
     const next = parsePairing(text);
@@ -63,6 +65,7 @@ export default function LinkController({ mode, visible }: { mode: 'remote' | 'sh
       return false;
     }
     saved = next;
+    setScanning(false);
     setPair(next);
     setStatus('retry');
     return true;
@@ -119,6 +122,9 @@ export default function LinkController({ mode, visible }: { mode: 'remote' | 'sh
   }, [pair]);
 
   useEffect(() => () => live.current?.close(), []);
+  useEffect(() => { onStatus(status); }, [status, onStatus]);
+  // Leaving this view releases the camera, and coming back does not restart it.
+  useEffect(() => { if (!visible) setScanning(false); }, [visible]);
 
   const view = () => (frame.current?.contentWindow as (Window & { tab?: (remote: boolean) => void }) | null)?.tab?.(mode === 'remote');
   useEffect(() => { view(); }, [mode]); // eslint-disable-line react-hooks/exhaustive-deps

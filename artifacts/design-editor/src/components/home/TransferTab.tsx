@@ -1,8 +1,9 @@
-import { useRef, useState } from 'react';
-import { Check, Download, FileUp, FolderInput, Loader2, MousePointer2, Presentation, Send } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Check, ChevronLeft, ChevronRight, FileUp, Loader2, MousePointer2, Presentation, Search, Send, X } from 'lucide-react';
 import ReceiveTab from './ReceiveTab';
 import LinkController from './LinkController';
 import { HOME_COLORS, linkCard } from './shared';
+import LinkSection from './LinkSection';
 import { createProject, type Project } from '@/hooks/useProjects';
 import { useEditor, type CanvasBgConfig } from '@/store/editorStore';
 import { resolveCanvasBackground } from '@/lib/canvasBackground';
@@ -12,8 +13,29 @@ import { prepareSpxDesign } from '@/lib/incomingProject';
 import { canReceiveFromPc, openSendToPc } from '@/lib/handoff';
 import { buildSpx, readSpx } from '@/utils/spxProject';
 
-const MODES = [['receive', 'Receive', Download], ['send', 'Send', Send], ['remote', 'Remote', MousePointer2], ['showcase', 'Showcase', Presentation]] as const;
-const SEND_VIEWS = [[false, 'Send to PC', 'Share a saved project', Send], [true, 'Import .spx', 'Open a file on this phone', FolderInput]] as const;
+const PANELS = [
+  ['remote', 'Remote', 'Trackpad, jog dial and quick actions', MousePointer2],
+  ['showcase', 'Showcase', 'Slide previews, timer and laser pointer', Presentation],
+] as const;
+const PILLS = {
+  ready: ['Ready on local Wi-Fi', HOME_COLORS.accent],
+  paired: ['Paired', '#3ddc84'],
+  retry: ['Reconnecting', '#f5b942'],
+  unsupported: ['Needs the Android app', HOME_COLORS.muted],
+} as const;
+/** How many projects the Send card lists before "Show all", so Remote stays in reach. */
+const PREVIEW = 3;
+/** "1080 × 1920", "1080*1920" and "1080x1920" all match the same project. */
+const searchable = (text: string) => text.toLowerCase().replace(/\s*[×*]\s*/g, 'x').replace(/(\d)\s*x\s*(?=\d)/g, '$1x').trim();
+
+let leaveView: (() => void) | null = null;
+/** Android back button: returns from Remote or Showcase to the Link hub. */
+export function closeLinkView(): boolean {
+  if (!leaveView) return false;
+  leaveView();
+  return true;
+}
+
 const primary = 'flex h-12 w-full items-center justify-center gap-2 rounded-2xl text-sm font-semibold disabled:opacity-40';
 const primaryStyle = { background: HOME_COLORS.accent, color: '#041014', boxShadow: '0 10px 28px -10px rgba(0,245,255,0.65)' };
 const muted = { color: HOME_COLORS.muted };
@@ -27,15 +49,42 @@ interface Picked { bytes: ArrayBuffer; file: string; name: string; width: number
 
 export default function TransferTab({ projects, onOpen }: Props) {
   const { state, dispatch } = useEditor();
-  const [mode, setMode] = useState<(typeof MODES)[number][0]>('receive');
-  const [importing, setImporting] = useState(false);
-  const [linked, setLinked] = useState(false);
+  const [view, setView] = useState<'hub' | 'remote' | 'showcase'>('hub');
+  // Set on first visit and then kept, so the socket survives going back to the hub.
+  const [controller, setController] = useState<'remote' | 'showcase' | null>(null);
+  const [status, setStatus] = useState<'ready' | 'paired' | 'retry'>('ready');
+  const [query, setQuery] = useState('');
+  const [showAll, setShowAll] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [picked, setPicked] = useState<Picked | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
-  const project = projects.find((p) => p.id === selected);
+  const root = useRef<HTMLDivElement>(null);
+  const hubScroll = useRef(0);
+
+  const needle = searchable(query);
+  const matches = needle ? projects.filter((p) => searchable(`${p.name}\n${p.canvasWidth}x${p.canvasHeight}`).includes(needle)) : projects;
+  const listed = needle || showAll ? matches : matches.slice(0, PREVIEW);
+  // Only a project that is on screen can be sent.
+  const project = listed.find((p) => p.id === selected);
+  const [pill, dot] = PILLS[canReceiveFromPc() ? status : 'unsupported'];
+
+  const openView = (next: 'remote' | 'showcase') => {
+    hubScroll.current = root.current?.closest('main')?.scrollTop ?? 0;
+    setController(next);
+    setView(next);
+  };
+
+  useLayoutEffect(() => {
+    const main = root.current?.closest('main');
+    if (main) main.scrollTop = view === 'hub' ? hubScroll.current : 0;
+  }, [view]);
+
+  useEffect(() => {
+    leaveView = view === 'hub' ? null : () => setView('hub');
+    return () => { leaveView = null; };
+  }, [view]);
 
   /** Same archive the editor builds, made from the stored record. */
   const send = (p: Project) => openSendToPc(async () => ({
@@ -90,68 +139,84 @@ export default function TransferTab({ projects, onOpen }: Props) {
     }
   };
 
+  const statusPill = (
+    <p className="flex h-7 shrink-0 items-center gap-2 rounded-full px-3 text-xs font-medium" role="status" data-testid="link-status"
+      style={{ color: HOME_COLORS.text, background: HOME_COLORS.inset, boxShadow: 'inset 0 0 0 1px rgba(0,245,255,0.18)' }}>
+      <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full" style={{ background: dot, boxShadow: `0 0 8px ${dot}` }} />
+      {pill}
+    </p>
+  );
+
   return (
-    <div className="mx-auto w-full max-w-md space-y-4 pb-4" data-testid="transfer-hub">
-      <div className="grid grid-cols-4 border-b border-white/[0.06]" role="tablist" aria-label="Link mode">
-        {MODES.map(([id, label, Icon]) => {
-          const active = mode === id;
-          return (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              onClick={() => { setMode(id); if (id === 'remote' || id === 'showcase') setLinked(true); }}
-              className={`-mb-px flex min-h-[56px] min-w-0 flex-col items-center justify-center gap-1 border-b-2 py-2 text-[11px] font-semibold leading-none transition-colors ${active ? 'border-primary text-primary' : 'border-transparent text-muted-foreground'}`}
-              style={active ? { textShadow: '0 0 8px rgba(0,245,255,0.55)' } : undefined}
-            >
-              <Icon size={17} aria-hidden="true" />
-              <span className="max-w-full truncate">{label}</span>
-              <span className={`h-1 w-1 rounded-full ${active ? 'bg-primary shadow-[0_0_6px_rgba(0,245,255,0.9)]' : ''}`} aria-hidden="true" />
-            </button>
-          );
-        })}
-      </div>
+    <div ref={root} className="relative mx-auto w-full max-w-md pb-4" data-testid="transfer-hub">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -inset-x-4 -top-4 h-72"
+        style={{ background: 'radial-gradient(60% 55% at 50% 12%, rgba(0,245,255,0.11) 0%, rgba(0,245,255,0) 100%)' }}
+      />
 
-      {mode === 'receive' && <ReceiveTab />}
-
-      {linked && <LinkController mode={mode === 'showcase' ? 'showcase' : 'remote'} visible={mode === 'remote' || mode === 'showcase'} />}
-
-      {mode === 'send' && (
-        <div className="grid grid-cols-2 gap-2">
-          {SEND_VIEWS.map(([value, title, hint, Icon]) => (
-            <button
-              key={title}
-              type="button"
-              aria-pressed={importing === value}
-              onClick={() => setImporting(value)}
-              className="min-w-0 rounded-2xl p-3 text-left"
-              style={{ ...linkCard, ...(importing === value && { border: `1px solid ${HOME_COLORS.accent}` }) }}
-            >
-              <Icon size={16} aria-hidden="true" style={{ color: HOME_COLORS.accent }} />
-              <span className="mt-2 block text-sm font-semibold" style={{ color: HOME_COLORS.text }}>{title}</span>
-              <span className="block text-[11px]" style={muted}>{hint}</span>
-            </button>
-          ))}
-        </div>
+      {view !== 'hub' && (
+        <header className="sticky -top-4 z-10 -mt-4 mb-4 flex items-center justify-between gap-2 py-3" style={{ background: HOME_COLORS.bg }}>
+          <button type="button" onClick={() => setView('hub')} className="-ml-2 flex h-11 items-center gap-1 rounded-full pl-1.5 pr-3 text-sm font-semibold active:bg-white/10" style={{ color: HOME_COLORS.accent }} aria-label="Back to Link" data-testid="link-back">
+            <ChevronLeft size={20} aria-hidden="true" /> Link
+          </button>
+          {statusPill}
+        </header>
       )}
+      {view !== 'hub' && <h2 className="relative mb-3 text-[22px] font-semibold tracking-tight" style={{ color: HOME_COLORS.text }}>{view === 'remote' ? 'Remote' : 'Showcase'}</h2>}
 
-      {mode === 'send' && !importing && (
-        <>
-          {projects.length === 0 && <p className="py-8 text-center text-sm" style={muted}>No saved projects yet. Create a design to send it.</p>}
-          <ul className="space-y-2">
-            {projects.map((p) => (
+      {controller && <LinkController mode={controller} visible={view !== 'hub'} onStatus={setStatus} />}
+
+      {view === 'hub' && (
+        <div className="relative space-y-5">
+          <div className="flex items-center justify-between gap-3">
+            <p className="min-w-0 text-xs" style={muted}>Use the same network as your PC</p>
+            {statusPill}
+          </div>
+
+          <ReceiveTab />
+
+          <LinkSection id="send" icon={Send} title="Send" hint="Share a saved project or open a .spx file">
+            <div className="relative">
+              <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2" style={muted} aria-hidden="true" />
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search projects..."
+                aria-label="Search projects"
+                enterKeyHint="search"
+                className="h-11 w-full select-text appearance-none rounded-xl pl-9 pr-9 text-base outline-none focus:ring-1 [&::-webkit-search-cancel-button]:hidden"
+                style={{ background: HOME_COLORS.inset, border: `1px solid ${HOME_COLORS.borderSoft}`, color: HOME_COLORS.text, '--tw-ring-color': HOME_COLORS.accent } as React.CSSProperties}
+                data-testid="input-link-search"
+              />
+              {query && (
+                <button type="button" onClick={() => setQuery('')} className="absolute right-1.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md" style={muted} aria-label="Clear search">
+                  <X size={15} />
+                </button>
+              )}
+            </div>
+
+            {projects.length === 0 && <p className="py-4 text-center text-sm" style={muted}>No saved projects yet. Create a design to send it.</p>}
+            {projects.length > 0 && matches.length === 0 && (
+              <p className="py-4 text-center text-sm" style={muted} role="status" data-testid="link-search-empty">
+                No projects match “{query.trim()}”. Try a title or a size like 1080x1920.
+              </p>
+            )}
+            {listed.length > 0 && (
+              <ul className="space-y-2">
+                {listed.map((p) => (
               <li key={p.id}>
                 <button
                   type="button"
                   aria-pressed={p.id === selected}
                   onClick={() => setSelected(p.id)}
                   className="flex w-full items-center gap-3 rounded-2xl p-2.5 text-left"
-                  style={{ ...linkCard, border: `1px solid ${p.id === selected ? HOME_COLORS.accent : HOME_COLORS.border}` }}
+                  style={{ background: HOME_COLORS.inset, border: `1px solid ${p.id === selected ? HOME_COLORS.accent : HOME_COLORS.borderSoft}` }}
                 >
                   {p.thumbnail
                     ? <img src={p.thumbnail} alt="" className="h-14 w-14 shrink-0 rounded-lg object-contain" />
-                    : <span className="h-14 w-14 shrink-0 rounded-lg" style={{ background: HOME_COLORS.inset }} />}
+                    : <span className="h-14 w-14 shrink-0 rounded-lg" style={{ background: HOME_COLORS.panelRaised }} />}
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium" style={{ color: HOME_COLORS.text }}>{p.name}</span>
                     <span className="block text-xs" style={muted}>{p.canvasWidth} × {p.canvasHeight}</span>
@@ -160,35 +225,51 @@ export default function TransferTab({ projects, onOpen }: Props) {
                   {p.id === selected && <Check size={18} style={{ color: HOME_COLORS.accent }} />}
                 </button>
               </li>
-            ))}
-          </ul>
-          <div className="sticky bottom-0">
-            <button type="button" className={primary} style={primaryStyle} disabled={!project || !canReceiveFromPc()} onClick={() => project && send(project)}>
-              <Send size={17} /> {canReceiveFromPc() ? 'Connect and send' : 'Sending needs the Android app'}
-            </button>
-          </div>
-        </>
-      )}
+                ))}
+              </ul>
+            )}
+            {!needle && projects.length > PREVIEW && (
+              <button type="button" onClick={() => setShowAll((all) => !all)} className="h-10 w-full rounded-xl text-xs font-semibold active:bg-white/5" style={{ color: HOME_COLORS.accent }}>
+                {showAll ? 'Show fewer' : `Show all ${projects.length} projects`}
+              </button>
+            )}
+            {listed.length > 0 && (
+              <button type="button" className={primary} style={primaryStyle} disabled={!project || !canReceiveFromPc()} onClick={() => project && send(project)}>
+                <Send size={17} /> {!canReceiveFromPc() ? 'Sending needs the Android app' : project ? 'Connect and send' : 'Select a project to send'}
+              </button>
+            )}
 
-      {mode === 'send' && importing && (
-        <>
-          <input ref={input} type="file" accept=".spx,application/octet-stream,application/zip" hidden onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = ''; }} />
-          <button type="button" onClick={() => input.current?.click()} disabled={busy} className="flex w-full flex-col items-center gap-2 rounded-3xl border border-dashed border-cyan-400/40 px-4 py-8" style={{ background: HOME_COLORS.panel }}>
-            {busy ? <Loader2 className="animate-spin" style={{ color: HOME_COLORS.accent }} /> : <FileUp style={{ color: HOME_COLORS.accent }} />}
-            <span className="text-sm font-semibold" style={{ color: HOME_COLORS.text }}>Choose a .spx file</span>
-          </button>
-          {error && <p className="text-xs text-red-400" role="alert">{error}</p>}
-          {picked && (
-            <div className="space-y-3 rounded-3xl p-4" style={linkCard}>
-              {picked.preview && <img src={picked.preview} alt="Project preview" className="mx-auto max-h-48 rounded-lg" />}
-              <div>
-                <p className="truncate text-sm font-semibold" style={{ color: HOME_COLORS.text }}>{picked.name}</p>
-                <p className="truncate text-xs" style={muted}>{picked.width} × {picked.height}, {picked.file}</p>
+            <input ref={input} type="file" accept=".spx,application/octet-stream,application/zip" hidden onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = ''; }} />
+            <button type="button" onClick={() => input.current?.click()} disabled={busy} className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-cyan-400/40 text-sm font-semibold disabled:opacity-40" style={{ background: HOME_COLORS.inset, color: HOME_COLORS.text }}>
+              {busy ? <Loader2 size={17} className="animate-spin" style={{ color: HOME_COLORS.accent }} /> : <FileUp size={17} style={{ color: HOME_COLORS.accent }} />}
+              Import .spx
+            </button>
+            {error && <p className="text-xs text-red-400" role="alert">{error}</p>}
+            {picked && (
+              <div className="space-y-3 rounded-2xl p-3" style={{ background: HOME_COLORS.inset, border: `1px solid ${HOME_COLORS.border}` }}>
+                {picked.preview && <img src={picked.preview} alt="Project preview" className="mx-auto max-h-48 rounded-lg" />}
+                <div>
+                  <p className="truncate text-sm font-semibold" style={{ color: HOME_COLORS.text }}>{picked.name}</p>
+                  <p className="truncate text-xs" style={muted}>{picked.width} × {picked.height}, {picked.file}</p>
+                </div>
+                <button type="button" className={primary} style={primaryStyle} disabled={busy} onClick={() => void open()}>Open in editor</button>
               </div>
-              <button type="button" className={primary} style={primaryStyle} disabled={busy} onClick={() => void open()}>Open in editor</button>
-            </div>
-          )}
-        </>
+            )}
+          </LinkSection>
+
+          {PANELS.map(([id, title, hint, Icon]) => (
+            <button key={id} type="button" onClick={() => openView(id)} className="flex w-full items-center gap-3.5 rounded-3xl p-4 text-left active:scale-[0.99]" style={linkCard} data-testid={`link-open-${id}`}>
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full" style={{ background: 'rgba(0,245,255,0.07)', color: HOME_COLORS.accent, boxShadow: 'inset 0 0 0 1px rgba(0,245,255,0.18)' }}>
+                <Icon size={19} aria-hidden="true" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[15px] font-semibold tracking-tight" style={{ color: HOME_COLORS.text }}>{title}</span>
+                <span className="block text-[11.5px]" style={muted}>{hint}</span>
+              </span>
+              <ChevronRight size={18} style={muted} aria-hidden="true" />
+            </button>
+          ))}
+        </div>
       )}
     </div>
   );

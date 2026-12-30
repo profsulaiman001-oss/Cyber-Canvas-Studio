@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { ClipboardPaste, History, Loader2, QrCode, X } from 'lucide-react';
+import { ClipboardPaste, Download, History, Loader2, QrCode, X } from 'lucide-react';
 import QrScanner from '@/components/handoff/QrScanner';
 import { IncomingFile } from '@/components/handoff/ReceiveFromPcSheet';
 import { useToast } from '@/hooks/use-toast';
 import { canReceiveFromPc, parseHandoff, type HandoffTarget } from '@/lib/handoff';
 import { readLastPc, rememberPc } from '@/lib/lastPc';
-import { HOME_COLORS, linkCard } from './shared';
+import { HOME_COLORS } from './shared';
+import LinkSection from './LinkSection';
 
 /** The desktop app ends a sharing session, and its code, after this long. */
 const SESSION_MS = 5 * 60 * 1000;
@@ -17,7 +18,7 @@ const CORNERS = [
   'bottom-0 right-0 rounded-br-2xl border-b-2 border-r-2',
 ];
 
-/** Full-page "Receive from PC": scan the desktop QR code, or type its address. */
+/** The hub's "Receive" card: scan the desktop QR code, or type its address. */
 export default function ReceiveTab() {
   const { toast } = useToast();
   const available = canReceiveFromPc();
@@ -99,52 +100,28 @@ export default function ReceiveTab() {
   };
 
   return (
-    <section className="relative mx-auto flex w-full max-w-md flex-col pb-4" aria-labelledby="receive-title" data-testid="receive-page">
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -inset-x-4 -top-4 h-56"
-        style={{ background: 'radial-gradient(50% 60% at 50% 30%, rgba(0,245,255,0.14) 0%, rgba(0,245,255,0) 100%)' }}
-      />
-
-      <div className="relative flex flex-col items-center gap-3 pb-4 pt-1 text-center">
-        <h2 id="receive-title" className="sr-only" style={{ color: HOME_COLORS.text }}>Receive from PC</h2>
-        <p
-          className="flex h-7 items-center gap-2 rounded-full px-3 text-xs font-medium"
-          style={{ color: available ? HOME_COLORS.accent : HOME_COLORS.muted, background: HOME_COLORS.inset, boxShadow: 'inset 0 0 0 1px rgba(0,245,255,0.18)' }}
-        >
-          <span
-            aria-hidden="true"
-            className="h-1.5 w-1.5 rounded-full"
-            style={available ? { background: HOME_COLORS.accent, boxShadow: `0 0 8px ${HOME_COLORS.accent}` } : { background: HOME_COLORS.muted }}
-          />
-          {available ? 'Ready on local Wi-Fi' : 'Needs the Android app'}
-        </p>
-      </div>
-
-      <div className="relative flex flex-col items-center gap-3.5 rounded-3xl p-4" style={linkCard}>
-        <div className={`relative w-full p-3 ${scanning ? '' : 'max-w-[184px]'}`}>
-          {CORNERS.map((corner) => (
-            <span
-              key={corner}
-              aria-hidden="true"
-              className={`pointer-events-none absolute h-8 w-8 ${corner}`}
-              style={{ borderColor: HOME_COLORS.accent, filter: 'drop-shadow(0 0 5px rgba(0,245,255,0.45))' }}
-            />
-          ))}
-          {scanning ? (
+    <div data-testid="receive-page">
+      <LinkSection id="receive" icon={Download} title="Receive" hint="On your PC, choose File, then Send to Phone">
+        {scanning ? (
+          <div className="relative w-full p-3">
+            {CORNERS.map((corner) => (
+              <span
+                key={corner}
+                aria-hidden="true"
+                className={`pointer-events-none absolute h-8 w-8 ${corner}`}
+                style={{ borderColor: HOME_COLORS.accent, filter: 'drop-shadow(0 0 5px rgba(0,245,255,0.45))' }}
+              />
+            ))}
             <QrScanner onResult={receive} onError={(message) => { setScanning(false); setError(message); }} />
-          ) : (
-            <div className="flex aspect-square items-center justify-center rounded-xl" style={{ background: HOME_COLORS.inset }}>
-              {busy
-                ? <Loader2 size={44} className="animate-spin motion-reduce:animate-none" style={{ color: HOME_COLORS.accent }} />
-                : <QrCode size={72} strokeWidth={1.25} style={{ color: HOME_COLORS.muted }} />}
-            </div>
-          )}
-        </div>
-
-        <p className="text-center text-xs" style={{ color: HOME_COLORS.muted }} role="status">
-          {busy ? 'Receiving project…' : 'On your PC, choose File, then Send to Phone'}
-        </p>
+          </div>
+        ) : (
+          <div className="flex h-24 items-center justify-center rounded-2xl" style={{ background: HOME_COLORS.inset }}>
+            {busy
+              ? <Loader2 size={40} className="animate-spin motion-reduce:animate-none" style={{ color: HOME_COLORS.accent }} />
+              : <QrCode size={52} strokeWidth={1.25} style={{ color: HOME_COLORS.muted }} aria-hidden="true" />}
+          </div>
+        )}
+        {busy && <p className="text-center text-xs" style={{ color: HOME_COLORS.muted }} role="status">Receiving project…</p>}
 
         <button
           type="button"
@@ -159,14 +136,6 @@ export default function ReceiveTab() {
           {scanning ? <X size={19} /> : <QrCode size={19} />}
           {scanning ? 'Stop camera' : 'Scan QR Code'}
         </button>
-      </div>
-
-      <div className="flex items-center gap-3 py-4">
-        <span className="h-px flex-1 bg-white/10" />
-        <span className="text-xs" style={{ color: HOME_COLORS.muted }}>or connect manually</span>
-        <span className="h-px flex-1 bg-white/10" />
-      </div>
-
       <form className="flex gap-2" onSubmit={(event) => { event.preventDefault(); receive(text); }}>
         <div
           className="flex h-12 min-w-0 flex-1 items-center rounded-2xl border border-white/10 focus-within:border-cyan-400/60"
@@ -209,14 +178,14 @@ export default function ReceiveTab() {
         </button>
       </form>
 
-      {error && <p className="mt-3 text-xs text-red-400" role="alert">{error}</p>}
+      {error && <p className="text-xs text-red-400" role="alert">{error}</p>}
 
       {available && lastPc && (
         <button
           type="button"
           onClick={() => void reconnect()}
           disabled={busy}
-          className="mt-3 flex min-h-[40px] max-w-full items-center gap-2 self-start rounded-full px-3.5 text-xs font-medium active:bg-white/10 disabled:opacity-40"
+          className="flex min-h-[40px] max-w-full items-center gap-2 self-start rounded-full px-3.5 text-xs font-medium active:bg-white/10 disabled:opacity-40"
           style={{ color: HOME_COLORS.text, boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.12)' }}
           data-testid="receive-reconnect"
         >
@@ -224,6 +193,7 @@ export default function ReceiveTab() {
           <span className="truncate">Reconnect to {lastPc.host}</span>
         </button>
       )}
-    </section>
+      </LinkSection>
+    </div>
   );
 }

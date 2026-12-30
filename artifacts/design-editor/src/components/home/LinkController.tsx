@@ -7,6 +7,7 @@ import { ClipboardPaste, Monitor, MousePointer2, Presentation, QrCode, Smartphon
 import { HOME_COLORS, linkCard } from './shared';
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import server from '../../../electron-link.js?raw';
+import { SHOWCASE_CSS, SHOWCASE_JS } from './showcaseSkin';
 import QrScanner from '@/components/handoff/QrScanner';
 import { toast } from '@/hooks/use-toast';
 import { parsePairing, type Pairing } from '@/lib/linkPairing';
@@ -24,17 +25,14 @@ let saved: Pairing | null = null; // survives tab switches, not an app restart
 // Obsidian skin for the embedded controller. Appended after the server's own CSS; electron-link.js is untouched.
 const THEME = `<style>h1,.card[role=status],#ping,#toast,.tabs{display:none!important}
 body{padding:0!important;background:transparent!important;max-width:none;color:#E8EDF4}
-.card{background:#0e1218;border:1px solid rgba(0,245,255,.12);border-radius:20px;padding:18px}
-#info{font-size:14px;color:#00f5ff;font-variant-numeric:tabular-nums;padding-bottom:12px;border-bottom:1px solid rgba(255,255,255,.07)}
-button{border-radius:16px}#sc #go,#sc .row:not(.alt) button{box-shadow:0 8px 22px -10px rgba(0,245,255,.65)}
-#sc .row.alt button,#sc #black{background:#141a23;border:1px solid rgba(0,245,255,.16);box-shadow:none}
-#cur,#nxt{border-radius:12px;background:#0B0E13}.next{padding-top:12px;border-top:1px solid rgba(255,255,255,.07)}</style>`;
+button{border-radius:16px}</style>`;
 const SHIM = `<script>window.WebSocket=parent.__spxSocket;window.fetch=function(){return Promise.resolve({status:200})}</script>`;
 const PAGE = server
   .slice(server.indexOf('const PAGE = `') + 14, server.lastIndexOf('`;'))
   .replace(/\\\\/g, '\\')
   .replace('<style>', `${SHIM}<style>`)
-  .replace('</head>', `${THEME}</head>`);
+  .replace('</head>', `${THEME}${SHOWCASE_CSS}</head>`)
+  .replace('</body>', () => `${SHOWCASE_JS}</body>`); // function form: the script may contain $ sequences
 
 const cyan = HOME_COLORS.accent;
 

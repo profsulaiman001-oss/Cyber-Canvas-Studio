@@ -48,3 +48,4 @@ jobs:
         with:
           name: Spiexel-Setup
           path: artifacts/design-editor/dist-electron/*.exe
+          retention-days: 3

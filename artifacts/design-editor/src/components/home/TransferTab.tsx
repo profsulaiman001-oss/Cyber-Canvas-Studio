@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { Check, FileUp, Loader2, Send } from 'lucide-react';
 import ReceiveTab from './ReceiveTab';
+import LinkController from './LinkController';
 import { HOME_COLORS, panelStyle } from './shared';
 import { createProject, type Project } from '@/hooks/useProjects';
 import { useEditor, type CanvasBgConfig } from '@/store/editorStore';
@@ -11,7 +12,7 @@ import { prepareSpxDesign } from '@/lib/incomingProject';
 import { canReceiveFromPc, openSendToPc } from '@/lib/handoff';
 import { buildSpx, readSpx } from '@/utils/spxProject';
 
-const MODES = [['receive', 'Receive'], ['send', 'Send to PC'], ['import', 'Import .spx']] as const;
+const MODES = [['receive', 'Receive'], ['send', 'Send'], ['remote', 'Remote'], ['showcase', 'Showcase']] as const;
 const primary = 'flex h-12 w-full items-center justify-center gap-2 rounded-2xl text-sm font-semibold disabled:opacity-40';
 const primaryStyle = { background: HOME_COLORS.accent, color: '#041014' };
 const muted = { color: HOME_COLORS.muted };
@@ -26,6 +27,8 @@ interface Picked { bytes: ArrayBuffer; file: string; name: string; width: number
 export default function TransferTab({ projects, onOpen }: Props) {
   const { state, dispatch } = useEditor();
   const [mode, setMode] = useState<(typeof MODES)[number][0]>('receive');
+  const [importing, setImporting] = useState(false);
+  const [linked, setLinked] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [picked, setPicked] = useState<Picked | null>(null);
   const [error, setError] = useState('');
@@ -88,14 +91,14 @@ export default function TransferTab({ projects, onOpen }: Props) {
 
   return (
     <div className="mx-auto w-full max-w-md space-y-4 pb-4" data-testid="transfer-hub">
-      <div className="grid grid-cols-3 gap-1 rounded-2xl p-1" style={panelStyle} role="tablist" aria-label="Transfer mode">
+      <div className="grid grid-cols-4 gap-1 rounded-2xl p-1" style={panelStyle} role="tablist" aria-label="Link mode">
         {MODES.map(([id, label]) => (
           <button
             key={id}
             type="button"
             role="tab"
             aria-selected={mode === id}
-            onClick={() => setMode(id)}
+            onClick={() => { setMode(id); if (id === 'remote' || id === 'showcase') setLinked(true); }}
             className="h-10 rounded-xl text-xs font-semibold"
             style={mode === id ? { background: 'rgba(0,245,255,0.12)', color: HOME_COLORS.accent, boxShadow: 'inset 0 0 0 1px rgba(0,245,255,0.4)' } : muted}
           >
@@ -106,7 +109,15 @@ export default function TransferTab({ projects, onOpen }: Props) {
 
       {mode === 'receive' && <ReceiveTab />}
 
+      {linked && <LinkController mode={mode === 'showcase' ? 'showcase' : 'remote'} visible={mode === 'remote' || mode === 'showcase'} />}
+
       {mode === 'send' && (
+        <button type="button" className="h-10 w-full rounded-xl text-xs font-semibold" style={{ ...panelStyle, color: HOME_COLORS.accent }} onClick={() => setImporting(!importing)}>
+          {importing ? 'Back to Send to PC' : 'Import .spx file'}
+        </button>
+      )}
+
+      {mode === 'send' && !importing && (
         <>
           {projects.length === 0 && <p className="py-8 text-center text-sm" style={muted}>No saved projects yet. Create a design to send it.</p>}
           <ul className="space-y-2">
@@ -140,7 +151,7 @@ export default function TransferTab({ projects, onOpen }: Props) {
         </>
       )}
 
-      {mode === 'import' && (
+      {mode === 'send' && importing && (
         <>
           <input ref={input} type="file" accept=".spx,application/octet-stream,application/zip" hidden onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = ''; }} />
           <button type="button" onClick={() => input.current?.click()} disabled={busy} className="flex w-full flex-col items-center gap-2 rounded-3xl border border-dashed border-cyan-400/40 px-4 py-8" style={{ background: HOME_COLORS.panel }}>

@@ -19,7 +19,9 @@ export interface LinkSession {
   port: number;
   token: string;
 }
+export interface LinkDevice { id: string; name: string; ip: string; rttMs: number | null }
 export interface LinkState {
+  devices: LinkDevice[];
   linkStatus: LinkStatus;
   connectedDeviceCount: number;
   session: LinkSession | null;
@@ -30,7 +32,7 @@ interface LinkBridge {
   linkStart: (address?: string) => Promise<LinkSession | null>;
   linkStop: () => Promise<void>;
   linkSend: (message: LinkMessage) => Promise<number>;
-  onLinkStatus: (callback: (status: { count: number; error?: string }) => void) => () => void;
+  onLinkStatus: (callback: (status: { count: number; devices?: LinkDevice[]; error?: string }) => void) => () => void;
   onLinkMessage: (callback: (message: LinkMessage) => void) => () => void;
 }
 
@@ -44,7 +46,8 @@ export const remoteInput = { at: 0 };
 
 export const isLinkSupported = () => bridge() !== null;
 
-const OFF: LinkState = { linkStatus: 'off', connectedDeviceCount: 0, session: null, error: '' };
+const OFF: LinkState = { linkStatus: 'off', connectedDeviceCount: 0, devices: [], session: null, error: '' };
+const seenNames = new Set<string>();
 let state = OFF;
 let attempt = 0;
 let wired = false;
@@ -59,10 +62,19 @@ function set(next: LinkState) {
 function wire(api: LinkBridge) {
   if (wired) return;
   wired = true;
-  api.onLinkStatus(({ count, error }) => {
+  api.onLinkStatus(({ count, devices = [], error }) => {
+    if (error) toast({ title: error, variant: 'destructive' });
+    for (const d of devices) {
+      if (!d.name || state.devices.some((x) => x.id === d.id && x.name)) continue;
+      toast({ title: `${d.name} ${seenNames.has(d.name) ? 'reconnected' : 'connected'}` });
+      seenNames.add(d.name);
+    }
+    for (const d of state.devices) {
+      if (d.name && !devices.some((x) => x.id === d.id)) toast({ title: `${d.name} disconnected` });
+    }
     if (error) return set({ ...OFF, linkStatus: 'error', error });
     const had = state.connectedDeviceCount > 0 || state.linkStatus === 'disconnected';
-    set({ ...state, connectedDeviceCount: count, linkStatus: count ? 'connected' : had ? 'disconnected' : 'waiting' });
+    set({ ...state, connectedDeviceCount: count, devices, linkStatus: count ? 'connected' : had ? 'disconnected' : 'waiting' });
   });
   api.onLinkMessage((message) => {
     if (message.channel === 'link' && message.action === 'test-ping') toast({ title: 'Test ping received from your phone' });

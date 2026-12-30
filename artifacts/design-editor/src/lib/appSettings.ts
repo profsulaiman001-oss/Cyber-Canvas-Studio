@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { applySurface } from '@/lib/appearance';
 
 /**
@@ -46,6 +46,8 @@ export interface AppSettings {
   surface: AppSurface;
   /** Light haptic ticks on touch devices that support them. */
   haptics: boolean;
+  /** Friendly name shown on the PC when this phone is paired. */
+  deviceName: string;
   /** `high` renders the editor canvas at the device pixel ratio; `standard` at 1×. */
   previewQuality: PreviewQuality;
   /** How soon edits are written to local storage. */
@@ -60,6 +62,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   exportScale: '2',
   surface: 'obsidian',
   haptics: true,
+  deviceName: '',
   previewQuality: 'high',
   autoSave: 'instant',
 };
@@ -86,6 +89,7 @@ function sanitizeSettings(raw: unknown): AppSettings {
     exportScale: raw.exportScale === '1' || raw.exportScale === '3' || raw.exportScale === '4' ? raw.exportScale : '2',
     surface: APP_SURFACES.includes(raw.surface as AppSurface) ? (raw.surface as AppSurface) : d.surface,
     haptics: bool(raw.haptics, d.haptics),
+    deviceName: typeof raw.deviceName === 'string' ? raw.deviceName.slice(0, 32) : '',
     previewQuality: raw.previewQuality === 'standard' ? 'standard' : 'high',
     autoSave: AUTO_SAVE_MODES.includes(raw.autoSave as AutoSaveMode) ? (raw.autoSave as AutoSaveMode) : d.autoSave,
   };
@@ -113,8 +117,11 @@ export function loadAppSettings(): AppSettings {
   return { ...cached };
 }
 
+const CHANGED = 'spx:settings';
+
 export function saveAppSettings(settings: AppSettings): void {
   cached = { ...settings };
+  queueMicrotask(() => window.dispatchEvent(new Event(CHANGED)));
   try {
     localStorage.setItem(APP_SETTINGS_KEY, JSON.stringify(settings));
   } catch {
@@ -124,11 +131,15 @@ export function saveAppSettings(settings: AppSettings): void {
 
 export function useAppSettings() {
   const [settings, setSettings] = useState<AppSettings>(loadAppSettings);
-  const latest = useRef(settings);
+
+  useEffect(() => {
+    const sync = () => setSettings(loadAppSettings());
+    window.addEventListener(CHANGED, sync);
+    return () => window.removeEventListener(CHANGED, sync);
+  }, []);
 
   const update = useCallback((patch: Partial<AppSettings>) => {
-    const next = sanitizeSettings({ ...latest.current, ...patch });
-    latest.current = next;
+    const next = sanitizeSettings({ ...loadAppSettings(), ...patch });
     setSettings(next);
     saveAppSettings(next);
     applySurface(next.surface);
@@ -136,7 +147,6 @@ export function useAppSettings() {
 
   const reset = useCallback(() => {
     const next = { ...DEFAULT_APP_SETTINGS };
-    latest.current = next;
     setSettings(next);
     saveAppSettings(next);
     applySurface(next.surface);

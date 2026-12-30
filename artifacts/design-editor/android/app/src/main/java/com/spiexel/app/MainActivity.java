@@ -14,6 +14,7 @@ public class MainActivity extends BridgeActivity {
             setIntent(new Intent(Intent.ACTION_MAIN));
         }
         registerPlugin(IncomingFilePlugin.class);
+        registerPlugin(LinkSocketPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }

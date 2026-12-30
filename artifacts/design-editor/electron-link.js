@@ -48,6 +48,7 @@ function frame(opcode, data) {
 }
 
 export async function createLinkServer({ host, port = PREFERRED_PORT, onDevices, onMessage }) {
+  const report = () => onDevices(clients.size, [...clients].map((c) => ({ id: c.id, name: c.name, ip: c.ip, rttMs: c.rttMs })));
   const token = Array.from(randomBytes(6), (b) => ALPHABET[b % ALPHABET.length]).join('');
   const clients = new Set();
   const bad = new Map();
@@ -82,7 +83,7 @@ export async function createLinkServer({ host, port = PREFERRED_PORT, onDevices,
   const drop = (client) => {
     if (!clients.delete(client)) return;
     client.socket.destroy();
-    onDevices(clients.size);
+    report();
   };
 
   const handle = (client, text) => {
@@ -90,7 +91,14 @@ export async function createLinkServer({ host, port = PREFERRED_PORT, onDevices,
     try { m = JSON.parse(text); } catch { return; }
     if (!m || !CHANNELS.includes(m.channel) || typeof m.action !== 'string' || m.action.length > 64) return;
     if (m.channel === 'link' && m.action === 'ping') return sendTo(client, envelope('link', 'pong'));
-    if (m.channel === 'link' && m.action === 'pong') return;
+    if (m.channel === 'link' && m.action === 'pong') {
+      if (client.pinged) { client.rttMs = Date.now() - client.pinged; client.pinged = 0; report(); }
+      return;
+    }
+    if (m.channel === 'link' && m.action === 'hello') {
+      client.name = String(m.payload?.deviceName ?? '').trim().slice(0, 32) || 'Phone';
+      return report();
+    }
     if (m.channel === 'link' && m.action === 'test-ping') sendTo(client, envelope('link', 'test-ack'));
     onMessage({ channel: m.channel, action: m.action, payload: m.payload, ts: Number(m.ts) || Date.now() });
   };
@@ -105,7 +113,7 @@ export async function createLinkServer({ host, port = PREFERRED_PORT, onDevices,
     const accept = createHash('sha1').update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64');
     socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
 
-    const client = { socket, seen: Date.now() };
+    const client = { socket, seen: Date.now(), id: randomBytes(4).toString('hex'), ip: (socket.remoteAddress ?? '').replace('::ffff:', ''), name: '', rttMs: null, pinged: 0 };
     let buffer = Buffer.alloc(0);
     let parts = [];
     let size = 0;
@@ -150,7 +158,7 @@ export async function createLinkServer({ host, port = PREFERRED_PORT, onDevices,
     socket.on('data', read);
     socket.on('end', () => drop(client));
     socket.on('close', () => drop(client));
-    onDevices(clients.size);
+    report();
     if (head.length) read(head);
   });
 
@@ -163,7 +171,7 @@ export async function createLinkServer({ host, port = PREFERRED_PORT, onDevices,
   const beat = setInterval(() => {
     for (const client of clients) {
       if (Date.now() - client.seen > DEAD_MS) drop(client);
-      else sendTo(client, envelope('link', 'ping'));
+      else { client.pinged = Date.now(); sendTo(client, envelope('link', 'ping')); }
     }
   }, HEARTBEAT_MS);
 
@@ -232,7 +240,7 @@ async function start(sender, wanted) {
   };
   const server = await createLinkServer({
     host: address,
-    onDevices: (count) => emit('link:status', { count }),
+    onDevices: (count, devices) => emit('link:status', { count, devices }),
     onMessage: (message) => {
       if (message.channel === 'remote' && (message.action === 'cursor' || message.action === 'click')) {
         if (!sender.isDestroyed() && mine === generation) pointer(message.action, message.payload ?? {});
@@ -298,6 +306,7 @@ html{color-scheme:dark}#rm{--l:rgba(0,245,255,.14);--c:#00f5ff;font-size:13px}
 </style></head><body><h1>Spiexel Link</h1>
 <div class="card" role="status"><span id="dot"></span><b id="state">Reconnecting</b><small id="hint">Connecting to your PC…</small><small id="wake"></small></div>
 <button id="ping" disabled>Send Test Ping</button><div id="toast" aria-live="polite"></div>
+<div class="card" id="prefs"><label><input id="hap" type="checkbox"> Haptics</label><input id="dname" maxlength="32" aria-label="Device name" style="display:block;width:100%;margin-top:10px;min-height:44px;border-radius:10px;padding:0 10px;background:#05070a;color:#e6edf3;border:1px solid rgba(0,245,255,.3);font-size:16px"></div>
 <div class="tabs"><button id="t-sc" class="on">Showcase</button><button id="t-rm">Remote</button></div>
 <div class="card" id="sc"><b>Showcase Controller</b><small id="info">No presentation running</small>
 <button id="go" data-a="start">Start Presentation</button>
@@ -309,7 +318,7 @@ html{color-scheme:dark}#rm{--l:rgba(0,245,255,.14);--c:#00f5ff;font-size:13px}
 <div class="seg"><button id="m-pad" class="on">Trackpad</button><button id="m-dial">Jog Dial</button></div>
 <div id="padbox"><div id="track" aria-label="Canvas trackpad"></div><div class="bar"><button id="m-cur" class="on">Cursor</button><button id="m-move">Move</button><button data-r="deselect">Esc</button><button data-r="prevLayer">Prev<br>Layer</button><button data-r="nextLayer">Next<br>Layer</button></div></div>
 <div id="dialbox" hidden><div class="grid4" id="targets"></div><svg id="dial" viewBox="0 0 200 200" aria-label="Jog dial"><circle cx="100" cy="100" r="94" fill="#05070a" stroke="rgba(0,245,255,.3)"/><g stroke="rgba(0,245,255,.55)"><path d="M100 14v10" transform="rotate(0 100 100)"/><path d="M100 14v5" transform="rotate(10 100 100)"/><path d="M100 14v5" transform="rotate(20 100 100)"/><path d="M100 14v5" transform="rotate(30 100 100)"/><path d="M100 14v5" transform="rotate(40 100 100)"/><path d="M100 14v5" transform="rotate(50 100 100)"/><path d="M100 14v10" transform="rotate(60 100 100)"/><path d="M100 14v5" transform="rotate(70 100 100)"/><path d="M100 14v5" transform="rotate(80 100 100)"/><path d="M100 14v5" transform="rotate(90 100 100)"/><path d="M100 14v5" transform="rotate(100 100 100)"/><path d="M100 14v5" transform="rotate(110 100 100)"/><path d="M100 14v10" transform="rotate(120 100 100)"/><path d="M100 14v5" transform="rotate(130 100 100)"/><path d="M100 14v5" transform="rotate(140 100 100)"/><path d="M100 14v5" transform="rotate(150 100 100)"/><path d="M100 14v5" transform="rotate(160 100 100)"/><path d="M100 14v5" transform="rotate(170 100 100)"/><path d="M100 14v10" transform="rotate(180 100 100)"/><path d="M100 14v5" transform="rotate(190 100 100)"/><path d="M100 14v5" transform="rotate(200 100 100)"/><path d="M100 14v5" transform="rotate(210 100 100)"/><path d="M100 14v5" transform="rotate(220 100 100)"/><path d="M100 14v5" transform="rotate(230 100 100)"/><path d="M100 14v10" transform="rotate(240 100 100)"/><path d="M100 14v5" transform="rotate(250 100 100)"/><path d="M100 14v5" transform="rotate(260 100 100)"/><path d="M100 14v5" transform="rotate(270 100 100)"/><path d="M100 14v5" transform="rotate(280 100 100)"/><path d="M100 14v5" transform="rotate(290 100 100)"/><path d="M100 14v10" transform="rotate(300 100 100)"/><path d="M100 14v5" transform="rotate(310 100 100)"/><path d="M100 14v5" transform="rotate(320 100 100)"/><path d="M100 14v5" transform="rotate(330 100 100)"/><path d="M100 14v5" transform="rotate(340 100 100)"/><path d="M100 14v5" transform="rotate(350 100 100)"/></g><g id="knob" stroke="#00f5ff" stroke-width="2" fill="#00f5ff"><path d="M100 100V34"/><circle cx="100" cy="30" r="6"/></g><circle cx="100" cy="100" r="44" fill="#0f141c" stroke="rgba(0,245,255,.2)"/><text id="val" x="100" y="109" text-anchor="middle">0</text></svg></div></div>
-<div id="ctx"></div>
+<div id="info2" style="color:#8b98ab;font-size:12px;margin:0 2px 6px"></div><div id="ctx"></div><input id="asset" type="file" accept="image/*" hidden>
 <div class="deck"><div class="seg" id="cats"><button data-c="tools" class="on">Tools</button><button data-c="panels">Panels</button><button data-c="work">Workspace</button></div>
 <div class="grid4" id="tools"><button data-r="setTool" data-p="select">Select</button><button data-r="setTool" data-p="pan">Pan</button><button data-r="setTool" data-p="zoom">Zoom</button><button data-r="setTool" data-p="text">Text</button><button data-r="setTool" data-p="shape">Shape</button><button data-r="setTool" data-p="brush">Brush</button><button data-r="setTool" data-p="eraser">Eraser</button><button data-r="setTool" data-p="gradient">Gradient</button><button data-r="setTool" data-p="retouch">Retouch</button><button data-r="setTool" data-p="crop">Crop</button><button data-r="setTool" data-p="eyedropper">Eyedropper</button></div><div class="grid4" id="panels" hidden><button data-r="openPanel" data-p="layers">Layers</button><button data-r="openPanel" data-p="threeD">3D Extrusion</button><button data-r="openPanel" data-p="shadows">Shadows</button><button data-r="openPanel" data-p="effects">Effects</button><button data-r="openPanel" data-p="brushStudio">Brush Studio</button><button data-r="openPanel" data-p="animate">Animate</button></div><div class="grid4" id="work" hidden><button data-r="prevArtboard">Prev Page</button><button data-r="nextArtboard">Next Page</button><button data-r="toggleTimeline">Timeline</button><button data-r="undo">Undo</button><button data-r="redo">Redo</button><button data-r="save">Save</button><button data-r="fit">Fit</button><button id="m-pan" data-r="trackPan">Pan</button></div></div></div>
 <script>
@@ -318,14 +327,15 @@ function $(i){return document.getElementById(i)}
 function show(s,color,hint){$('state').textContent=s;$('dot').style.background=color;$('hint').textContent=hint;$('ping').disabled=s!=='Live'}
 function send(a){if(ws&&ws.readyState===1)ws.send(JSON.stringify({channel:'link',action:a,ts:Date.now()}))}
 function end(hint){done=true;clearTimeout(timer);show('Disconnected','#ff5d6c',hint)}
-function retry(){if(done)return;show('Reconnecting','#f5b942','Keep both devices on the same network.');clearTimeout(timer);timer=setTimeout(connect,delay);delay=Math.min(delay*2,8000)}
+var linked=false,down=false;
+function retry(){if(done)return;if(linked&&!down){down=true;note(false,'Connection lost, reconnecting')}show('Reconnecting','#f5b942','Keep both devices on the same network.');clearTimeout(timer);timer=setTimeout(connect,delay);delay=Math.min(delay*2,8000)}
 function connect(){
   if(done)return;
   var s=ws=new WebSocket('ws://'+location.host+'/ws?token='+encodeURIComponent(token));
   seen=Date.now();
-  s.onopen=function(){if(s!==ws)return;delay=500;seen=Date.now();show('Live','#3ddc84','Connected to your PC.');cast('hello');rc('hello')};
+  s.onopen=function(){if(s!==ws)return;delay=500;seen=Date.now();show('Live','#3ddc84','Connected to your PC.');hello();note(true,linked?'Reconnected to PC':'Connected to PC');linked=true;down=false;cast('hello');rc('hello')};
   s.onmessage=function(e){if(s!==ws)return;seen=Date.now();var m;try{m=JSON.parse(e.data)}catch(x){return}
-    if(m.channel==='showcase')return showcase(m);if(m.channel==='remote'){if(m.action==='state')remote(m.payload||{});else if(m.action==='ack')ack(m.payload||{});return}if(m.channel!=='link')return;if(m.action==='ping')send('pong');
+    if(m.channel==='showcase')return showcase(m);if(m.channel==='remote'){if(m.action==='selection:state')remote(m.payload||{});else if(m.action==='ack'){var q=m.payload||{};if(q.kind){buzz();note(q.ok,q.message)}else ack(q)}return}if(m.channel!=='link')return;if(m.action==='ping')send('pong');
     if(m.action==='test-ack'){$('toast').textContent='Ping received by PC';setTimeout(function(){$('toast').textContent=''},2000)}};
   s.onclose=function(e){if(s!==ws)return;ws=null;
     if(e.code===1001)return end('The PC stopped the server. Scan the new QR code.');
@@ -340,7 +350,7 @@ function paint(){var on=!!st.isPresenting;$('live').hidden=!on;$('go').textConte
   if(!on){$('info').textContent='No presentation running';return}
   src('cur',st.slideIndex);src('nxt',st.slideIndex+1);$('black').className=st.blackout?'on':'';$('black').textContent=st.blackout?'Lift Blackout':'Blackout Curtain';clock()}
 function showcase(m){var p=m.payload||{};
-  if(m.action==='state'){var began=p.isPresenting&&p.deckId!==deck;if(p.deckId!==deck){deck=p.deckId;thumbs={}}st=p;t0=Date.now()-p.elapsed;paint();if(began)$('sc').scrollIntoView({behavior:'smooth'})}
+  if(m.action==='state'){var began=p.isPresenting&&p.deckId!==deck;if(st.isPresenting&&p.isPresenting&&p.slideIndex!==st.slideIndex)buzz();if(p.deckId!==deck){deck=p.deckId;thumbs={}}st=p;t0=Date.now()-p.elapsed;paint();if(began)$('sc').scrollIntoView({behavior:'smooth'})}
   else if(m.action==='thumb'&&p.deckId===deck){thumbs[p.index]=p.src;paint()}}
 setInterval(clock,1000);
 $('sc').addEventListener('click',function(e){var a=e.target.getAttribute('data-a');if(a)cast(a)});
@@ -360,7 +370,15 @@ document.addEventListener('click',wake);
 document.addEventListener('visibilitychange',function(){wake();if(!done&&!document.hidden&&!ws){delay=500;clearTimeout(timer);connect()}});
 var rs={selectionType:'none',params:{}},mode='cursor',step=1,target='rotation',ctxKey='',pts={},g=null,out={x:0,y:0},pend=false,dv=0,da=null,dd=0,dp=false;
 function rc(a,p){if(ws&&ws.readyState===1)ws.send(JSON.stringify({channel:'remote',action:a,payload:p,ts:Date.now()}))}
-function buzz(){if(navigator.vibrate)navigator.vibrate(10)}
+var host=null;try{host=window.parent!==window&&window.parent.__spxHost||null}catch(x){}
+function get(k){try{return localStorage.getItem(k)}catch(x){return null}}
+function put(k,v){try{localStorage.setItem(k,v)}catch(x){}}
+function guess(){var m=navigator.userAgent.match(/Android [^;)]*; ([^;)]+)/),n=m?m[1].split(' Build')[0]:'';return n.length>1?n:/iPhone|iPad/.test(navigator.userAgent)?'iPhone':'Android phone'}
+function hello(){if(ws&&ws.readyState===1)ws.send(JSON.stringify({channel:'link',action:'hello',payload:{deviceName:(host?host.deviceName():get('spx-device'))||guess()},ts:Date.now()}))}
+function buzz(){if(host)host.haptic();else if(get('spx-haptics')!=='0'&&navigator.vibrate)navigator.vibrate(10)}
+$('prefs').hidden=!!host;$('hap').checked=get('spx-haptics')!=='0';$('dname').value=get('spx-device')||guess();
+$('hap').onchange=function(){put('spx-haptics',this.checked?'1':'0');buzz()};$('dname').onchange=function(){put('spx-device',this.value.trim());hello()};
+function note(ok,msg){if(host)host.toast(msg);else ack({ok:ok,message:msg})}
 function tab(r){if(r)setMode('cursor');$('rm').hidden=!r;$('sc').hidden=r;$('t-rm').className=r?'on':'';$('t-sc').className=r?'':'on';if(r)rc('hello');wake()}
 $('t-rm').onclick=function(){tab(true)};$('t-sc').onclick=function(){tab(false)};
 function view(d){$('dialbox').hidden=!d;$('padbox').hidden=d;$('m-dial').className=d?'on':'';$('m-pad').className=d?'':'on'}
@@ -368,21 +386,29 @@ $('m-pad').onclick=function(){view(false)};$('m-dial').onclick=function(){view(t
 function btn(label,a,p,on){return '<button data-r="'+a+'"'+(p===undefined?'':' data-p="'+p+'"')+(on?' class="on"':'')+'>'+label+'</button>'}
 function row(h){return '<div class="grid">'+h+'</div>'}
 function marks(){[].forEach.call(document.querySelectorAll('#tools button,#panels button'),function(b){var p=b.getAttribute('data-p');b.className=(b.getAttribute('data-r')==='setTool'?rs.activeTool===p:p==='brushStudio'?rs.activeTool==='brush':rs.activeTab===p)?'on':''})}
-function controls(){marks();var t=rs.selectionType,h='';
+function controls(){marks();var t=rs.selectionType,h='',q=rs.params||{};
+  var nudge=row(btn('1px','step',1,step===1)+btn('5px','step',5,step===5)+btn('10px','step',10,step===10))+row(btn('&larr;','dpad','-1,0')+btn('&uarr;','dpad','0,-1')+btn('&darr;','dpad','0,1')+btn('&rarr;','dpad','1,0'));
+  var acts=row(btn('Duplicate','duplicate')+btn(rs.locked?'Unlock':'Lock','toggleLock')+btn('Delete','delete')+btn('Layer Up','bringForward')+btn('Layer Down','sendBackward'));
+  var fade=btn('Opacity &minus;','opacity',-10)+btn('Opacity +','opacity',10);
   if(rs.activeTab==='animate')h=row(btn(rs.isPlaying?'Pause':'Play','togglePlay')+btn('+ Keyframe','addKeyframe')+btn(rs.muted?'Unmute':'Mute','toggleMute'));
-  else if(t==='text')h=row(btn('Size &minus;','fontSize',-2)+btn('Size +','fontSize',2)+btn('Bold','bold',undefined,rs.bold))+row(btn('L','align','left',rs.align==='left')+btn('C','align','center',rs.align==='center')+btn('R','align','right',rs.align==='right'));
-  else if(t!=='none')h=row(btn('1px','step',1,step===1)+btn('5px','step',5,step===5)+btn('10px','step',10,step===10))+row('<span style="flex:1 0 28%"></span>'+btn('&uarr;','dpad','0,-1')+'<span style="flex:1 0 28%"></span>'+btn('&larr;','dpad','-1,0')+btn('&darr;','dpad','0,1')+btn('&rarr;','dpad','1,0'))+row(btn('Duplicate','duplicate')+btn(rs.locked?'Unlock':'Lock','toggleLock')+btn('Delete','delete')+btn('Layer Up','bringForward')+btn('Layer Down','sendBackward'));
-
+  else if(t==='text')h=row(btn('Size &minus;','fontSize',-2)+btn('Size +','fontSize',2)+btn('Bold','bold',undefined,rs.bold))+row(btn('L','align','left',rs.align==='left')+btn('C','align','center',rs.align==='center')+btn('R','align','right',rs.align==='right'))+row(btn('Typography','openPanel','typography'));
+  else if(t==='image')h=row(fade+btn('Blur &minus;','blur',-5)+btn('Blur +','blur',5)+btn('Adjust','openPanel','adjust')+btn('Replace','replace'))+nudge+acts;
+  else if(t==='shape')h=row(btn('Fill','openPanel','fill')+btn('Stroke','openPanel','stroke')+btn('Radius','openPanel','properties')+btn('3D Depth','openPanel','threeD'))+nudge+acts;
+  else if(t==='group')h=row(fade)+nudge+acts;
+  else h=row(btn('Text','setTool','text')+btn('Shape','setTool','shape')+btn('Undo','undo'));
+  $('info2').textContent=t==='none'?'Nothing selected':t==='text'?'Text, '+rs.fontSize+' px, '+(rs.params||{}).opacity+'%':t.charAt(0).toUpperCase()+t.slice(1)+', opacity '+q.opacity+'%'+(t==='image'?', blur '+q.blur+'%':t==='shape'?', radius '+rs.cornerRadius:'');
   if(h!==ctxKey){ctxKey=h;$('ctx').innerHTML=h}}
 function setMode(m){if(mode==='layer'&&m!=='layer'){if(out.x||out.y)send_move();rc('release')}mode=m;out={x:0,y:0};$('m-cur').className=m==='cursor'?'on':'';$('m-move').className=m==='layer'?'on':'';$('m-pan').className=m==='pan'?'on':''}
 $('m-cur').onclick=function(){setMode('cursor')};$('m-move').onclick=function(){setMode('layer')};
 var ackT;function ack(p){var e=$('ack');if(!e){e=document.createElement('div');e.id='ack';e.setAttribute('aria-live','polite');e.style.cssText='position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom,0px));padding:8px 14px;border-radius:99px;background:#0f141c;border:1px solid;font-size:13px;white-space:nowrap;pointer-events:none;z-index:99';document.body.appendChild(e)}e.textContent=p.message||'';e.style.color=p.ok?'#00f5ff':'#f5b942';e.hidden=false;clearTimeout(ackT);ackT=setTimeout(function(){e.hidden=true},1800)}
 $('cats').onclick=function(e){var k=e.target.getAttribute('data-c');if(!k)return;['tools','panels','work'].forEach(function(n){$(n).hidden=n!==k});[].forEach.call(this.children,function(b){b.className=b.getAttribute('data-c')===k?'on':''})};
 $('rm').addEventListener('click',function(e){var t=e.target.closest('[data-r]');if(!t)return;var a=t.getAttribute('data-r'),p=t.getAttribute('data-p');if(!a)return;buzz();
+  if(a==='replace'){$('asset').click();return}
   if(a==='trackPan'){setMode('pan');view(false)}
   else if(a==='step'){step=+p;controls()}
   else if(a==='dpad'){var d=p.split(',');rc('nudge',{dx:d[0]*step,dy:d[1]*step})}
   else if(a==='fontSize')rc(a,{delta:+p});
+  else if(a==='opacity'||a==='blur')rc('adjustParam',{target:a,delta:+p});
   else if(a==='fit')rc('fitToScreen');
   else if(a==='save')rc('saveProject');
   else rc(a,a==='setTool'?{tool:p}:a==='openPanel'?{panel:p}:a==='align'?{value:p}:undefined)});
@@ -402,7 +428,10 @@ $('dial').onpointermove=function(e){if(da===null)return;var a=angle(e),d=((a-da+
   var k=target==='rotation'?90:target==='timeline'?1:target==='3dDepth'?5:50;if(Math.floor(old/k)!==Math.floor(n/k))buzz();
   shown();if(!dp){dp=true;requestAnimationFrame(dflush)}};
 $('dial').onpointerup=$('dial').onpointercancel=function(){dflush();da=null};
-function remote(p){rs=p;controls();sync()}
+function remote(p){var changed=p.selectionKey!==rs.selectionKey;rs=p;if(changed){buzz();if(p.selectionType==='none')setMode('cursor')}controls();sync()}
+$('asset').onchange=function(){var f=this.files[0];this.value='';if(!f)return;var img=new Image(),u=URL.createObjectURL(f);
+  img.onload=function(){URL.revokeObjectURL(u);var max=1600,d='';do{var k=Math.min(1,max/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(img.width*k));c.height=Math.max(1,Math.round(img.height*k));c.getContext('2d').drawImage(img,0,0,c.width,c.height);d=c.toDataURL('image/webp',.85);max=Math.round(max*.75)}while(d.length>900000&&max>200);rc('replaceAsset',{src:d})};
+  img.onerror=function(){URL.revokeObjectURL(u);note(false,'Could not read that image')};img.src=u};
 function span(a,b){return {d:Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY),x:(a.clientX+b.clientX)/2,y:(a.clientY+b.clientY)/2}}
 function send_move(){pend=false;if(out.x||out.y){if(mode==='cursor'){var k=1.4+Math.min(2,Math.hypot(out.x,out.y)/14);rc('cursor',{dx:out.x*k,dy:out.y*k})}else if(mode==='pan')rc('pan',{dx:out.x*2,dy:out.y*2});else{var z=rs.zoom||1;rc('nudge',{dx:out.x/z,dy:out.y/z})}}out={x:0,y:0}}
 var tr=$('track'),prev=0,tapAt=0,taps=0;

@@ -1,8 +1,8 @@
 import { useRef, useState } from 'react';
-import { Check, FileUp, Loader2, Send } from 'lucide-react';
+import { Check, Download, FileUp, FolderInput, Loader2, MousePointer2, Presentation, Send } from 'lucide-react';
 import ReceiveTab from './ReceiveTab';
 import LinkController from './LinkController';
-import { HOME_COLORS, panelStyle } from './shared';
+import { HOME_COLORS, linkCard } from './shared';
 import { createProject, type Project } from '@/hooks/useProjects';
 import { useEditor, type CanvasBgConfig } from '@/store/editorStore';
 import { resolveCanvasBackground } from '@/lib/canvasBackground';
@@ -12,9 +12,10 @@ import { prepareSpxDesign } from '@/lib/incomingProject';
 import { canReceiveFromPc, openSendToPc } from '@/lib/handoff';
 import { buildSpx, readSpx } from '@/utils/spxProject';
 
-const MODES = [['receive', 'Receive'], ['send', 'Send'], ['remote', 'Remote'], ['showcase', 'Showcase']] as const;
+const MODES = [['receive', 'Receive', Download], ['send', 'Send', Send], ['remote', 'Remote', MousePointer2], ['showcase', 'Showcase', Presentation]] as const;
+const SEND_VIEWS = [[false, 'Send to PC', 'Share a saved project', Send], [true, 'Import .spx', 'Open a file on this phone', FolderInput]] as const;
 const primary = 'flex h-12 w-full items-center justify-center gap-2 rounded-2xl text-sm font-semibold disabled:opacity-40';
-const primaryStyle = { background: HOME_COLORS.accent, color: '#041014' };
+const primaryStyle = { background: HOME_COLORS.accent, color: '#041014', boxShadow: '0 10px 28px -10px rgba(0,245,255,0.65)' };
 const muted = { color: HOME_COLORS.muted };
 
 interface Props {
@@ -91,20 +92,25 @@ export default function TransferTab({ projects, onOpen }: Props) {
 
   return (
     <div className="mx-auto w-full max-w-md space-y-4 pb-4" data-testid="transfer-hub">
-      <div className="grid grid-cols-4 gap-1 rounded-2xl p-1" style={panelStyle} role="tablist" aria-label="Link mode">
-        {MODES.map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            role="tab"
-            aria-selected={mode === id}
-            onClick={() => { setMode(id); if (id === 'remote' || id === 'showcase') setLinked(true); }}
-            className="h-10 rounded-xl text-xs font-semibold"
-            style={mode === id ? { background: 'rgba(0,245,255,0.12)', color: HOME_COLORS.accent, boxShadow: 'inset 0 0 0 1px rgba(0,245,255,0.4)' } : muted}
-          >
-            {label}
-          </button>
-        ))}
+      <div className="grid grid-cols-4 border-b border-white/[0.06]" role="tablist" aria-label="Link mode">
+        {MODES.map(([id, label, Icon]) => {
+          const active = mode === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => { setMode(id); if (id === 'remote' || id === 'showcase') setLinked(true); }}
+              className={`-mb-px flex min-h-[56px] min-w-0 flex-col items-center justify-center gap-1 border-b-2 py-2 text-[11px] font-semibold leading-none transition-colors ${active ? 'border-primary text-primary' : 'border-transparent text-muted-foreground'}`}
+              style={active ? { textShadow: '0 0 8px rgba(0,245,255,0.55)' } : undefined}
+            >
+              <Icon size={17} aria-hidden="true" />
+              <span className="max-w-full truncate">{label}</span>
+              <span className={`h-1 w-1 rounded-full ${active ? 'bg-primary shadow-[0_0_6px_rgba(0,245,255,0.9)]' : ''}`} aria-hidden="true" />
+            </button>
+          );
+        })}
       </div>
 
       {mode === 'receive' && <ReceiveTab />}
@@ -112,9 +118,22 @@ export default function TransferTab({ projects, onOpen }: Props) {
       {linked && <LinkController mode={mode === 'showcase' ? 'showcase' : 'remote'} visible={mode === 'remote' || mode === 'showcase'} />}
 
       {mode === 'send' && (
-        <button type="button" className="h-10 w-full rounded-xl text-xs font-semibold" style={{ ...panelStyle, color: HOME_COLORS.accent }} onClick={() => setImporting(!importing)}>
-          {importing ? 'Back to Send to PC' : 'Import .spx file'}
-        </button>
+        <div className="grid grid-cols-2 gap-2">
+          {SEND_VIEWS.map(([value, title, hint, Icon]) => (
+            <button
+              key={title}
+              type="button"
+              aria-pressed={importing === value}
+              onClick={() => setImporting(value)}
+              className="min-w-0 rounded-2xl p-3 text-left"
+              style={{ ...linkCard, ...(importing === value && { border: `1px solid ${HOME_COLORS.accent}` }) }}
+            >
+              <Icon size={16} aria-hidden="true" style={{ color: HOME_COLORS.accent }} />
+              <span className="mt-2 block text-sm font-semibold" style={{ color: HOME_COLORS.text }}>{title}</span>
+              <span className="block text-[11px]" style={muted}>{hint}</span>
+            </button>
+          ))}
+        </div>
       )}
 
       {mode === 'send' && !importing && (
@@ -128,7 +147,7 @@ export default function TransferTab({ projects, onOpen }: Props) {
                   aria-pressed={p.id === selected}
                   onClick={() => setSelected(p.id)}
                   className="flex w-full items-center gap-3 rounded-2xl p-2.5 text-left"
-                  style={{ ...panelStyle, border: `1px solid ${p.id === selected ? HOME_COLORS.accent : HOME_COLORS.hairline}` }}
+                  style={{ ...linkCard, border: `1px solid ${p.id === selected ? HOME_COLORS.accent : HOME_COLORS.border}` }}
                 >
                   {p.thumbnail
                     ? <img src={p.thumbnail} alt="" className="h-14 w-14 shrink-0 rounded-lg object-contain" />
@@ -160,7 +179,7 @@ export default function TransferTab({ projects, onOpen }: Props) {
           </button>
           {error && <p className="text-xs text-red-400" role="alert">{error}</p>}
           {picked && (
-            <div className="space-y-3 rounded-3xl p-4" style={panelStyle}>
+            <div className="space-y-3 rounded-3xl p-4" style={linkCard}>
               {picked.preview && <img src={picked.preview} alt="Project preview" className="mx-auto max-h-48 rounded-lg" />}
               <div>
                 <p className="truncate text-sm font-semibold" style={{ color: HOME_COLORS.text }}>{picked.name}</p>

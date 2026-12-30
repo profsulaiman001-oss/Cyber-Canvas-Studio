@@ -31,6 +31,9 @@ export const panelStyle = {
 const cardHover =
   'transition-[transform,box-shadow,border-color] duration-200 ease-out md:hover:-translate-y-0.5 md:hover:[border-color:rgba(0,245,255,0.28)] md:hover:[box-shadow:inset_0_1px_0_rgba(255,255,255,0.05),0_0_0_1px_rgba(0,245,255,0.08),0_18px_36px_-16px_rgba(0,0,0,0.8),0_0_28px_-12px_rgba(0,245,255,0.35)]';
 
+/** Link hub card: the panel surface with a cyan hairline. */
+export const linkCard = { ...panelStyle, border: `1px solid ${HOME_COLORS.border}` } as const;
+
 /** "Just now", "5 min ago", "Yesterday", or a short date. */
 export function formatUpdated(ts: number): string {
   if (!ts) return 'Never saved';

@@ -5,7 +5,7 @@ import { IncomingFile } from '@/components/handoff/ReceiveFromPcSheet';
 import { useToast } from '@/hooks/use-toast';
 import { canReceiveFromPc, parseHandoff, type HandoffTarget } from '@/lib/handoff';
 import { readLastPc, rememberPc } from '@/lib/lastPc';
-import { HOME_COLORS, panelStyle } from './shared';
+import { HOME_COLORS, linkCard } from './shared';
 
 /** The desktop app ends a sharing session, and its code, after this long. */
 const SESSION_MS = 5 * 60 * 1000;
@@ -121,7 +121,7 @@ export default function ReceiveTab() {
         </p>
       </div>
 
-      <div className="relative flex flex-col items-center gap-3.5 rounded-3xl p-4" style={panelStyle}>
+      <div className="relative flex flex-col items-center gap-3.5 rounded-3xl p-4" style={linkCard}>
         <div className={`relative w-full p-3 ${scanning ? '' : 'max-w-[184px]'}`}>
           {CORNERS.map((corner) => (
             <span

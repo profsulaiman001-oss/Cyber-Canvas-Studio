@@ -3,6 +3,8 @@
  * already serves, run in a same-origin frame with its socket routed natively.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { ClipboardPaste, Monitor, MousePointer2, Presentation, QrCode, Smartphone, X } from 'lucide-react';
+import { HOME_COLORS, linkCard } from './shared';
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import server from '../../../electron-link.js?raw';
 import QrScanner from '@/components/handoff/QrScanner';
@@ -19,8 +21,20 @@ const Native = registerPlugin<{
 
 let saved: Pairing | null = null; // survives tab switches, not an app restart
 
+// Obsidian skin for the embedded controller. Appended after the server's own CSS; electron-link.js is untouched.
 const THEME = `<style>h1,.card[role=status],#ping,#toast,.tabs{display:none!important}
-body{padding:0!important;background:transparent!important;max-width:none}.card{border-radius:18px}</style>`;
+body{padding:0!important;background:transparent!important;max-width:none;color:#E8EDF4}
+.card{background:#0e1218;border:1px solid rgba(0,245,255,.12);border-radius:20px;padding:18px}
+#info{font-size:14px;color:#00f5ff;font-variant-numeric:tabular-nums;padding-bottom:12px;border-bottom:1px solid rgba(255,255,255,.07)}
+button{border-radius:16px}#sc #go,#sc .row:not(.alt) button{box-shadow:0 8px 22px -10px rgba(0,245,255,.65)}
+#sc .row.alt button,#sc #black,.dock button,.grid button,#chip{background:#141a23;border:1px solid rgba(0,245,255,.16);box-shadow:none}
+#cur,#nxt{border-radius:12px;background:#0B0E13}.next{padding-top:12px;border-top:1px solid rgba(255,255,255,.07)}
+.seg{gap:0;border-bottom:1px solid rgba(255,255,255,.07)}
+.seg button,.seg button.on{display:flex;flex:1;flex-direction:column;align-items:center;justify-content:center;gap:4px;background:none;border:0;border-bottom:2px solid transparent;border-radius:0;color:#8B98AB;font-size:11px;padding:6px 2px}
+.seg button.on{color:#00f5ff;border-bottom-color:#00f5ff;text-shadow:0 0 8px rgba(0,245,255,.55)}
+.seg button:after{content:"";width:4px;height:4px;border-radius:50%}.seg button.on:after{background:#00f5ff;box-shadow:0 0 6px #00f5ff}
+#track{border-radius:20px;background-color:#0B0E13;border-color:rgba(0,245,255,.16)}#dial:before{background:#0B0E13}
+.dock{background:#090c11;border-top:1px solid rgba(255,255,255,.07)}</style>`;
 const SHIM = `<script>window.WebSocket=parent.__spxSocket;window.fetch=function(){return Promise.resolve({status:200})}</script>`;
 const PAGE = server
   .slice(server.indexOf('const PAGE = `') + 14, server.lastIndexOf('`;'))
@@ -28,8 +42,7 @@ const PAGE = server
   .replace('<style>', `${SHIM}<style>`)
   .replace('</head>', `${THEME}</head>`);
 
-const cyan = '#00e5ff';
-const card = { background: 'linear-gradient(160deg,#151b24,#0b0f15)', border: '1px solid rgba(0,229,255,.22)' };
+const cyan = HOME_COLORS.accent;
 
 export default function LinkController({ mode, visible }: { mode: 'remote' | 'showcase'; visible: boolean }) {
   const [pair, setPair] = useState(saved);
@@ -117,46 +130,92 @@ export default function LinkController({ mode, visible }: { mode: 'remote' | 'sh
     new ResizeObserver(() => { if (frame.current && body.offsetHeight) frame.current.style.height = `${body.offsetHeight + 8}px`; }).observe(body);
   };
 
-  const pill = status === 'paired' ? 'Paired' : status === 'retry' ? 'Reconnecting' : 'Ready on local Wi-Fi';
+  const pill = status === 'paired' ? 'Connected PC' : 'Reconnecting';
+  const dot = status === 'paired' ? '#3ddc84' : '#f5b942';
+  const ModeIcon = mode === 'remote' ? MousePointer2 : Presentation;
+  const muted = { color: HOME_COLORS.muted };
 
   if (!supported) {
-    return visible ? <p className="rounded-2xl p-4 text-sm text-slate-300" style={card}>Remote and Showcase need the Spiexel Android app: secure web pages can’t reach your PC over local Wi-Fi.</p> : null;
+    return visible ? (
+      <div className="flex gap-3 rounded-2xl p-4" style={linkCard}>
+        <Smartphone size={18} className="shrink-0" style={{ color: cyan }} aria-hidden="true" />
+        <div>
+          <p className="text-sm font-semibold" style={{ color: HOME_COLORS.text }}>Needs the Spiexel Android app</p>
+          <p className="mt-0.5 text-xs" style={muted}>Secure web pages can’t reach your PC over local Wi-Fi.</p>
+        </div>
+      </div>
+    ) : null;
   }
 
   return (
     <div className="space-y-3" hidden={!visible}>
-      <div className="flex items-center gap-2 rounded-2xl px-3 py-2 text-xs text-slate-200" style={card} role="status">
-        <span className="h-2 w-2 rounded-full" style={{ background: status === 'paired' ? '#3ddc84' : status === 'retry' ? '#f5b942' : cyan }} />
-        <span className="min-w-0 flex-1 truncate">{pill}{pair && ` · ${pair.ip}`}{latency !== null && ` · ${latency} ms`}</span>
-        {pair && <button type="button" className="min-h-9 font-semibold" style={{ color: cyan }} onClick={() => { live.current?.close(); unpair(); }}>Disconnect</button>}
-      </div>
-
       {pair ? (
-        <iframe key={`${pair.ip}:${pair.port}:${pair.token}`} ref={frame} title="Spiexel Link controller" srcDoc={PAGE} onLoad={loaded} allow="screen-wake-lock" className="h-[70vh] w-full border-0" />
+        <>
+          <div className="flex items-center gap-3 rounded-2xl py-1.5 pl-3.5 pr-2" style={linkCard} role="status">
+            <Monitor size={17} style={{ color: cyan }} aria-hidden="true" />
+            <span className="min-w-0 flex-1">
+              <span className="block text-xs font-semibold" style={{ color: HOME_COLORS.text }}>{pill}</span>
+              <span className="block truncate text-[11px]" style={muted}>{pair.ip}{latency !== null && `, ${latency} ms`}</span>
+            </span>
+            <span className="relative flex h-2 w-2" aria-hidden="true">
+              {status === 'paired' && <span className="absolute inset-0 animate-ping rounded-full opacity-60 motion-reduce:hidden" style={{ background: dot }} />}
+              <span className="relative h-2 w-2 rounded-full" style={{ background: dot }} />
+            </span>
+            <button type="button" className="min-h-10 rounded-xl px-2 text-xs font-semibold" style={{ color: cyan }} onClick={() => { live.current?.close(); unpair(); }}>Disconnect</button>
+          </div>
+          <iframe key={`${pair.ip}:${pair.port}:${pair.token}`} ref={frame} title="Spiexel Link controller" srcDoc={PAGE} onLoad={loaded} allow="screen-wake-lock" className="h-[70vh] w-full border-0" />
+        </>
       ) : (
         <>
-          <p className="text-center text-sm text-slate-300">
-            {mode === 'remote' ? 'Scan your PC’s QR to use this phone as a trackpad and jog dial.' : 'Scan your PC’s QR to control your slides from this phone.'}
-          </p>
-          <div className="relative overflow-hidden rounded-3xl p-3" style={{ ...card, boxShadow: '0 0 48px -12px rgba(0,229,255,.45)' }}>
+          <div className="flex items-center gap-3 rounded-2xl p-3.5" style={linkCard}>
+            <ModeIcon size={18} className="shrink-0" style={{ color: cyan }} aria-hidden="true" />
+            <div>
+              <p className="text-sm font-semibold" style={{ color: HOME_COLORS.text }}>{mode === 'remote' ? 'Studio remote' : 'Slide controller'}</p>
+              <p className="text-xs" style={muted}>{mode === 'remote' ? 'Trackpad, jog dial and quick actions' : 'Previews, timer and laser pointer'}</p>
+            </div>
+          </div>
+
+          <div className="space-y-3 rounded-3xl p-4" style={linkCard}>
             {visible && scanning ? (
-              <>
+              <div className="relative overflow-hidden rounded-xl">
                 <QrScanner accept={accept} onResult={() => {}} onError={(message) => { setScanning(false); toast({ title: message }); }} />
                 <style>{'@keyframes spx-scan{from{top:8%}to{top:90%}}'}</style>
-                <span className="pointer-events-none absolute inset-x-8 h-px motion-reduce:hidden" style={{ background: cyan, boxShadow: `0 0 12px 2px ${cyan}`, animation: 'spx-scan 2s ease-in-out infinite alternate' }} />
-                {['left-5 top-5 border-l-2 border-t-2', 'right-5 top-5 border-r-2 border-t-2', 'bottom-5 left-5 border-b-2 border-l-2', 'bottom-5 right-5 border-b-2 border-r-2'].map((c) => (
-                  <span key={c} className={`pointer-events-none absolute h-7 w-7 rounded-sm border-cyan-400 ${c}`} />
-                ))}
-              </>
+                <span className="pointer-events-none absolute inset-x-6 h-px motion-reduce:hidden" style={{ background: cyan, boxShadow: `0 0 12px 2px ${cyan}`, animation: 'spx-scan 2s ease-in-out infinite alternate' }} />
+              </div>
             ) : (
-              <button type="button" className="h-32 w-full text-sm font-semibold" style={{ color: cyan }} onClick={() => setScanning(true)}>Scan QR code</button>
+              <div className="flex h-36 items-center justify-center rounded-xl" style={{ background: HOME_COLORS.inset }}>
+                <QrCode size={64} strokeWidth={1.25} style={muted} aria-hidden="true" />
+              </div>
             )}
+            <p className="text-center text-xs" style={muted}>Scan the Spiexel Link code on your PC</p>
+            <button
+              type="button"
+              onClick={() => setScanning((on) => !on)}
+              className="flex h-14 w-full items-center justify-center gap-2.5 rounded-2xl text-base font-semibold active:scale-[0.98]"
+              style={scanning
+                ? { color: cyan, boxShadow: 'inset 0 0 0 1px rgba(0,245,255,0.4)' }
+                : { color: '#041014', background: cyan, boxShadow: '0 10px 28px -10px rgba(0,245,255,0.65)' }}
+            >
+              {scanning ? <X size={19} /> : <QrCode size={19} />}
+              {scanning ? 'Stop camera' : 'Scan QR Code'}
+            </button>
           </div>
-          <div className="flex gap-2">
-            <input value={manual} onChange={(e) => setManual(e.target.value)} placeholder="URL, or IP and code" className="h-11 min-w-0 flex-1 rounded-xl bg-transparent px-3 text-sm text-slate-100" style={card} />
-            <button type="button" className="h-11 rounded-xl px-3 text-xs font-semibold text-slate-200" style={card} onClick={() => void navigator.clipboard.readText().then(setManual).catch(() => toast({ title: 'Long-press the box to paste.' }))}>Paste</button>
-            <button type="button" className="h-11 rounded-xl px-3 text-xs font-semibold" style={{ background: cyan, color: '#041014' }} onClick={() => accept(manual)}>Connect</button>
+
+          <div className="flex items-center gap-3 py-1">
+            <span className="h-px flex-1 bg-white/10" />
+            <span className="text-xs" style={muted}>or connect manually</span>
+            <span className="h-px flex-1 bg-white/10" />
           </div>
+
+          <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); accept(manual); }}>
+            <div className="flex h-12 min-w-0 flex-1 items-center rounded-2xl border border-white/10 focus-within:border-cyan-400/60" style={{ background: HOME_COLORS.inset }}>
+              <input value={manual} onChange={(e) => setManual(e.target.value)} placeholder="URL, or IP and code" aria-label="PC address and code" autoCapitalize="none" autoCorrect="off" spellCheck={false} className="h-full min-w-0 flex-1 select-text bg-transparent pl-3.5 text-base outline-none" style={{ color: HOME_COLORS.text }} />
+              <button type="button" aria-label="Paste address" className="flex h-11 w-11 shrink-0 items-center justify-center" style={muted} onClick={() => void navigator.clipboard.readText().then(setManual).catch(() => toast({ title: 'Long-press the box to paste.' }))}>
+                <ClipboardPaste size={18} />
+              </button>
+            </div>
+            <button type="submit" disabled={!manual.trim()} className="h-12 shrink-0 rounded-2xl px-4 text-sm font-semibold disabled:opacity-40" style={{ color: cyan, background: 'rgba(0,245,255,0.08)', boxShadow: 'inset 0 0 0 1px rgba(0,245,255,0.35)' }}>Connect</button>
+          </form>
         </>
       )}
     </div>

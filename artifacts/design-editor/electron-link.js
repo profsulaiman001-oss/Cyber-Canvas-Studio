@@ -256,6 +256,17 @@ button:disabled{opacity:.4}small{color:#8b949e;display:block;margin-top:6px}[hid
 #dial:before{content:"";position:absolute;inset:18px;border-radius:50%;background:#11141a;border:1px solid rgba(0,229,255,.3)}#val{position:relative;font-size:28px;color:#00e5ff}
 #knob{position:absolute;inset:0;pointer-events:none}#knob:after{content:"";position:absolute;top:4px;left:calc(50% - 5px);width:10px;height:10px;border-radius:50%;background:#00e5ff}
 .dock{position:sticky;bottom:0;background:#0d1117;padding:8px 0 env(safe-area-inset-bottom)}.dock button{flex:1}
+html{color-scheme:dark}#rm{--l:rgba(0,245,255,.14);--c:#00f5ff;font-size:13px}
+#rm button{width:auto;min-width:0;min-height:44px;margin:0;padding:4px 2px;border:1px solid var(--l);border-radius:10px;background:#0f141c;color:#c9d4e3;font:600 12px system-ui;touch-action:manipulation}
+#rm button.on{color:var(--c);border-color:var(--c);box-shadow:inset 0 0 14px rgba(0,245,255,.14)}#rm button:active{background:#16222c}
+#rm .deck{background:radial-gradient(120% 80% at 50% 0,rgba(0,245,255,.09),transparent 60%),#0a0d12;border:1px solid var(--l);border-radius:18px;padding:10px;margin-bottom:10px}
+#rm .seg{display:flex;margin-bottom:10px;border-bottom:1px solid rgba(255,255,255,.07)}
+#rm .seg button{flex:1;min-height:40px;border:0;border-bottom:2px solid transparent;border-radius:0;background:none;box-shadow:none;color:#8b98ab}
+#rm .seg button.on{color:var(--c);border-bottom-color:var(--c)}#rm .seg button:after{content:"";display:block;width:4px;height:4px;border-radius:2px;margin:3px auto 0}#rm .seg button.on:after{background:var(--c);box-shadow:0 0 6px var(--c)}
+#track{height:34vh;min-height:190px;border:1px solid var(--l);border-radius:12px;touch-action:none;background-color:#05070a;background-image:radial-gradient(rgba(0,245,255,.2) 1px,transparent 1px);background-size:22px 22px;box-shadow:inset 0 6px 18px #000}#track.on{border-color:var(--c)}
+.bar,.grid4{display:grid;gap:6px}.bar{grid-template-columns:repeat(5,1fr);margin-top:8px}.grid4{grid-template-columns:repeat(4,1fr)}
+#ctx .grid{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}#ctx .grid>*{flex:1 0 28%}
+#dial{display:block;width:min(62vw,240px);margin:6px auto;touch-action:none;user-select:none;-webkit-user-select:none}#val{fill:#00f5ff;font:600 26px system-ui;font-variant-numeric:tabular-nums}
 #toast{text-align:center;color:#00f5ff;min-height:24px}
 </style></head><body><h1>Spiexel Link</h1>
 <div class="card" role="status"><span id="dot"></span><b id="state">Reconnecting</b><small id="hint">Connecting to your PC…</small><small id="wake"></small></div>
@@ -267,12 +278,13 @@ button:disabled{opacity:.4}small{color:#8b949e;display:block;margin-top:6px}[hid
 <div class="next"><small>Next</small><img id="nxt" alt="Next slide"></div>
 <div class="row"><button data-a="prev">Previous</button><button data-a="next">Next</button></div>
 <div class="row alt"><button data-a="zoom-out">Zoom &minus;</button><button data-a="zoom-reset">Fit</button><button data-a="zoom-in">Zoom +</button></div>
-<button id="black" data-a="blackout">Blackout Curtain</button></div></div><div id="rm" hidden>
+<button id="black" data-a="blackout">Blackout Curtain</button></div></div><div id="rm" hidden><div class="deck">
 <div class="seg"><button id="m-pad" class="on">Trackpad</button><button id="m-dial">Jog Dial</button></div>
-<div id="padbox"><div id="track" aria-label="Canvas trackpad"></div><button id="chip">Pan Canvas</button></div>
-<div id="dialbox" hidden><div class="seg" id="targets"></div><div id="dial" aria-label="Jog dial"><i id="knob"></i><b id="val">0</b></div></div>
+<div id="padbox"><div id="track" aria-label="Canvas trackpad"></div><div class="bar"><button id="m-pan" class="on">Pan</button><button id="m-move">Move</button><button data-r="deselect">Deselect<br>Esc</button><button data-r="prevLayer">Prev<br>Layer</button><button data-r="nextLayer">Next<br>Layer</button></div></div>
+<div id="dialbox" hidden><div class="grid4" id="targets"></div><svg id="dial" viewBox="0 0 200 200" aria-label="Jog dial"><circle cx="100" cy="100" r="94" fill="#05070a" stroke="rgba(0,245,255,.3)"/><g stroke="rgba(0,245,255,.55)"><path d="M100 14v10" transform="rotate(0 100 100)"/><path d="M100 14v5" transform="rotate(10 100 100)"/><path d="M100 14v5" transform="rotate(20 100 100)"/><path d="M100 14v5" transform="rotate(30 100 100)"/><path d="M100 14v5" transform="rotate(40 100 100)"/><path d="M100 14v5" transform="rotate(50 100 100)"/><path d="M100 14v10" transform="rotate(60 100 100)"/><path d="M100 14v5" transform="rotate(70 100 100)"/><path d="M100 14v5" transform="rotate(80 100 100)"/><path d="M100 14v5" transform="rotate(90 100 100)"/><path d="M100 14v5" transform="rotate(100 100 100)"/><path d="M100 14v5" transform="rotate(110 100 100)"/><path d="M100 14v10" transform="rotate(120 100 100)"/><path d="M100 14v5" transform="rotate(130 100 100)"/><path d="M100 14v5" transform="rotate(140 100 100)"/><path d="M100 14v5" transform="rotate(150 100 100)"/><path d="M100 14v5" transform="rotate(160 100 100)"/><path d="M100 14v5" transform="rotate(170 100 100)"/><path d="M100 14v10" transform="rotate(180 100 100)"/><path d="M100 14v5" transform="rotate(190 100 100)"/><path d="M100 14v5" transform="rotate(200 100 100)"/><path d="M100 14v5" transform="rotate(210 100 100)"/><path d="M100 14v5" transform="rotate(220 100 100)"/><path d="M100 14v5" transform="rotate(230 100 100)"/><path d="M100 14v10" transform="rotate(240 100 100)"/><path d="M100 14v5" transform="rotate(250 100 100)"/><path d="M100 14v5" transform="rotate(260 100 100)"/><path d="M100 14v5" transform="rotate(270 100 100)"/><path d="M100 14v5" transform="rotate(280 100 100)"/><path d="M100 14v5" transform="rotate(290 100 100)"/><path d="M100 14v10" transform="rotate(300 100 100)"/><path d="M100 14v5" transform="rotate(310 100 100)"/><path d="M100 14v5" transform="rotate(320 100 100)"/><path d="M100 14v5" transform="rotate(330 100 100)"/><path d="M100 14v5" transform="rotate(340 100 100)"/><path d="M100 14v5" transform="rotate(350 100 100)"/></g><g id="knob" stroke="#00f5ff" stroke-width="2" fill="#00f5ff"><path d="M100 100V34"/><circle cx="100" cy="30" r="6"/></g><circle cx="100" cy="100" r="44" fill="#0f141c" stroke="rgba(0,245,255,.2)"/><text id="val" x="100" y="109" text-anchor="middle">0</text></svg></div></div>
 <div id="ctx"></div>
-<div class="dock"><button data-r="undo">Undo</button><button data-r="redo">Redo</button><button data-r="save">Save</button><button data-r="fit">Fit</button></div></div>
+<div class="deck"><div class="seg" id="cats"><button data-c="tools" class="on">Tools</button><button data-c="panels">Panels</button><button data-c="work">Workspace</button></div>
+<div class="grid4" id="tools"><button data-r="setTool" data-p="select">Select</button><button data-r="setTool" data-p="pan">Pan</button><button data-r="setTool" data-p="zoom">Zoom</button><button data-r="setTool" data-p="text">Text</button><button data-r="setTool" data-p="shape">Shape</button><button data-r="setTool" data-p="brush">Brush</button><button data-r="setTool" data-p="eraser">Eraser</button><button data-r="setTool" data-p="gradient">Gradient</button><button data-r="setTool" data-p="retouch">Retouch</button><button data-r="setTool" data-p="crop">Crop</button><button data-r="setTool" data-p="eyedropper">Eyedropper</button></div><div class="grid4" id="panels" hidden><button data-r="openPanel" data-p="layers">Layers</button><button data-r="openPanel" data-p="threeD">3D Extrusion</button><button data-r="openPanel" data-p="shadows">Shadows</button><button data-r="openPanel" data-p="effects">Effects</button><button data-r="openPanel" data-p="brushStudio">Brush Studio</button><button data-r="openPanel" data-p="animate">Animate</button></div><div class="grid4" id="work" hidden><button data-r="prevArtboard">Prev Artboard</button><button data-r="nextArtboard">Next Artboard</button><button data-r="toggleTimeline">Timeline</button><button data-r="undo">Undo</button><button data-r="redo">Redo</button><button data-r="save">Save</button><button data-r="fit">Fit</button></div></div></div>
 <script>
 var token=new URLSearchParams(location.search).get('token')||'',ws,delay=500,timer,seen=0,lock,done=false;
 function $(i){return document.getElementById(i)}
@@ -319,29 +331,32 @@ function wake(){
 }
 document.addEventListener('click',wake);
 document.addEventListener('visibilitychange',function(){wake();if(!done&&!document.hidden&&!ws){delay=500;clearTimeout(timer);connect()}});
-var rs={selectionType:'none',params:{}},mode='pan',step=1,target='rotation',ctxKey='',pts={},g=null,out={x:0,y:0,z:1},pend=false,dv=0,da=null,dd=0,dp=false;
+var rs={selectionType:'none',params:{}},mode='pan',step=1,target='rotation',ctxKey='',pts={},g=null,out={x:0,y:0},pend=false,dv=0,da=null,dd=0,dp=false;
 function rc(a,p){if(ws&&ws.readyState===1)ws.send(JSON.stringify({channel:'remote',action:a,payload:p,ts:Date.now()}))}
 function buzz(){if(navigator.vibrate)navigator.vibrate(10)}
 function tab(r){$('rm').hidden=!r;$('sc').hidden=r;$('t-rm').className=r?'on':'';$('t-sc').className=r?'':'on';if(r)rc('hello');wake()}
 $('t-rm').onclick=function(){tab(true)};$('t-sc').onclick=function(){tab(false)};
 function view(d){$('dialbox').hidden=!d;$('padbox').hidden=d;$('m-dial').className=d?'on':'';$('m-pad').className=d?'':'on'}
 $('m-pad').onclick=function(){view(false)};$('m-dial').onclick=function(){view(true)};
-$('chip').onclick=function(){mode=mode==='pan'?'layer':'pan';this.textContent=mode==='pan'?'Pan Canvas':'Move Layer'};
 function btn(label,a,p,on){return '<button data-r="'+a+'"'+(p===undefined?'':' data-p="'+p+'"')+(on?' class="on"':'')+'>'+label+'</button>'}
 function row(h){return '<div class="grid">'+h+'</div>'}
-function controls(){var t=rs.selectionType,h='';
+function marks(){[].forEach.call(document.querySelectorAll('#tools button,#panels button'),function(b){var p=b.getAttribute('data-p');b.className=(b.getAttribute('data-r')==='setTool'?rs.activeTool===p:p==='brushStudio'?rs.activeTool==='brush':rs.activeTab===p)?'on':''})}
+function controls(){marks();var t=rs.selectionType,h='';
   if(rs.activeTab==='animate')h=row(btn(rs.isPlaying?'Pause':'Play','togglePlay')+btn('+ Keyframe','addKeyframe')+btn(rs.muted?'Unmute':'Mute','toggleMute'));
   else if(t==='text')h=row(btn('Size &minus;','fontSize',-2)+btn('Size +','fontSize',2)+btn('Bold','bold',undefined,rs.bold))+row(btn('L','align','left',rs.align==='left')+btn('C','align','center',rs.align==='center')+btn('R','align','right',rs.align==='right'));
   else if(t!=='none')h=row(btn('1px','step',1,step===1)+btn('5px','step',5,step===5)+btn('10px','step',10,step===10))+row('<span style="flex:1 0 28%"></span>'+btn('&uarr;','dpad','0,-1')+'<span style="flex:1 0 28%"></span>'+btn('&larr;','dpad','-1,0')+btn('&darr;','dpad','0,1')+btn('&rarr;','dpad','1,0'))+row(btn('Duplicate','duplicate')+btn(rs.locked?'Unlock':'Lock','toggleLock')+btn('Delete','delete')+btn('Layer Up','bringForward')+btn('Layer Down','sendBackward'));
-  else h=row(['select','text','shape','brush','eraser','gradient','retouch'].map(function(n){return btn(n.charAt(0).toUpperCase()+n.slice(1),'setTool',n,rs.activeTool===n)}).join(''))+row(btn('Prev Artboard','prevArtboard')+btn('Next Artboard','nextArtboard'));
+
   if(h!==ctxKey){ctxKey=h;$('ctx').innerHTML=h}}
-$('rm').addEventListener('click',function(e){var a=e.target.getAttribute('data-r'),p=e.target.getAttribute('data-p');if(!a)return;buzz();
+function setMode(m){if(mode==='layer'&&m==='pan'){if(out.x||out.y)send_move();rc('release')}mode=m;out={x:0,y:0};$('m-pan').className=m==='pan'?'on':'';$('m-move').className=m==='layer'?'on':''}
+$('m-pan').onclick=function(){setMode('pan')};$('m-move').onclick=function(){setMode('layer')};
+$('cats').onclick=function(e){var k=e.target.getAttribute('data-c');if(!k)return;['tools','panels','work'].forEach(function(n){$(n).hidden=n!==k});[].forEach.call(this.children,function(b){b.className=b.getAttribute('data-c')===k?'on':''})};
+$('rm').addEventListener('click',function(e){var t=e.target.closest('[data-r]');if(!t)return;var a=t.getAttribute('data-r'),p=t.getAttribute('data-p');if(!a)return;buzz();
   if(a==='step'){step=+p;controls()}
   else if(a==='dpad'){var d=p.split(',');rc('nudge',{dx:d[0]*step,dy:d[1]*step})}
   else if(a==='fontSize')rc(a,{delta:+p});
   else if(a==='fit')rc('fitToScreen');
   else if(a==='save')rc('saveProject');
-  else rc(a,a==='setTool'?{tool:p}:a==='align'?{value:p}:undefined)});
+  else rc(a,a==='setTool'?{tool:p}:a==='openPanel'?{panel:p}:a==='align'?{value:p}:undefined)});
 var T={rotation:['Rotate',1,'°'],opacity:['Opacity',.5,'%'],'3dDepth':['3D Depth',.1,''],blur:['Blur',.3,'%'],timeline:['Timeline',0,'s']};
 function shown(){$('val').textContent=(target==='timeline'?dv.toFixed(2):Math.round(dv))+T[target][2]}
 function sync(){if(da!==null)return;dv=target==='timeline'?rs.timelineTime||0:(rs.params||{})[target]||0;shown()}
@@ -351,7 +366,7 @@ function angle(e){var r=$('dial').getBoundingClientRect();return Math.atan2(e.cl
 var turn=0;
 function dflush(){dp=false;if(dd){rc('adjustParam',{target:target,delta:dd});dd=0}}
 $('dial').onpointerdown=function(e){this.setPointerCapture(e.pointerId);da=angle(e)};
-$('dial').onpointermove=function(e){if(da===null)return;var a=angle(e),d=((a-da+540)%360)-180;da=a;turn+=d;$('knob').style.transform='rotate('+turn+'deg)';
+$('dial').onpointermove=function(e){if(da===null)return;var a=angle(e),d=((a-da+540)%360)-180;da=a;turn+=d;$('knob').setAttribute('transform','rotate('+turn+' 100 100)');
   var dur=rs.timelineDuration||5,v=d*(target==='timeline'?dur/360:T[target][1]),old=dv,n=dv+v;
   if(target!=='rotation')n=Math.max(0,Math.min(target==='timeline'?dur:target==='3dDepth'?40:100,n));
   dd+=n-old;dv=n;
@@ -359,25 +374,22 @@ $('dial').onpointermove=function(e){if(da===null)return;var a=angle(e),d=((a-da+
   shown();if(!dp){dp=true;requestAnimationFrame(dflush)}};
 $('dial').onpointerup=$('dial').onpointercancel=function(){dflush();da=null};
 function remote(p){rs=p;controls();sync()}
-function list(){return Object.keys(pts).map(function(k){return pts[k]})}
-function span(l){return {d:Math.hypot(l[0].x-l[1].x,l[0].y-l[1].y),x:(l[0].x+l[1].x)/2,y:(l[0].y+l[1].y)/2}}
-function send_move(){pend=false;var r=$('track').getBoundingClientRect();
-  if(out.z!==1)rc('zoom',{scaleFactor:out.z,centerX:out.cx,centerY:out.cy});
-  if(out.x||out.y){if(mode==='pan')rc('pan',{dx:out.x*2,dy:out.y*2});else{var z=rs.zoom||1;rc('nudge',{dx:out.x/z,dy:out.y/z})}}
-  out={x:0,y:0,z:1}}
-var tr=$('track');
-tr.onpointerdown=function(e){e.preventDefault();this.setPointerCapture(e.pointerId);if(!g)g={n:0,t:Date.now(),moved:false,pinch:0};
-  pts[e.pointerId]={x:e.clientX,y:e.clientY,sx:e.clientX,sy:e.clientY};var l=list();g.n=Math.max(g.n,l.length);if(l.length===2)g.pinch=span(l).d;tr.className='on'};
-tr.onpointermove=function(e){var p=pts[e.pointerId];if(!p)return;var dx=e.clientX-p.x,dy=e.clientY-p.y;p.x=e.clientX;p.y=e.clientY;
-  var l=list();if(Math.hypot(p.x-p.sx,p.y-p.sy)>10)g.moved=true;
-  if(l.length===2){var s=span(l),r=tr.getBoundingClientRect();if(!g.zooming&&Math.abs(s.d-g.pinch)>12){g.zooming=g.moved=true;g.pinch=s.d}
-    if(g.zooming&&g.pinch>0){out.z*=s.d/g.pinch;out.cx=(s.x-r.left)/r.width;out.cy=(s.y-r.top)/r.height;g.pinch=s.d}}
-  else if(l.length===1&&g.n===1&&g.moved){out.x+=dx;out.y+=dy}
-  if(!pend){pend=true;requestAnimationFrame(send_move)}};
-function lift(e){if(!pts[e.pointerId])return;delete pts[e.pointerId];if(list().length)return;
-  if(e.type==='pointerup'&&!g.moved&&Date.now()-g.t<350&&(g.n===2||g.n===3)){rc(g.n===2?'undo':'redo');buzz()}
+function span(a,b){return {d:Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY),x:(a.clientX+b.clientX)/2,y:(a.clientY+b.clientY)/2}}
+function send_move(){pend=false;if(out.x||out.y){if(mode==='pan')rc('pan',{dx:out.x*2,dy:out.y*2});else{var z=rs.zoom||1;rc('nudge',{dx:out.x/z,dy:out.y/z})}}out={x:0,y:0}}
+var tr=$('track'),prev=0;
+tr.addEventListener('touchstart',function(e){e.preventDefault();var l=e.targetTouches;if(!g)g={n:0,t:Date.now(),moved:false,at:{}};g.n=Math.max(g.n,l.length);
+  [].forEach.call(e.changedTouches,function(t){g.at[t.identifier]={x:t.clientX,y:t.clientY,sx:t.clientX,sy:t.clientY}});prev=0;if(l.length>1)out={x:0,y:0};tr.className='on'},{passive:false});
+tr.addEventListener('touchmove',function(e){e.preventDefault();if(!g)return;var l=e.targetTouches,dx=0,dy=0;
+  [].forEach.call(e.changedTouches,function(t){var p=g.at[t.identifier];if(!p)return;dx=t.clientX-p.x;dy=t.clientY-p.y;p.x=t.clientX;p.y=t.clientY;if(Math.hypot(p.x-p.sx,p.y-p.sy)>10)g.moved=true});
+  if(l.length!==2)prev=0;
+  if(l.length===2){var s=span(l[0],l[1]),r=tr.getBoundingClientRect();if(!prev){prev=s.d;return}var f=s.d/prev;if(Math.abs(f-1)<.006)return;prev=s.d;g.moved=true;
+    rc('zoom',{scaleFactor:Math.max(.85,Math.min(1.18,f)),centerX:(s.x-r.left)/r.width,centerY:(s.y-r.top)/r.height})}
+  else if(l.length===1&&g.n===1&&g.moved){out.x+=dx;out.y+=dy;if(!pend){pend=true;requestAnimationFrame(send_move)}}},{passive:false});
+function lift(e){prev=0;if(!g)return;if(e.type==='touchcancel'){out={x:0,y:0}}if(e.targetTouches.length)return;
+  if(e.type==='touchend'&&!g.moved&&Date.now()-g.t<300){var t=e.changedTouches[0],r=tr.getBoundingClientRect();
+    if(g.n===1)rc('tap',{x:(t.clientX-r.left)/r.width,y:(t.clientY-r.top)/r.height});else rc(g.n===2?'undo':'redo');buzz()}
   g=null;tr.className=''}
-tr.onpointerup=tr.onpointercancel=lift;
+tr.addEventListener('touchend',lift);tr.addEventListener('touchcancel',lift);
 pills();controls();
 wake();connect();
 </script></body></html>`;

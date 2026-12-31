@@ -242,7 +242,11 @@ const customImageLoading = new Map<string, Array<() => void>>();
  */
 export function getCustomTextureImage(source: string, onReady?: () => void): HTMLImageElement | null {
   const cached = customImageCache.get(source);
-  if (cached) return cached;
+  if (cached) {
+    customImageCache.delete(source);
+    customImageCache.set(source, cached); // most recently used
+    return cached;
+  }
   if (typeof Image === 'undefined') return null;
 
   const waiting = customImageLoading.get(source);
@@ -255,6 +259,8 @@ export function getCustomTextureImage(source: string, onReady?: () => void): HTM
   const img = new Image();
   img.onload = () => {
     customImageCache.set(source, img);
+    // ponytail: fixed LRU cap; raise it if a design uses more than 12 uploaded textures at once.
+    while (customImageCache.size > 12) customImageCache.delete(customImageCache.keys().next().value!);
     customImageLoading.delete(source);
     callbacks.forEach((cb) => cb());
   };

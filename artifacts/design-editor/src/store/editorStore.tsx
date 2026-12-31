@@ -1,4 +1,4 @@
-import { createContext, useContext, useReducer, ReactNode } from 'react';
+import { createContext, useContext, useMemo, useReducer, ReactNode } from 'react';
 import type { BrushPreset } from '@/hooks/useFabricCanvas';
 import { getBrushTip, type BrushBlend, type BrushSymmetry, type BrushTip } from '@/lib/brushTips';
 import { colorToHexInput, isValidColorInput, parseColor } from '@/components/editor/colorUtils';
@@ -343,9 +343,11 @@ function reducer(state: EditorState, action: EditorAction): EditorState {
       return { ...state, recentFonts: action.payload };
     }
     case 'SET_DIRTY':
-      return { ...state, isDirty: action.payload };
+      return state.isDirty === action.payload ? state : { ...state, isDirty: action.payload };
     case 'SET_UNDO_REDO':
-      return { ...state, canUndo: action.payload.canUndo, canRedo: action.payload.canRedo };
+      return state.canUndo === action.payload.canUndo && state.canRedo === action.payload.canRedo
+        ? state
+        : { ...state, canUndo: action.payload.canUndo, canRedo: action.payload.canRedo };
     case 'TOGGLE_GRID':
       return { ...state, gridEnabled: !state.gridEnabled };
     case 'TOGGLE_GUIDES':
@@ -462,7 +464,8 @@ const EditorContext = createContext<EditorContextType | null>(null);
 
 export function EditorProvider({ children }: { children: ReactNode }) {
   const [state, dispatch] = useReducer(reducer, initialState);
-  return <EditorContext.Provider value={{ state, dispatch }}>{children}</EditorContext.Provider>;
+  const value = useMemo(() => ({ state, dispatch }), [state]);
+  return <EditorContext.Provider value={value}>{children}</EditorContext.Provider>;
 }
 
 export function useEditor() {

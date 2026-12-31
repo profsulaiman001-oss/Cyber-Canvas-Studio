@@ -76,9 +76,16 @@ export async function createLinkServer({ host, port = PREFERRED_PORT, onDevices,
   });
 
   const write = (client, opcode, data) => {
-    if (!client.socket.destroyed) client.socket.write(frame(opcode, data));
+    if (client.socket.destroyed) return;
+    // A phone 16 MB behind is stalled: drop it so it reconnects with fresh state.
+    if (client.socket.writableLength > 16 * 1024 * 1024) return void drop(client);
+    client.socket.write(frame(opcode, data));
   };
-  const sendTo = (client, message) => write(client, 1, Buffer.from(JSON.stringify(message)));
+  const sendTo = (client, message) => {
+    // Live state is superseded by the next one, so skip it while the socket is backed up.
+    if (message.action === 'selection:state' && client.socket.writableLength > 256 * 1024) return;
+    write(client, 1, Buffer.from(JSON.stringify(message)));
+  };
 
   const drop = (client) => {
     if (!clients.delete(client)) return;

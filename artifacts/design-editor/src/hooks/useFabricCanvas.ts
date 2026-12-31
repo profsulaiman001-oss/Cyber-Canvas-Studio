@@ -2,7 +2,7 @@ import { useEffect, useRef, useCallback, useMemo, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { App as CapacitorApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
-import {
+import { getFilterBackend,
   Canvas,
   StaticCanvas,
   Rect,
@@ -448,6 +448,9 @@ function getEventClientPoint(event: unknown): { x?: number; y?: number } {
 const MULTI_SELECT_EVENT_FLAG = '__spiexelMultiSelect';
 /** A press longer than this is a long-press (context menu), never a toggle tap. */
 const MULTI_TAP_MAX_DURATION_MS = 450;
+const MIN_UNDO_STEPS = 20;
+const MAX_UNDO_STEPS = 100;
+const MAX_UNDO_CHARS = 16_000_000;
 /** Max finger / cursor travel (client px) that still counts as a tap. */
 const MULTI_TAP_SLOP_TOUCH_PX = 10;
 const MULTI_TAP_SLOP_MOUSE_PX = 4;
@@ -759,19 +762,20 @@ function objId(obj: FabricObject): string {
  * swatch, this preserves gradients, patterns, strokes, opacity, filters, and
  * image textures. Keep the background transparent: the panel supplies its own
  * dark preview surface instead of baking a grey checkerboard into the image. */
+let thumbCanvas: HTMLCanvasElement | null = null;
 function renderLayerThumbnail(obj: FabricObject): string | undefined {
   try {
     if (obj.type === 'group') {
       const group = obj as FabricObject & {
         toDataURL?: (options?: { format?: 'png'; multiplier?: number }) => string;
       };
-      const groupThumbnail = group.toDataURL?.({ format: 'png', multiplier: 0.5 });
+      const groupThumbnail = group.toDataURL?.({ format: 'png', multiplier: Math.min(0.5, 96 / Math.max(1, obj.getScaledWidth(), obj.getScaledHeight())) });
       if (groupThumbnail) return groupThumbnail;
     }
 
     const size = 96;
-    const canvas = document.createElement('canvas');
-    canvas.width = size;
+    const canvas = (thumbCanvas ??= document.createElement('canvas'));
+    canvas.width = size; // also clears the previous preview
     canvas.height = size;
     const ctx = canvas.getContext('2d');
     if (!ctx) return undefined;
@@ -803,21 +807,54 @@ function renderLayerThumbnail(obj: FabricObject): string | undefined {
   }
 }
 
+function sameLayers(a: ObjectMeta[], b: ObjectMeta[]): boolean {
+  return a.length === b.length && a.every((x, i) => {
+    const y = b[i];
+    return (Object.keys(y) as (keyof ObjectMeta)[]).every((k) => k === 'children' || x[k] === y[k])
+      && sameLayers(x.children ?? [], y.children ?? []);
+  });
+}
+
 function textureSignature(texture: ObjectTexture | undefined): string {
   if (!texture) return '';
   return [texture.key, texture.source ? texture.source.length : 0, texture.strength, texture.blend, texture.scale].join(':');
 }
 
+const sourceIds = new WeakMap<object, number>();
+let nextSourceId = 0;
+function sourceId(source: object | undefined): number {
+  if (!source) return 0;
+  let id = sourceIds.get(source);
+  if (!id) sourceIds.set(source, (id = ++nextSourceId));
+  return id;
+}
+
+/* Everything that changes a layer preview but is not in visualSignature. */
+function thumbnailKey(obj: FabricObject): string {
+  const o = obj as unknown as Record<string, any>;
+  const own = JSON.stringify([o.fontFamily, o.fontSize, o.fontWeight, o.fontStyle, o.textAlign, o.styles,
+    o.shadow, o.skewX, o.skewY, o.cropX, o.cropY, o.strokeDashArray, o.rx, o.ry, o.path, o.points, o.filters,
+    sourceId(o._element)]);
+  const children: FabricObject[] = obj.type === 'group' ? o.getObjects?.() ?? [] : [];
+  return own + children.map(thumbnailKey).join('');
+}
+
 function visualSignature(obj: FabricObject): string {
   const o = obj as FabricObject & Record<string, unknown>;
   let fill = String(o.fill ?? '');
-  try { fill = JSON.stringify(o.fill); } catch { /* use String fallback */ }
+  try {
+    const pattern = o.fill as unknown as { source?: object; patternTransform?: unknown; repeat?: string } | null;
+    fill = pattern && typeof pattern === 'object' && pattern.source
+      ? `pattern:${sourceId(pattern.source)}:${pattern.repeat}:${JSON.stringify(pattern.patternTransform ?? null)}`
+      : JSON.stringify(o.fill);
+  } catch { /* use String fallback */ }
   let imageSource = '';
   if (obj.type === 'image') {
     try {
       const getElement = o.getElement as (() => HTMLImageElement) | undefined;
       const element = getElement?.();
-      imageSource = element?.currentSrc || element?.src || '';
+      const src = element?.currentSrc || element?.src || '';
+      imageSource = `${sourceId(element)}:${src.length}:${src.slice(-32)}`;
     } catch { /* image may not be decoded yet */ }
   }
   const baseSignature = [
@@ -1699,6 +1736,12 @@ export function useFabricCanvas(
     setDragInfo(null);
   }, []);
 
+  const thumbCacheRef = useRef(new WeakMap<FabricObject, { key: string; url?: string }>());
+  const thumbQueueRef = useRef(new Map<FabricObject, string>());
+  const thumbTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const syncObjectsRef = useRef<() => void>(() => {});
+
   const syncObjects = useCallback(() => {
     const c = canvasRef.current;
     if (!c) return;
@@ -1726,30 +1769,11 @@ export function useFabricCanvas(
         const childObjects = obj.type === 'group'
           ? ((obj as FabricObject & { getObjects?: () => FabricObject[] }).getObjects?.() ?? [])
           : [];
-        // Generate a stable base64 thumbnail so it never shows a broken-image icon
-        let imgSrc: string | undefined;
-        if (obj.type === 'image') {
-          try {
-            const imgEl = o.getElement?.() as HTMLImageElement | undefined;
-            if (imgEl && imgEl.complete) {
-              const nw = imgEl.naturalWidth || imgEl.width || 0;
-              const nh = imgEl.naturalHeight || imgEl.height || 0;
-              if (nw > 0 && nh > 0) {
-                const maxSz = 50;
-                const scale = Math.min(1, maxSz / Math.max(nw, nh));
-                const tw = Math.max(1, Math.round(nw * scale));
-                const th = Math.max(1, Math.round(nh * scale));
-                const tmpCv = document.createElement('canvas');
-                tmpCv.width = tw; tmpCv.height = th;
-                const tCtx = tmpCv.getContext('2d');
-                if (tCtx) {
-                  tCtx.drawImage(imgEl, 0, 0, tw, th);
-                  imgSrc = tmpCv.toDataURL('image/jpeg', 0.55);
-                }
-              }
-            }
-          } catch { /* tainted canvas or other error — leave imgSrc undefined */ }
-        }
+        // Reuse the last preview; stale ones are redrawn later in idle slices.
+        const key = visualSignature(obj) + thumbnailKey(obj);
+        const cached = thumbCacheRef.current.get(obj);
+        if (cached?.key !== key) thumbQueueRef.current.set(obj, key);
+        const imgSrc = obj.type === 'image' ? cached?.url : undefined;
         const rawTag = o._layerTag;
         const tag: LayerTag | undefined =
           rawTag === 'red' || rawTag === 'cyan' || rawTag === 'yellow' || rawTag === 'green' || rawTag === 'purple'
@@ -1777,7 +1801,7 @@ export function useFabricCanvas(
           stroke,
           opacity: obj.opacity ?? 1,
           imgSrc,
-          thumbnailSrc: renderLayerThumbnail(obj),
+          thumbnailSrc: cached?.url,
           tag,
           lockMode,
           blendMode,
@@ -1787,8 +1811,29 @@ export function useFabricCanvas(
             : undefined,
         };
     };
-    setObjects([...objs].reverse().map((obj) => buildMeta(obj)));
+    thumbQueueRef.current.clear();
+    const next = [...objs].reverse().map((obj) => buildMeta(obj));
+    setObjects((prev) => (sameLayers(prev, next) ? prev : next));
+    if (thumbQueueRef.current.size && !thumbTimerRef.current) {
+      const pump = () => {
+        const canvas = canvasRef.current as unknown as { _currentTransform?: unknown; _isCurrentlyDrawing?: boolean } | null;
+        if (!canvas) { thumbTimerRef.current = null; return; }
+        if (!canvas._currentTransform && !canvas._isCurrentlyDrawing) {
+          const start = performance.now();
+          for (const [obj, key] of thumbQueueRef.current) {
+            thumbCacheRef.current.set(obj, { key, url: renderLayerThumbnail(obj) });
+            thumbQueueRef.current.delete(obj);
+            if (performance.now() - start > 8) break;
+          }
+        }
+        if (thumbQueueRef.current.size) { thumbTimerRef.current = setTimeout(pump, 60); return; }
+        thumbTimerRef.current = null;
+        syncObjectsRef.current();
+      };
+      thumbTimerRef.current = setTimeout(pump, 120);
+    }
   }, []);
+  syncObjectsRef.current = syncObjects;
 
   const getHistorySnapshot = useCallback(() => {
     const c = canvasRef.current;
@@ -1865,15 +1910,22 @@ export function useFabricCanvas(
       return;
     }
     if (json === lastCommittedSnapshotRef.current) return;
-    // Keep the complete active-session history. Large data URLs are already
+    // Session history is bounded so a long edit cannot exhaust the WebView. Large data URLs are already
     // interned by getHistorySnapshot, so each entry stores lightweight asset
     // references instead of duplicating image bytes.
     undoStack.current.push(lastCommittedSnapshotRef.current);
+    let dropped = redoStack.current.length > 0;
     redoStack.current = [];
+    let size = undoStack.current.reduce((sum, snapshot) => sum + snapshot.length, 0);
+    while (undoStack.current.length > MIN_UNDO_STEPS
+      && (undoStack.current.length > MAX_UNDO_STEPS || size > MAX_UNDO_CHARS)) {
+      size -= undoStack.current.shift()!.length;
+      dropped = true;
+    }
     options.onUndoRedoChange(undoStack.current.length > 0, false);
     setHistoryVersion((v) => v + 1);
     lastCommittedSnapshotRef.current = json;
-    pruneHistoryAssets();
+    if (dropped) pruneHistoryAssets();
     options.onCanvasChanged();
     syncObjects();
   }, [getHistorySnapshot, options, pruneHistoryAssets, syncObjects]);
@@ -2563,16 +2615,30 @@ export function useFabricCanvas(
       // their own face and cannot escape the canvas layer stack.
       install3DRenderHooks(c.getObjects());
     });
-    c.on('after:render', () => {
-      const visualSignatureNow = c.getObjects()
+    const checkLayers = () => {
+      const busy = c as unknown as { _currentTransform?: unknown; _isCurrentlyDrawing?: boolean };
+      if (busy._currentTransform || busy._isCurrentlyDrawing) {
+        syncTimerRef.current = setTimeout(checkLayers, 200);
+        return;
+      }
+      syncTimerRef.current = null;
+      const signature = c.getObjects()
         .filter((obj) => !(obj as any)._isPenAux && !(obj as any)._isAuxLayer)
         .map(visualSignature)
         .join('||');
-      // Some panels mutate Fabric properties directly. The render is the
-      // common signal for those changes; refresh only when visual state really
-      // changed so pointer renders do not rebuild every thumbnail.
-      if (visualSignatureNow !== lastVisualSignatureRef.current) syncObjects();
-
+      // Some panels mutate Fabric properties directly; pick those up once the gesture ends.
+      if (signature !== lastVisualSignatureRef.current) syncObjects();
+    };
+    c.on('after:render', () => {
+      syncTimerRef.current ??= setTimeout(checkLayers, 200);
+    });
+    // Release filter textures of removed images (undo, delete, page/project switch).
+    c.on('object:removed', ({ target }) => {
+      const image = target as unknown as { type?: string; cacheKey?: string; filters?: unknown[] };
+      if (image?.type !== 'image' || !image.cacheKey || !image.filters?.length) return;
+      const backend = getFilterBackend() as unknown as { evictCachesForKey?: (key: string) => void };
+      backend.evictCachesForKey?.(image.cacheKey);
+      backend.evictCachesForKey?.(`${image.cacheKey}_filtered`);
     });
 
     /* ─── Brush stroke complete ─── */
@@ -3292,6 +3358,11 @@ export function useFabricCanvas(
       wheelHost?.removeEventListener('pointercancel', onMiddlePointerEnd);
       if (wheelHost) wheelHost.style.cursor = '';
       ro.disconnect();
+      if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+      if (thumbTimerRef.current) clearTimeout(thumbTimerRef.current);
+      syncTimerRef.current = thumbTimerRef.current = null;
+      thumbQueueRef.current.clear();
+      thumbCanvas = null;
       c.dispose();
       canvasRef.current = null;
     };

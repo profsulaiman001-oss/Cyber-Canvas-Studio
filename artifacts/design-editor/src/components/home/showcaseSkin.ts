@@ -60,7 +60,7 @@ go.addEventListener('click',function(e){
   e.stopPropagation();
   if(!armed){armed=Date.now();go.classList.add('arm');go.setAttribute('aria-label','Tap again to end');timer=setTimeout(disarm,3000)}
 });
-function aim(on){return function(){pad.classList.toggle('aim',on);pad.lastChild.textContent=on?'Laser on':'Drag on the slide to point'}}
+function aim(on){return function(){pad.classList.toggle('aim',on);var d=pad.getAttribute('data-mode')==='draw';pad.lastChild.textContent=d?(on?'Drawing':'Draw on the slide'):on?'Laser on':'Drag on the slide to point'}}
 img.addEventListener('pointerdown',aim(true));['pointerup','pointercancel','lostpointercapture'].forEach(function(t){img.addEventListener(t,aim(false))});
 var mo=new MutationObserver(sync);[info,q('state')].forEach(function(n){mo.observe(n,{childList:true})});sync();
 })()</script>`;

@@ -8,9 +8,14 @@ import { toast } from '@/hooks/use-toast';
 import { renderPageToDataUrl } from '@/lib/renderProjectImage';
 import { onLinkMessage, sendLinkMessage, useSpiexelLink } from '@/lib/spiexelLink';
 import { useEditor } from '@/store/editorStore';
-import ShowcaseStage, { type Laser } from './ShowcaseStage';
+import ShowcaseStage, { type Laser, type Stroke } from './ShowcaseStage';
 
-interface Deck { id: number; slides: string[]; thumbs: string[]; startedAt: number }
+interface Deck { id: number; slides: string[]; thumbs: string[]; notes: string[]; startedAt: number }
+
+const NOTES_KEY = 'spx-presenter-notes';
+const loadNotes = (): Record<string, string> => {
+  try { return JSON.parse(localStorage.getItem(NOTES_KEY) || '{}') || {}; } catch { return {}; }
+};
 
 const setFullscreen = (on: boolean) =>
   void (window as unknown as { spiexelDesktop?: { linkFullscreen?: (v: boolean) => Promise<void> } })
@@ -30,6 +35,13 @@ export default function ShowcaseButton() {
   const deckRef = useRef<Deck | null>(null);
   const viewRef = useRef(view);
   const starting = useRef(false);
+  const ink = useRef<Record<number, Stroke[]>>({});
+  const [notes, setNotes] = useState(loadNotes);
+  const setNote = (id: string, text: string) => {
+    const next = { ...notes, [id]: text };
+    setNotes(next);
+    try { localStorage.setItem(NOTES_KEY, JSON.stringify(next)); } catch { /* storage full: keep in memory */ }
+  };
 
   const pushState = () => {
     const d = deckRef.current;
@@ -53,7 +65,7 @@ export default function ShowcaseButton() {
     const order = [...new Set([i, i + 1, ...d.thumbs.keys()])].filter((n) => n < d.thumbs.length);
     for (const index of order) {
       if (deckRef.current !== d) return;
-      await sendLinkMessage('showcase', 'thumb', { deckId: d.id, index, src: d.thumbs[index] });
+      await sendLinkMessage('showcase', 'thumb', { deckId: d.id, index, src: d.thumbs[index], note: d.notes[index] });
     }
   };
 
@@ -98,7 +110,10 @@ export default function ShowcaseButton() {
           format: 'webp', quality: 0.7, multiplier: Math.min(1, 800 / Math.max(width, height)),
         }));
       }
-      const next = { id: Date.now(), slides, thumbs, startedAt: Date.now() };
+      const saved = loadNotes();
+      const slideNotes = items.map((item) => saved[api.pages[item.index]?.id] ?? '');
+      ink.current = {};
+      const next = { id: Date.now(), slides, thumbs, notes: slideNotes, startedAt: Date.now() };
       deckRef.current = next;
       viewRef.current = { index: 0, zoom: 1, blackout: false };
       setView(viewRef.current);
@@ -127,6 +142,24 @@ export default function ShowcaseButton() {
     else if (action === 'zoom-out') update({ zoom: v.zoom - 0.25 });
     else if (action === 'zoom-reset') update({ zoom: 1 });
     else if (action === 'blackout') update({ blackout: !v.blackout });
+    else if (action === 'goto') {
+      const index = (payload as { index?: unknown } | undefined)?.index;
+      if (Number.isInteger(index)) update({ index: index as number });
+    }
+    else if (action === 'ink' || action === 'ink-clear') {
+      const p = payload as (Partial<Stroke> & { i?: unknown }) | undefined;
+      const i = p?.i as number;
+      if (!Number.isInteger(i) || i < 0 || i >= (deckRef.current?.slides.length ?? 0)) return;
+      if (action === 'ink-clear') { delete ink.current[i]; return; }
+      if (!Array.isArray(p?.points) || p.points.length < 4 || p.points.length % 2 || p.points.length > 2000) return;
+      const list = (ink.current[i] ??= []);
+      if (list.length >= 5000) return;
+      list.push({
+        color: /^#[0-9a-f]{6}$/i.test(p.color ?? '') ? (p.color as string) : '#00e5ff',
+        width: Math.max(0.001, Math.min(0.05, Number(p.width) || 0.006)),
+        points: p.points.map((n) => Math.max(0, Math.min(1, Number(n) || 0))),
+      });
+    }
     else if (action === 'laser') {
       const p = payload as Partial<Laser> | undefined;
       const clamp = (n: unknown) => Math.max(0, Math.min(1, Number(n) || 0));
@@ -168,11 +201,16 @@ export default function ShowcaseButton() {
           <DialogDescription className="text-xs">Choose pages to present. Arrows change slides, B blacks out, Esc exits.</DialogDescription>
           <div className="max-h-[45vh] space-y-1 overflow-y-auto">
             {api.pages.map((page, i) => (
-              <label key={page.id} className="flex cursor-pointer items-center gap-2 rounded-lg border border-cyan-400/20 p-2 text-sm">
+              <div key={page.id} className="space-y-1">
+              <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-cyan-400/20 p-2 text-sm">
                 <input type="checkbox" className="accent-[#00e5ff]" checked={!skipped.includes(i)}
                   onChange={() => setSkipped((s) => (s.includes(i) ? s.filter((n) => n !== i) : [...s, i]))} />
                 {page.name}
               </label>
+              <textarea rows={1} maxLength={2000} value={notes[page.id] ?? ''} onChange={(e) => setNote(page.id, e.target.value)}
+                placeholder="Presenter notes (optional)" aria-label={`Presenter notes for ${page.name}`}
+                className="w-full resize-y rounded-lg border border-cyan-400/10 bg-black/30 p-2 text-xs" />
+              </div>
             ))}
           </div>
           <Button className="bg-[#00e5ff] text-[#061014] hover:bg-[#00e5ff]/90" disabled={busy || skipped.length >= api.pages.length} onClick={() => void start()}>
@@ -181,7 +219,7 @@ export default function ShowcaseButton() {
         </DialogContent>
       </Dialog>
       {deck && createPortal(
-        <ShowcaseStage src={deck.slides[view.index]} zoom={view.zoom} blackout={view.blackout} laser={laser} />,
+        <ShowcaseStage src={deck.slides[view.index]} zoom={view.zoom} blackout={view.blackout} laser={laser} ink={ink} slide={viewRef} />,
         document.body,
       )}
     </>

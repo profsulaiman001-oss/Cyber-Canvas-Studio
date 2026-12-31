@@ -2,11 +2,13 @@ import { useEffect, useRef, type MutableRefObject } from 'react';
 
 export interface Laser { x: number; y: number; active: boolean }
 
-interface Props { src: string; zoom: number; blackout: boolean; laser: MutableRefObject<Laser> }
+export interface Stroke { color: string; width: number; points: number[] }
+
+interface Props { ink: MutableRefObject<Record<number, Stroke[]>>; slide: MutableRefObject<{ index: number }>; src: string; zoom: number; blackout: boolean; laser: MutableRefObject<Laser> }
 
 const TRAIL_MS = 260;
 
-export default function ShowcaseStage({ src, zoom, blackout, laser }: Props) {
+export default function ShowcaseStage({ src, zoom, blackout, laser, ink, slide }: Props) {
   const image = useRef<HTMLImageElement>(null);
   const overlay = useRef<HTMLCanvasElement>(null);
 
@@ -30,6 +32,17 @@ export default function ShowcaseStage({ src, zoom, blackout, laser }: Props) {
       alpha = active ? 1 : Math.max(0, alpha - 0.08);
       if (active) trail.push({ x, y, t: now });
       trail = trail.filter((p) => now - p.t < TRAIL_MS);
+      // Ink uses the same box; width is a fraction of the slide width.
+      g.globalAlpha = 1;
+      g.lineCap = g.lineJoin = 'round';
+      for (const s of ink.current[slide.current.index] ?? []) {
+        g.strokeStyle = s.color;
+        g.lineWidth = s.width * box.width;
+        g.beginPath();
+        g.moveTo(box.left + s.points[0] * box.width, box.top + s.points[1] * box.height);
+        for (let i = 2; i < s.points.length; i += 2) g.lineTo(box.left + s.points[i] * box.width, box.top + s.points[i + 1] * box.height);
+        g.stroke();
+      }
       if (!alpha) return;
       // Normalized slide coordinates -> the slide's on-screen box (zoom included).
       const px = (n: number) => box.left + n * box.width;
@@ -59,7 +72,7 @@ export default function ShowcaseStage({ src, zoom, blackout, laser }: Props) {
     };
     frame = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(frame);
-  }, [laser]);
+  }, [laser, ink, slide]);
 
   return (
     <div className="pointer-events-auto fixed inset-0 z-[2147483000] flex cursor-none items-center justify-center overflow-hidden bg-[#07090D]" data-testid="showcase-stage">

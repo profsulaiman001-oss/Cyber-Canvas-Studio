@@ -280,9 +280,34 @@ export default function RemoteBridge({ controller, workspaceRef, onSave, onTool,
   const pushRef = useRef(push);
   pushRef.current = push;
 
-  useEffect(() => onLinkMessage((m) => {
-    if (m.channel === 'remote') runRef.current(m.action, (m.payload ?? {}) as Loose);
-  }), []);
+  useEffect(() => {
+    // Merge bursts of movement messages into one canvas update per frame.
+    const pending = new Map<string, Loose>();
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const drain = () => {
+      if (timer) clearTimeout(timer);
+      timer = null;
+      const batch = [...pending];
+      pending.clear();
+      batch.forEach(([key, p]) => runRef.current(key.split(':')[0], p));
+    };
+    const off = onLinkMessage((m) => {
+      if (m.channel !== 'remote') return;
+      const p = (m.payload ?? {}) as Loose;
+      if (!['pan', 'nudge', 'adjustParam', 'scrubTimeline', 'cursorAt'].includes(m.action)) {
+        drain();
+        return runRef.current(m.action, p);
+      }
+      const key = `${m.action}:${p.target ?? ''}`;
+      const prev = pending.get(key);
+      pending.set(key, !prev ? p
+        : m.action === 'pan' || m.action === 'nudge' ? { ...p, dx: Number(prev.dx || 0) + Number(p.dx || 0), dy: Number(prev.dy || 0) + Number(p.dy || 0) }
+        : m.action === 'adjustParam' ? { ...p, delta: Number(prev.delta || 0) + Number(p.delta || 0) }
+        : p);
+      timer ??= setTimeout(drain, 16);
+    });
+    return () => { off(); if (timer) clearTimeout(timer); };
+  }, []);
   // A new or returning phone gets the full state at once.
   useEffect(() => { if (connectedDeviceCount) pushRef.current(true); }, [connectedDeviceCount]);
   // Selection, tool, tab, page and playback changes all re-render the editor.
